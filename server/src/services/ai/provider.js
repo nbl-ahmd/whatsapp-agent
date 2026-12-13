@@ -80,7 +80,9 @@ async function openAiCompletion({
   }
 
   if (!response.ok) {
-    throw new ExternalServiceError(data?.error?.message || `AI provider error (${response.status})`);
+    // Google's OpenAI-compatible endpoint wraps errors in an array.
+    const detail = (Array.isArray(data) ? data[0] : data)?.error?.message;
+    throw new ExternalServiceError(detail || `AI provider error (${response.status})`);
   }
 
   const message = data?.choices?.[0]?.message ?? {};
@@ -92,6 +94,8 @@ async function openAiCompletion({
       id: call.id,
       name: call.function?.name,
       arguments: parseArguments(call.function?.arguments),
+      // Gemini puts a thought signature here and rejects the next turn without it.
+      ...(call.extra_content ? { extraContent: call.extra_content } : {}),
     })),
     usage: data?.usage ?? null,
     raw: message,

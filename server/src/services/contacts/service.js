@@ -5,7 +5,9 @@ import { prisma } from "../../db/prisma.js";
  * Upsert a contact by WhatsApp id within a tenant. Called once per inbound
  * message (idempotent) and before outbound sends.
  */
-export async function upsertContact({ organizationId, waId, profileName, name, phone }) {
+export async function upsertContact({ organizationId, waId: rawWaId, profileName, name, phone }) {
+  // Meta identifies people by digits only; a typed "+91 89..." must match them.
+  const waId = String(rawWaId).replace(/[\s()+-]/g, "");
   return prisma.contact.upsert({
     where: { organizationId_waId: { organizationId, waId } },
     update: {
@@ -17,7 +19,7 @@ export async function upsertContact({ organizationId, waId, profileName, name, p
       waId,
       name: name ?? profileName ?? undefined,
       profileName: profileName ?? undefined,
-      phone: phone ?? waId,
+      phone: phone === rawWaId ? waId : (phone ?? waId),
       lastSeenAt: new Date(),
     },
   });

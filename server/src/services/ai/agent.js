@@ -45,6 +45,7 @@ function toProviderMessages(messages) {
           id: call.id,
           type: "function",
           function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
+          ...(call.extraContent ? { extra_content: call.extraContent } : {}),
         })),
       };
     }
