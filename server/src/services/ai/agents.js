@@ -70,7 +70,8 @@ export async function createAgent({
       name: agentName,
       description: asString(description, "description", { max: 400 }),
       systemPrompt: asString(systemPrompt, "systemPrompt", { max: 8000 }),
-      model: asString(model, "model", { max: 120 }) ?? "gpt-4o-mini",
+      // Blank means "use the organization's configured model".
+      model: asString(model, "model", { max: 120 }) ?? "",
       temperature: temperature === undefined ? null : Number(temperature),
       maxTokens: asInt(maxTokens, "maxTokens", { min: 16, max: 8192, fallback: null }),
       isActive: asBoolean(isActive, "isActive") ?? true,
@@ -120,7 +121,7 @@ export async function updateAgent({ organizationId, agentId, data, req = null })
         data.systemPrompt === undefined
           ? undefined
           : asString(data.systemPrompt, "systemPrompt", { max: 8000 }),
-      model: data.model === undefined ? undefined : asString(data.model, "model", { max: 120 }),
+      model: data.model === undefined ? undefined : (asString(data.model, "model", { max: 120 }) ?? ""),
       temperature,
       maxTokens: asInt(data.maxTokens, "maxTokens", { min: 16, max: 8192, fallback: undefined }),
       isActive: asBoolean(data.isActive, "isActive"),

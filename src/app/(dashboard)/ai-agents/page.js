@@ -131,7 +131,7 @@ export default function AgentsPage() {
       name: active.name,
       description: active.description || undefined,
       systemPrompt: active.systemPrompt,
-      ...(active.model ? { model: active.model } : {}),
+      model: active.model,
       temperature: Number(active.temperature),
       maxTokens: Number(active.maxTokens),
       toolIds: active.toolIds,
