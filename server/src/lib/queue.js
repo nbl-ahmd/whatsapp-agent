@@ -1,5 +1,6 @@
 import { isUniqueConstraintError, prisma } from "../db/prisma.js";
 import { logger } from "./logger.js";
+import { QUEUE_TOPIC } from "./constants.js";
 import { reportError } from "./errorReporter.js";
 
 /**
@@ -18,7 +19,8 @@ const POLL_MS = 5_000;
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const KEEP_DONE_MS = 14 * 24 * 60 * 60_000;
 
-export function createPostgresDriver({ topics = null } = {}) {
+/** A driver only claims its own topics, so it never completes work it cannot do. */
+export function createPostgresDriver({ topics = Object.values(QUEUE_TOPIC) } = {}) {
   let listener = null;
   let timer = null;
   let running = 0;
@@ -27,7 +29,6 @@ export function createPostgresDriver({ topics = null } = {}) {
   async function claim() {
     const stale = new Date(Date.now() - LOCK_TIMEOUT_MS);
     const now = new Date();
-    const scope = topics ?? [];
     const rows = await prisma.$queryRaw`
       UPDATE "Job" SET "status" = 'running', "lockedAt" = ${now}::timestamp,
         "attempts" = "attempts" + 1, "updatedAt" = ${now}::timestamp
@@ -35,7 +36,7 @@ export function createPostgresDriver({ topics = null } = {}) {
         SELECT "id" FROM "Job"
         WHERE (("status" = 'pending' AND "runAt" <= ${now}::timestamp)
             OR ("status" = 'running' AND "lockedAt" < ${stale}::timestamp))
-          AND (cardinality(${scope}::text[]) = 0 OR "topic" = ANY(${scope}::text[]))
+          AND "topic" = ANY(${topics}::text[])
         ORDER BY "runAt"
         FOR UPDATE SKIP LOCKED
         LIMIT 1

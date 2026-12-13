@@ -1,5 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { QUEUE_TOPIC } from "../src/lib/constants.js";
+import { createPostgresDriver, QueueService } from "../src/lib/queue.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { prisma } from "../src/db/prisma.js";
 import { activeProvider } from "../src/services/ai/index.js";
@@ -234,4 +236,41 @@ test("the AI tells the customer when it hands the chat to a human", { skip: test
 
   assert.ok(result.toolCalls.some((call) => call.name === "handoff_to_human"));
   assert.equal(result.replied, true);
+});
+
+test("webhook to queue to reply, once, however often it is delivered", { skip: testProvider !== "mock" }, async () => {
+  const { organization, phoneNumber } = await setup();
+  const organizationId = organization.id;
+
+  // Same shape as startWorkers(), limited to this test's jobs by their tenant.
+  const driver = createPostgresDriver();
+  const service = new QueueService(driver);
+  service.register(QUEUE_TOPIC.WEBHOOK_EVENT, async (event) => {
+    if (event.organizationId === organizationId) await processInboundEvent(event);
+  });
+
+  const deliver = async (extra) => {
+    const payload = {
+      ...inboundPayload({
+        phoneNumberId: phoneNumber.phoneNumberId,
+        waId: "15550100088",
+        wamid: `wamid.pipe.${suffix}.queue`,
+        text: "Hello there",
+      }),
+      ...extra,
+    };
+    await handleWhatsAppWebhook({ rawBody: JSON.stringify(payload), payload, headers: {} });
+    await driver.drain();
+  };
+  const replies = () => prisma.message.count({ where: { organizationId, direction: "outbound" } });
+  const jobs = () =>
+    prisma.job.findMany({ where: { organizationId, payload: { path: ["type"], equals: "MESSAGE_RECEIVED" } } });
+
+  await deliver();
+  assert.deepEqual((await jobs()).map((job) => job.status), ["done"]);
+  assert.equal(await replies(), 1);
+
+  await deliver({ redelivery: true });
+  assert.equal((await jobs()).length, 1);
+  assert.equal(await replies(), 1);
 });
