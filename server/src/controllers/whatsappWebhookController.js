@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
 import { listWebhookAppSecrets, listWebhookVerifyTokens } from "../services/settings/index.js";
 import { handleWhatsAppWebhook } from "../services/webhooks/process.js";
@@ -40,9 +41,9 @@ export function extractPhoneNumberIds(payload) {
 }
 
 /**
- * POST /api/webhooks/whatsapp - receive events. Always responds 2xx (except for
- * an invalid signature) so Meta does not retry indefinitely; processing is
- * idempotent.
+ * POST /api/webhooks/whatsapp - receive events. In production every payload must
+ * be signed. A processing failure answers 500 so Meta redelivers it; processing
+ * is idempotent.
  */
 export async function receiveWebhook(req, res) {
   const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body ?? {});
@@ -64,6 +65,9 @@ export async function receiveWebhook(req, res) {
       logger.warn("Rejected webhook with invalid signature");
       return res.status(401).json({ error: "invalid signature" });
     }
+  } else if (env.isProduction) {
+    logger.error("Rejected webhook: no WhatsApp app secret is configured");
+    return res.status(401).json({ error: "signature cannot be verified" });
   } else {
     logger.warn(
       "No WhatsApp app secret configured; skipping webhook signature verification. " +
@@ -79,10 +83,10 @@ export async function receiveWebhook(req, res) {
 
   try {
     const result = await handleWhatsAppWebhook({ rawBody, payload, headers });
+    if (result.errors.length > 0) return res.status(500).json({ error: "processing_failed" });
     return res.status(200).json({ received: true, ...result });
   } catch (error) {
     logger.error("Webhook processing failed", { error: error?.message });
-    // Acknowledge to Meta even on processing failure; the raw event is stored.
-    return res.status(200).json({ received: true, error: "processing_failed" });
+    return res.status(500).json({ error: "processing_failed" });
   }
 }

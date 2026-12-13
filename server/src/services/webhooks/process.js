@@ -83,11 +83,13 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
       },
     });
   } catch (error) {
-    if (isUniqueConstraintError(error)) {
+    if (!isUniqueConstraintError(error)) throw error;
+    // A redelivery of an event that never finished must be processed again.
+    event = await prisma.webhookEvent.findUnique({ where: { externalEventId } });
+    if (!event || event.status === "processed" || event.status === "ignored") {
       logger.info("Duplicate webhook delivery ignored", { externalEventId });
       return { duplicate: true, processed: 0, errors: [] };
     }
-    throw error;
   }
 
   const errors = [];
@@ -197,12 +199,6 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     return null;
   }
 
-  await recordConversationActivity(conversation.id, {
-    preview: previewFor(normalized),
-    at: normalized.timestamp,
-    incrementUnread: true,
-  });
-
   // Webhooks must return fast: automations and AI run in the background queue.
   const baseEvent = {
     organizationId,
@@ -233,6 +229,12 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
       flowResponse: normalized.flowResponse,
     });
   }
+
+  await recordConversationActivity(conversation.id, {
+    preview: previewFor(normalized),
+    at: normalized.timestamp,
+    incrementUnread: true,
+  });
 
   return { message: persisted, conversation, contact, conversationCreated: created };
 }

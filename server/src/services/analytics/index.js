@@ -30,10 +30,11 @@ export async function getActivity({ organizationId, days = 7 }) {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (windowDays - 1)),
   );
 
+  // Columns already hold UTC; converting would re-bucket in the session's zone.
   const [messageRows, conversationRows] = await Promise.all([
     prisma.$queryRaw`
       SELECT
-        to_char(date_trunc('day', "timestamp" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+        to_char(date_trunc('day', "timestamp"), 'YYYY-MM-DD') AS date,
         COUNT(*) FILTER (WHERE "direction" = 'inbound')::int AS inbound,
         COUNT(*) FILTER (WHERE "direction" = 'outbound')::int AS outbound
       FROM "Message"
@@ -43,7 +44,7 @@ export async function getActivity({ organizationId, days = 7 }) {
     `,
     prisma.$queryRaw`
       SELECT
-        to_char(date_trunc('day', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+        to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS date,
         COUNT(*)::int AS conversations
       FROM "Conversation"
       WHERE "organizationId" = ${organizationId}
