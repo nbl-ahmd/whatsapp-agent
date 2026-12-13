@@ -34,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ApiKeysCard } from "@/components/settings/ApiKeysCard";
 import { WhatsAppSetup } from "@/components/whatsapp/WhatsAppSetup";
 
 /**
@@ -478,6 +479,8 @@ export default function SettingsPage() {
           }}
         />
       ) : null}
+
+      {isAdmin ? <ApiKeysCard /> : null}
 
       <ErrorAlert error={credentials.error} />
 

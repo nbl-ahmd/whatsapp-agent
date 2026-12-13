@@ -58,7 +58,7 @@ export function corsMiddleware(req, res, next) {
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
       res.setHeader(
         "Access-Control-Allow-Headers",
-        "Content-Type,Authorization,x-test-api-key,x-request-id",
+        "Content-Type,Authorization,x-request-id",
       );
       res.setHeader(
         "Access-Control-Expose-Headers",

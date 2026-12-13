@@ -1,10 +1,11 @@
+import { createApiKey, listApiKeys, revokeApiKey } from "../services/auth/apiKeys.js";
 import { chatCompletion } from "../services/ai/provider.js";
 import {
   getAiConfig,
   getCredentialSettings,
   updateCredentialSettings,
 } from "../services/settings/index.js";
-import { ok } from "../utils/http.js";
+import { created, ok } from "../utils/http.js";
 
 /** GET /api/settings - effective BYOK configuration, secrets redacted. */
 export async function show(req, res) {
@@ -47,4 +48,28 @@ export async function testAi(req, res) {
     model: config.model,
     text: completion.text,
   });
+}
+
+export async function apiKeys(req, res) {
+  return ok(res, { apiKeys: await listApiKeys({ organizationId: req.auth.organizationId }) });
+}
+
+export async function addApiKey(req, res) {
+  const apiKey = await createApiKey({
+    organizationId: req.auth.organizationId,
+    name: req.body?.name,
+    userId: req.auth.userId,
+    req,
+  });
+  return created(res, { apiKey });
+}
+
+export async function removeApiKey(req, res) {
+  await revokeApiKey({
+    organizationId: req.auth.organizationId,
+    id: req.params.id,
+    userId: req.auth.userId,
+    req,
+  });
+  return ok(res, { revoked: true });
 }

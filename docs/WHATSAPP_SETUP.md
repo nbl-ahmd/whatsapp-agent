@@ -221,17 +221,16 @@ The UI uses the same endpoints. To prove the server-to-server path:
 ```bash
 curl -X POST http://localhost:4000/api/whatsapp/messages \
   -H 'content-type: application/json' \
-  -H 'x-test-api-key: <WHATSAPP_TEST_API_KEY>' \
+  -H 'x-api-key: <key from Settings → API keys>' \
   -d '{
-    "organizationId": "<org id>",
     "phoneNumberId": "<meta phone number id>",
     "to": "<recipient in E.164 digits>",
     "text": "Hello from curl"
   }'
 ```
 
-`WHATSAPP_TEST_API_KEY` is optional locally and required in production for this
-unauthenticated path. Signed-in browser requests do not need it.
+Create the key in Settings → API keys. It belongs to one organization and is
+shown once. Add `"clientMessageId": "<your unique id>"` to make a retry safe.
 
 More endpoints:
 

@@ -10,8 +10,8 @@ import { asyncHandler } from "../utils/http.js";
 const router = Router();
 const admin = requireRole(...ADMIN_ROLES);
 
-// Outbound send: an operator session, or a server-to-server caller holding the
-// shared test key (see whatsappController.requireServerAccess).
+// Outbound send: an operator session, or a server-to-server caller holding an
+// organization API key.
 router.post("/messages", optionalAuth, messageLimiter, asyncHandler(sendMessage));
 
 // Inbound media proxy (authenticated; streams bytes, never returns the token).

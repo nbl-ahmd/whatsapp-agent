@@ -1,8 +1,8 @@
-import { env } from "../config/env.js";
-import { NotFoundError, UnauthorizedError, ValidationError } from "../lib/errors.js";
+import { UnauthorizedError, ValidationError } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { asEnum, asString } from "../lib/validate.js";
 import { prisma } from "../db/prisma.js";
+import { organizationForApiKey } from "../services/auth/apiKeys.js";
 import { MESSAGE_TYPES, sendMessage as sendOutboundMessage } from "../services/messages/outbound.js";
 import { contentDisposition, openMessageMedia } from "../services/whatsapp/media.js";
 import { created } from "../utils/http.js";
@@ -12,23 +12,11 @@ import { created } from "../utils/http.js";
  *
  * Two ways in:
  *  - a signed-in operator (the tenant comes from the session token), or
- *  - a server-to-server caller holding WHATSAPP_TEST_API_KEY (the tenant comes
- *    from the body, because the caller proved it holds the shared secret).
+ *  - a server-to-server caller with an organization API key in `x-api-key`
+ *    (the tenant is whichever organization owns the key).
  *
- * The browser is never allowed to pick its own organization id: it must have a
- * session, and then the body's organizationId - if present - is ignored.
+ * A caller never picks its own organization id; one in the body is ignored.
  */
-function requireServerAccess(req) {
-  const expected = env.meta.testApiKey;
-  if (expected) {
-    if (req.get("x-test-api-key") !== expected) {
-      throw new UnauthorizedError("Invalid or missing x-test-api-key header");
-    }
-    return;
-  }
-  if (env.isProduction) throw new NotFoundError("Not found");
-}
-
 export async function sendMessage(req, res) {
   const body = req.body ?? {};
   const to = body.to;
@@ -40,9 +28,8 @@ export async function sendMessage(req, res) {
   let phoneNumberId = body.phoneNumberId ?? null;
 
   if (!organizationId) {
-    requireServerAccess(req);
-    organizationId = body.organizationId;
-    if (!organizationId) throw new ValidationError("organizationId is required");
+    organizationId = await organizationForApiKey(req.get("x-api-key"));
+    if (!organizationId) throw new UnauthorizedError("Sign in or send a valid x-api-key header");
   }
 
   // Default to the organization's first connected number when none is given.

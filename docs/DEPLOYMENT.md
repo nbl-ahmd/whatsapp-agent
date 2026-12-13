@@ -86,7 +86,6 @@ Optional:
 LOG_LEVEL=info
 AUTH_TOKEN_TTL_HOURS=168
 REDIS_URL=          # only if the queue driver is switched from in-process
-WHATSAPP_TEST_API_KEY=   # only for unauthenticated server-to-server sends
 ERROR_WEBHOOK_URL=  # optional JSON POST target for unhandled errors
 
 # Process-local rate limits (defaults shown)
@@ -102,8 +101,7 @@ Rate limits are per API instance. If Render is scaled to multiple instances, the
 effective limits multiply; move the counter to Redis before relying on strict
 global quotas.
 
-With `NODE_ENV=production` and no `WHATSAPP_TEST_API_KEY`, the shared-key path on
-`POST /api/whatsapp/messages` is disabled — signed-in operators still work.
+Server-to-server sends use per-organization keys created in Settings.
 
 **Do not run `npm run db:seed` in production.** It creates demo organizations
 with the known password `password123`. Seed is for local development only.
