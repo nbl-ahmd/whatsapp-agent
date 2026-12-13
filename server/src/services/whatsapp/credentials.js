@@ -32,10 +32,10 @@ export function resolveAccessToken(account, fallbackToken = null) {
 export async function resolveAccessTokenForAccount(account) {
   const token = account?.accessToken ? decryptSecret(account.accessToken) : null;
   if (token) return token;
-  if (env.meta.accessToken) return env.meta.accessToken;
   if (account?.organizationId) {
+    // getMetaConfig already falls back to the env token.
     const meta = await getMetaConfig({ organizationId: account.organizationId });
     return meta.accessToken || null;
   }
-  return null;
+  return env.meta.accessToken || null;
 }

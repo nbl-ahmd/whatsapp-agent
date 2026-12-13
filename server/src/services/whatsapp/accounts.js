@@ -324,7 +324,9 @@ export async function connectMetaNumber({
   const account = existingAccount
     ? await prisma.whatsAppAccount.update({
         where: { id: existingAccount.id },
-        data: { name: accountName, status: "ACTIVE" },
+        // A freshly pasted token becomes the organization token below. An older
+        // account-level token would otherwise keep winning, expired or not.
+        data: { name: accountName, status: "ACTIVE", ...(supplied ? { accessToken: null } : {}) },
       })
     : await prisma.whatsAppAccount.create({
         data: {

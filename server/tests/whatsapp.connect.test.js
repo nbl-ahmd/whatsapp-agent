@@ -9,6 +9,7 @@ import {
 import { runWhatsAppDiagnostics } from "../src/services/whatsapp/diagnostics.js";
 import { simulateInboundMessage } from "../src/services/whatsapp/testing.js";
 import { updateCredentialSettings } from "../src/services/settings/index.js";
+import { resolveAccessTokenForAccount } from "../src/services/whatsapp/credentials.js";
 
 process.env.ENCRYPTION_KEY ??= "test-encryption-key";
 
@@ -127,6 +128,37 @@ test("Meta discovery reads a WABA and connect reuses one account for several num
     where: { organizationId: organization.id },
   });
   assert.ok(settings?.metaAccessToken?.startsWith("enc.v1"), "token is encrypted at rest");
+});
+
+test("a newly pasted token replaces an older account token", async (t) => {
+  const organization = await prisma.organization.create({
+    data: { name: "Token Refresh Org", slug: `wa-token-${suffix}` },
+  });
+  t.after(() => cleanup(organization.id));
+  const restore = installMetaMock();
+  t.after(restore);
+
+  await createAccount({
+    organizationId: organization.id,
+    name: "Old",
+    wabaId,
+    phoneNumberId: numbers.PN_TWO.id,
+    displayPhoneNumber: "+15550001002",
+    accessToken: "EAAG-expired",
+  });
+
+  await connectMetaNumber({
+    organizationId: organization.id,
+    accessToken: "EAAG-fresh",
+    wabaId,
+    phoneNumberId: numbers.PN_TWO.id,
+  });
+
+  const account = await prisma.whatsAppAccount.findFirst({
+    where: { organizationId: organization.id, wabaId },
+  });
+  assert.equal(account.accessToken, null);
+  assert.equal(await resolveAccessTokenForAccount(account), "EAAG-fresh");
 });
 
 test("diagnostics reports the Meta checks without leaking the token", async (t) => {
