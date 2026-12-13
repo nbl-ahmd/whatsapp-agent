@@ -175,12 +175,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
   }
 
-  // A human may have taken over while the agent was thinking.
+  // A human may have taken over while the agent was thinking. When the agent
+  // handed off itself, the customer still needs to hear that it did.
   const fresh = await getConversation({ organizationId, conversationId });
-  const stillAiMode = fresh?.mode === CONVERSATION_MODE.AI;
+  const handedOff = toolCalls.some((call) => call.name === "handoff_to_human" && !call.failed);
+  const maySend = fresh?.mode === CONVERSATION_MODE.AI || handedOff;
 
   let sentMessage = null;
-  if (finalText && stillAiMode) {
+  if (finalText && maySend) {
     const { message } = await sendTextMessage({
       organizationId,
       phoneNumberId: conversation.phoneNumberId,

@@ -213,3 +213,25 @@ test(
     assert.equal(messages.length, 1, "only the inbound message should exist");
   },
 );
+
+test("the AI tells the customer when it hands the chat to a human", { skip: testProvider !== "mock" }, async () => {
+  const { organization, phoneNumber } = await setup();
+  const waId = "15550100077";
+  const payload = inboundPayload({
+    phoneNumberId: phoneNumber.phoneNumberId,
+    waId,
+    wamid: `wamid.pipe.${suffix}.handoff`,
+    text: "I want to talk to a human",
+  });
+  await handleWhatsAppWebhook({ rawBody: JSON.stringify(payload), payload, headers: {} });
+  const conversation = await prisma.conversation.findFirst({ where: { organizationId: organization.id } });
+  await prisma.conversation.update({ where: { id: conversation.id }, data: { mode: "ai" } });
+
+  const result = await runAgentForConversation({
+    organizationId: organization.id,
+    conversationId: conversation.id,
+  });
+
+  assert.ok(result.toolCalls.some((call) => call.name === "handoff_to_human"));
+  assert.equal(result.replied, true);
+});
