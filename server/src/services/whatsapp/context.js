@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { getMetaConfig } from "../settings/index.js";
+import { isBlockedNumber } from "./blocked.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
 
 /**
@@ -32,16 +33,25 @@ export async function resolveMetaAccountContext({
     });
     if (!account) throw new NotFoundError("WhatsApp account not found for this WABA");
   } else {
-    account = await prisma.whatsAppAccount.findFirst({
+    const accounts = await prisma.whatsAppAccount.findMany({
       where: { organizationId, wabaId: { not: null } },
       orderBy: { createdAt: "asc" },
+      include: { phoneNumbers: true },
     });
+    account = accounts.find((row) => !row.phoneNumbers.some(isBlockedNumber)) ?? null;
   }
 
   if (!account?.wabaId) {
     throw new ValidationError(
       "Add a WABA id to this WhatsApp number before managing templates or Flows",
     );
+  }
+
+  const siblings = await prisma.whatsAppPhoneNumber.findMany({
+    where: { organizationId, whatsappAccountId: account.id },
+  });
+  if (siblings.some(isBlockedNumber)) {
+    throw new ValidationError("This number is blocked on this server");
   }
 
   const accessToken = await resolveAccessTokenForAccount(account);

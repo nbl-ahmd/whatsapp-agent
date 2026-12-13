@@ -11,6 +11,7 @@ import {
   updateMessageStatusByExternalId,
 } from "../messages/service.js";
 import { EVENT_TYPE } from "../../lib/constants.js";
+import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { enqueueInboundEvent } from "../workers/index.js";
 import {
@@ -43,6 +44,7 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
   // without its organization once a phone number is known.
   const resolved = [];
   let organizationId = null;
+  const blocked = new Set();
 
   for (const change of changes) {
     const phoneNumber = await resolvePhoneNumberContext(change.phoneNumberId);
@@ -54,8 +56,18 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
       continue;
     }
 
+    if (isBlockedNumber(phoneNumber)) {
+      blocked.add(change.phoneNumberId);
+      continue;
+    }
+
     organizationId ??= phoneNumber.organizationId;
     resolved.push({ change, phoneNumber });
+  }
+
+  // Nothing belonging to a blocked number is stored, not even the raw event.
+  if (blocked.size && blocked.size === new Set(changes.map((c) => c.phoneNumberId)).size) {
+    return { duplicate: false, processed: 0, errors: [] };
   }
 
   let event;
@@ -66,7 +78,7 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
         externalEventId,
         eventType: deriveEventType(payload),
         organizationId,
-        payload,
+        payload: blocked.size ? withoutNumbers(payload, blocked) : payload,
         headers: headers ?? undefined,
       },
     });
@@ -105,6 +117,18 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
   });
 
   return { duplicate: false, processed, errors };
+}
+
+function withoutNumbers(payload, phoneNumberIds) {
+  return {
+    ...payload,
+    entry: (payload.entry ?? []).map((entry) => ({
+      ...entry,
+      changes: (entry.changes ?? []).filter(
+        (change) => !phoneNumberIds.has(String(change?.value?.metadata?.phone_number_id)),
+      ),
+    })),
+  };
 }
 
 async function processChange({ phoneNumber, value }) {

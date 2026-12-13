@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { upsertContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
+import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import {
@@ -67,6 +68,9 @@ async function deliver({
   send,
 }) {
   const context = await resolveContext({ organizationId, phoneNumberId });
+  if (isBlockedNumber(context)) {
+    throw new ValidationError("This number is blocked on this server");
+  }
   const meta = await getMetaConfig({ organizationId });
   const accessToken = resolveAccessToken(context.whatsappAccount, meta.accessToken);
 
@@ -94,7 +98,8 @@ async function deliver({
         ? simulateDelivery(context)
         : await send({
             accessToken: accessToken ?? null,
-            phoneNumberId,
+            // Callers may pass our record id; Meta needs its own.
+            phoneNumberId: context.phoneNumberId,
             to,
             baseUrl: meta.graphApiBaseUrl,
             version: meta.graphApiVersion,

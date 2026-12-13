@@ -63,6 +63,7 @@ export const env = {
     phoneNumberId: optional("WHATSAPP_PHONE_NUMBER_ID"),
     businessAccountId: optional("WHATSAPP_BUSINESS_ACCOUNT_ID"),
     testApiKey: optional("WHATSAPP_TEST_API_KEY"),
+    blockedNumbers: optional("WHATSAPP_BLOCKED_NUMBERS", ""),
   },
 
   ai: {
