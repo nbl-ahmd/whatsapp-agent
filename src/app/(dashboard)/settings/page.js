@@ -111,8 +111,13 @@ function CredentialsCard({ data, isAdmin, onSaved }) {
       model: value("aiModel", data.ai.model),
     };
 
-    for (const key of ["metaAccessToken", "metaAppSecret", "metaVerifyToken"]) {
-      if (draft[key]) meta[key] = draft[key];
+    // Draft keys are prefixed to keep them unique in the form; the API is not.
+    for (const [key, field] of [
+      ["metaAccessToken", "accessToken"],
+      ["metaAppSecret", "appSecret"],
+      ["metaVerifyToken", "verifyToken"],
+    ]) {
+      if (draft[key]) meta[field] = draft[key];
     }
     if (draft.aiApiKey) ai.apiKey = draft.aiApiKey;
 
