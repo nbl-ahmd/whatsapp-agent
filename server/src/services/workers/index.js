@@ -8,9 +8,8 @@ import { runAutomationsForEvent } from "../automation/engine.js";
  * Background processing.
  *
  * The webhook request only persists and enqueues; everything slow (automations,
- * AI inference, outbound sends) happens here. The default driver is in-process,
- * so `startWorkers()` is all that a single-node deployment needs. Swapping in a
- * Redis/BullMQ driver later does not change any caller.
+ * AI inference, outbound sends) happens here. Jobs are rows in Postgres, run in-process,
+ * so `startWorkers()` is all that a single-node deployment needs.
  */
 
 export const descriptor = Object.freeze({
@@ -25,6 +24,7 @@ export const descriptor = Object.freeze({
  */
 export async function enqueueInboundEvent(event) {
   const jobs = [];
+  const key = (type) => (event.messageId ? { dedupeKey: `${type}:${event.messageId}` } : undefined);
 
   if (event.conversationCreated) {
     jobs.push(
@@ -32,11 +32,11 @@ export async function enqueueInboundEvent(event) {
         ...event,
         type: EVENT_TYPE.CONVERSATION_STARTED,
         text: null,
-      }),
+      }, key(EVENT_TYPE.CONVERSATION_STARTED)),
     );
   }
 
-  jobs.push(queue.enqueue(QUEUE_TOPIC.WEBHOOK_EVENT, event));
+  jobs.push(queue.enqueue(QUEUE_TOPIC.WEBHOOK_EVENT, event, key(event.type)));
   await Promise.all(jobs);
 }
 
@@ -84,16 +84,9 @@ export async function processInboundEvent(event) {
 
 /** Register handlers. Safe to call once per process. */
 export function startWorkers() {
-  queue.register(QUEUE_TOPIC.WEBHOOK_EVENT, async (payload) => {
-    try {
-      await processInboundEvent(payload);
-    } catch (error) {
-      logger.error("Inbound event processing failed", {
-        organizationId: payload?.organizationId,
-        error: error?.message,
-      });
-    }
-  });
+  // Errors propagate so the queue can retry; sends and runs are idempotent.
+  queue.register(QUEUE_TOPIC.WEBHOOK_EVENT, processInboundEvent);
+  queue.start();
 
-  return { driver: "memory", topics: [QUEUE_TOPIC.WEBHOOK_EVENT] };
+  return { driver: "postgres", topics: [QUEUE_TOPIC.WEBHOOK_EVENT] };
 }

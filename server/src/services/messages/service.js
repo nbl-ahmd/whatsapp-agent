@@ -48,9 +48,11 @@ export async function persistOutboundMessage({
   media,
   template,
   status = MESSAGE_STATUS.QUEUED,
+  idempotencyKey = null,
 }) {
   return prisma.message.create({
     data: {
+      idempotencyKey,
       organizationId,
       contactId,
       conversationId,

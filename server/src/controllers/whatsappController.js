@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 import { NotFoundError, UnauthorizedError, ValidationError } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
-import { asEnum } from "../lib/validate.js";
+import { asEnum, asString } from "../lib/validate.js";
 import { prisma } from "../db/prisma.js";
 import { MESSAGE_TYPES, sendMessage as sendOutboundMessage } from "../services/messages/outbound.js";
 import { contentDisposition, openMessageMedia } from "../services/whatsapp/media.js";
@@ -65,6 +65,9 @@ export async function sendMessage(req, res) {
     media: body.media,
     template: body.template,
     interactive: body.interactive,
+    idempotencyKey: body.clientMessageId
+      ? `client:${asString(body.clientMessageId, "clientMessageId", { max: 100 })}`
+      : null,
   });
 
   return created(res, {

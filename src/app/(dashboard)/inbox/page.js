@@ -88,6 +88,7 @@ export default function InboxPage() {
   const [templates, setTemplates] = useState([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState(null);
+  const pendingSend = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const threadRef = useRef(null);
@@ -260,13 +261,23 @@ export default function InboxPage() {
             }
           : { type: "text", text };
 
-      const result = await api.post(`/api/conversations/${activeId}/messages`, payload);
+      const signature = `${activeId}:${JSON.stringify(payload)}`;
+      if (pendingSend.current?.signature !== signature) {
+        pendingSend.current = { signature, id: crypto.randomUUID() };
+      }
+      const result = await api.post(`/api/conversations/${activeId}/messages`, {
+        ...payload,
+        clientMessageId: pendingSend.current.id,
+      });
+      pendingSend.current = null;
       setDraft("");
       setAttachment(null);
       setMessages((current) => [...current, result.message]);
       setDetail((current) => (current ? { ...current, mode: "human", status: "pending" } : current));
       list.reload();
     } catch (caught) {
+      // A server answer settles the attempt; a lost connection does not.
+      if (caught?.status) pendingSend.current = null;
       setError(caught?.message ?? "The message did not send");
     } finally {
       setBusy(false);

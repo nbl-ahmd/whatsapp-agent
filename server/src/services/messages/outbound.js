@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { NotFoundError, ValidationError } from "../../lib/errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
+import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { upsertContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
@@ -53,6 +54,34 @@ function simulateDelivery(context) {
   };
 }
 
+// A send still "queued" after this long was interrupted; its outcome is unknown.
+const STALE_SEND_MS = 2 * 60_000;
+
+/**
+ * A key is used for at most one send attempt. Resending when we cannot know
+ * whether Meta accepted the first one could message the customer twice.
+ */
+async function previousAttempt({ organizationId, idempotencyKey }) {
+  const message = await prisma.message.findUnique({
+    where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+    include: { contact: true, conversation: true },
+  });
+  if (!message) return null;
+
+  if (message.status === "failed") {
+    throw new ConflictError(`This message already failed: ${message.error ?? "unknown error"}`);
+  }
+  if (message.status === "queued") {
+    if (Date.now() - message.createdAt.getTime() > STALE_SEND_MS) {
+      await markMessageFailed(message.id, "Send was interrupted; check the phone before resending");
+    }
+    throw new ConflictError("This message is already being sent");
+  }
+
+  const { contact, conversation, ...record } = message;
+  return { message: record, contact, conversation, providerResponse: null, duplicate: true };
+}
+
 /**
  * Shared delivery path for every outbound type.
  */
@@ -66,7 +95,13 @@ async function deliver({
   template,
   interactive,
   send,
+  idempotencyKey = null,
 }) {
+  if (idempotencyKey) {
+    const previous = await previousAttempt({ organizationId, idempotencyKey });
+    if (previous) return previous;
+  }
+
   const context = await resolveContext({ organizationId, phoneNumberId });
   if (isBlockedNumber(context)) {
     throw new ValidationError("This number is blocked on this server");
@@ -81,16 +116,23 @@ async function deliver({
     phoneNumberId: context.id,
   });
 
-  const message = await persistOutboundMessage({
-    organizationId,
-    contactId: contact.id,
-    conversationId: conversation.id,
-    phoneNumberId: context.id,
-    type,
-    text,
-    media,
-    template,
-  });
+  let message;
+  try {
+    message = await persistOutboundMessage({
+      organizationId,
+      contactId: contact.id,
+      conversationId: conversation.id,
+      phoneNumberId: context.id,
+      type,
+      text,
+      media,
+      template,
+      idempotencyKey,
+    });
+  } catch (error) {
+    if (!idempotencyKey || !isUniqueConstraintError(error)) throw error;
+    return previousAttempt({ organizationId, idempotencyKey });
+  }
 
   try {
     const { externalMessageId, response } =
@@ -170,6 +212,7 @@ export async function sendMessage({
   media,
   template,
   interactive,
+  idempotencyKey = null,
 }) {
   const recipient = String(to ?? "").trim();
   if (!recipient) throw new ValidationError("Recipient (to) is required");
@@ -178,6 +221,7 @@ export async function sendMessage({
     case "text": {
       const body = requireText(text);
       return deliver({
+        idempotencyKey,
         organizationId,
         phoneNumberId,
         to: recipient,
@@ -200,6 +244,7 @@ export async function sendMessage({
     case "document": {
       const payload = requireMedia(media, type);
       return deliver({
+        idempotencyKey,
         organizationId,
         phoneNumberId,
         to: recipient,
@@ -240,6 +285,7 @@ export async function sendMessage({
       const stored = { name, language, components: components ?? null };
 
       return deliver({
+        idempotencyKey,
         organizationId,
         phoneNumberId,
         to: recipient,
@@ -264,6 +310,7 @@ export async function sendMessage({
         throw new ValidationError("interactive must be an object");
       }
       return deliver({
+        idempotencyKey,
         organizationId,
         phoneNumberId,
         to: recipient,
@@ -287,8 +334,8 @@ export async function sendMessage({
   }
 }
 
-export function sendTextMessage({ organizationId, phoneNumberId, to, text, previewUrl }) {
-  return sendMessage({ organizationId, phoneNumberId, to, type: "text", text, previewUrl });
+export function sendTextMessage({ organizationId, phoneNumberId, to, text, previewUrl, idempotencyKey }) {
+  return sendMessage({ organizationId, phoneNumberId, to, type: "text", text, previewUrl, idempotencyKey });
 }
 
 export function sendTemplateMessage({
@@ -298,8 +345,10 @@ export function sendTemplateMessage({
   name,
   language,
   components,
+  idempotencyKey,
 }) {
   return sendMessage({
+    idempotencyKey,
     organizationId,
     phoneNumberId,
     to,
@@ -356,8 +405,10 @@ export function sendFlowTemplateMessage({
   flowToken = "unused",
   flowActionData,
   buttonIndex = 0,
+  idempotencyKey,
 }) {
   return sendMessage({
+    idempotencyKey,
     organizationId,
     phoneNumberId,
     to,
@@ -389,6 +440,7 @@ export function sendFlowMessage({
   headerText,
   bodyText,
   footerText,
+  idempotencyKey,
 }) {
   if (!flowId && !flowName) {
     throw new ValidationError("flowId or flowName is required");
@@ -421,6 +473,7 @@ export function sendFlowMessage({
   };
 
   return sendMessage({
+    idempotencyKey,
     organizationId,
     phoneNumberId,
     to,

@@ -1,5 +1,5 @@
 import { logger } from "../../lib/logger.js";
-import { prisma } from "../../db/prisma.js";
+import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { getConversation } from "../conversations/service.js";
 import { executeAction, organizationName } from "./actions.js";
 import { evaluateConditions } from "./conditions.js";
@@ -47,18 +47,35 @@ export async function runAutomationsForEvent({ organizationId, event }) {
   const messagingActions = ["send_message", "send_template", "ai_agent"];
 
   for (const automation of automations) {
-    const run = await prisma.automationRun.create({
-      data: {
-        organizationId,
-        automationId: automation.id,
-        conversationId: event.conversationId ?? null,
-        contactId: event.contactId ?? null,
-        eventType: event.type,
-        status: "running",
-        triggerPayload: event,
-        startedAt: new Date(),
-      },
-    });
+    // One run per automation and message, however often the event is delivered.
+    const dedupeKey = event.messageId ? `${automation.id}:${event.messageId}:${event.type}` : null;
+    let run;
+    try {
+      run = await prisma.automationRun.create({
+        data: {
+          organizationId,
+          automationId: automation.id,
+          conversationId: event.conversationId ?? null,
+          contactId: event.contactId ?? null,
+          eventType: event.type,
+          status: "running",
+          dedupeKey,
+          triggerPayload: event,
+          startedAt: new Date(),
+        },
+      });
+    } catch (error) {
+      if (!dedupeKey || !isUniqueConstraintError(error)) throw error;
+      run = await prisma.automationRun.findUnique({ where: { dedupeKey } });
+      if (run.status !== "running") {
+        for (const done of run.result?.actions ?? []) {
+          if (done.ok && done.type === "handoff_human") context.handoff = true;
+          if (done.ok && messagingActions.includes(done.type)) context.messaged = true;
+        }
+        runs.push({ automationId: automation.id, status: run.status });
+        continue;
+      }
+    }
 
     const conditions = Array.isArray(automation.conditions) ? automation.conditions : [];
     const evaluation = evaluateConditions(conditions, {
@@ -84,7 +101,8 @@ export async function runAutomationsForEvent({ organizationId, event }) {
     const actionResults = [];
     let failed = false;
 
-    for (const action of Array.isArray(automation.actions) ? automation.actions : []) {
+    for (const [index, action] of (Array.isArray(automation.actions) ? automation.actions : []).entries()) {
+      context.actionKey = dedupeKey ? `auto:${dedupeKey}:${index}` : null;
       try {
         const result = await executeAction(action, context);
         actionResults.push(result);

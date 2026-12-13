@@ -2,6 +2,7 @@ import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ValidationError } from "../../lib/errors.js";
 import { getConversationDetail, markConversationRead, setConversationMode } from "../conversations/service.js";
+import { asString } from "../../lib/validate.js";
 import { sendMessage } from "./outbound.js";
 
 /**
@@ -19,6 +20,7 @@ export async function replyToConversation({
   media,
   template,
   interactive,
+  clientMessageId = null,
   req = null,
 }) {
   const conversation = await getConversationDetail({ organizationId, conversationId });
@@ -38,6 +40,7 @@ export async function replyToConversation({
     media,
     template,
     interactive,
+    idempotencyKey: clientMessageId ? `client:${asString(clientMessageId, "clientMessageId", { max: 100 })}` : null,
   });
 
   await setConversationMode({

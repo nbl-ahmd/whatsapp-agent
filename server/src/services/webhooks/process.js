@@ -193,6 +193,20 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
   });
 
   if (!persisted) {
+    const earlier = await prisma.message.findUnique({
+      where: { externalMessageId: normalized.externalMessageId },
+    });
+    if (earlier?.organizationId === organizationId && earlier.direction === "inbound") {
+      await enqueueInboundEvent({
+        organizationId,
+        conversationId: earlier.conversationId,
+        contactId: earlier.contactId,
+        messageId: earlier.id,
+        tags: contact.tags ?? [],
+        type: EVENT_TYPE.MESSAGE_RECEIVED,
+        text: normalized.text,
+      });
+    }
     logger.info("Duplicate inbound message ignored", {
       externalMessageId: normalized.externalMessageId,
     });

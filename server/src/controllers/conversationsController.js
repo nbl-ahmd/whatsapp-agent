@@ -60,6 +60,7 @@ export async function reply(req, res) {
     media: req.body?.media,
     template: req.body?.template,
     interactive: req.body?.interactive,
+    clientMessageId: req.body?.clientMessageId,
     req,
   });
   return created(res, result);

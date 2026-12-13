@@ -78,6 +78,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const agent = await getActiveAgent({ organizationId });
   if (!agent) return { skipped: "no-active-agent" };
 
+  const replyKey = triggerMessageId ? `ai:${triggerMessageId}` : null;
+  if (replyKey) {
+    const answered = await prisma.message.findUnique({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: replyKey } },
+    });
+    if (answered) return { skipped: "already-answered" };
+  }
+
   const [contact, organization, history, aiConfig, activeCategories] = await Promise.all([
     prisma.contact.findFirst({ where: { id: conversation.contactId, organizationId } }),
     prisma.organization.findUnique({ where: { id: organizationId } }),
@@ -125,6 +133,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     contactId: conversation.id ? conversation.contactId : null,
     phoneNumberId: conversation.phoneNumberId,
     actor: "ai",
+    replyKey,
   };
 
   const toolCalls = [];
@@ -188,6 +197,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       phoneNumberId: conversation.phoneNumberId,
       to: contact.waId,
       text: finalText,
+      idempotencyKey: replyKey,
     });
     sentMessage = message;
   }

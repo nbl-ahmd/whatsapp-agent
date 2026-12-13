@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { CONVERSATION_MODE, EVENT_TYPE } from "../../lib/constants.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { recordAudit } from "../../lib/audit.js";
@@ -179,6 +180,9 @@ export const internalTools = [
         phoneNumberId: conversation.phoneNumberId,
         to: contact.waId,
         text,
+        idempotencyKey: context.replyKey
+          ? `${context.replyKey}:tool:${createHash("sha256").update(args.text).digest("hex").slice(0, 16)}`
+          : null,
       });
 
       return { messageId: message.id, status: message.status, text };

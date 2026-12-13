@@ -141,6 +141,8 @@ model Organization {
   webhookEvents    WebhookEvent[]
   auditLogs        AuditLog[]
   credentialSettings OrganizationSettings?
+  jobs             Job[]
+  apiKeys          ApiKey[]
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -306,6 +308,7 @@ model Message {
   type              MessageType      @default(unknown)
   status            MessageStatus    @default(queued)
   externalMessageId String?          @unique
+  idempotencyKey    String?
   text              String?
   media             Json?
   interactive       Json?
@@ -329,6 +332,7 @@ model Message {
   @@index([contactId])
   @@index([phoneNumberId])
   @@index([status])
+  @@unique([organizationId, idempotencyKey])
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +368,7 @@ model AutomationRun {
   conversationId String?
   contactId      String?
   eventType      String
+  dedupeKey      String?             @unique
   status         AutomationRunStatus @default(pending)
   triggerPayload Json?
   result         Json?
@@ -497,4 +502,40 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([entityType, entityId])
   @@index([userId])
+}
+
+/// Durable background work. Rows survive restarts; workers claim them one at a time.
+model Job {
+  id             String    @id @default(cuid())
+  organizationId String?
+  topic          String
+  payload        Json
+  dedupeKey      String?   @unique
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  runAt          DateTime  @default(now())
+  lockedAt       DateTime?
+  error          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+}
+
+/// Server-to-server credential. Only the SHA-256 hash of the key is stored.
+model ApiKey {
+  id             String    @id @default(cuid())
+  organizationId String
+  name           String
+  prefix         String
+  keyHash        String    @unique
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }

@@ -84,6 +84,7 @@ export async function executeAction(action, context) {
       if (!conversation) return { type: action.type, ok: false, error: "no conversation in context" };
       const text = renderTemplate(action.text, context);
       const { message } = await sendTextMessage({
+        idempotencyKey: context.actionKey,
         organizationId,
         phoneNumberId: conversation.phoneNumberId,
         to: contact.waId,
@@ -95,6 +96,7 @@ export async function executeAction(action, context) {
     case AUTOMATION_ACTION.SEND_TEMPLATE: {
       if (!conversation) return { type: action.type, ok: false, error: "no conversation in context" };
       const { message } = await sendTemplateMessage({
+        idempotencyKey: context.actionKey,
         organizationId,
         phoneNumberId: conversation.phoneNumberId,
         to: contact.waId,
@@ -149,6 +151,7 @@ export async function executeAction(action, context) {
       const result = await runAgentForConversation({
         organizationId,
         conversationId: conversation.id,
+        triggerMessageId: context.event.messageId ?? null,
       });
       return { type: action.type, ok: true, replied: Boolean(result.replied), skipped: result.skipped ?? null };
     }
@@ -179,6 +182,7 @@ export async function executeAction(action, context) {
       const templateName = action.templateName ?? action.template_name;
       if (templateName) {
         const { message } = await sendFlowTemplateMessage({
+        idempotencyKey: context.actionKey,
           organizationId,
           phoneNumberId: conversation.phoneNumberId,
           to: contact.waId,
@@ -197,6 +201,7 @@ export async function executeAction(action, context) {
       }
 
       const { message } = await sendFlowMessage({
+        idempotencyKey: context.actionKey,
         organizationId,
         phoneNumberId: conversation.phoneNumberId,
         to: contact.waId,
