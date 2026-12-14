@@ -41,7 +41,14 @@ export function InstagramCard() {
       <ul className="my-3 divide-y text-sm">
         {(data?.accounts ?? []).map((account) => (
           <li key={account.id} className="flex items-center gap-3 py-2">
-            <span className="flex-1 font-medium">@{account.username}</span>
+            <span className="flex-1">
+              <span className="block font-medium">@{account.username}</span>
+              <span className="text-xs text-muted-foreground">
+                {account.lastEventAt
+                  ? `Last event ${new Date(account.lastEventAt).toLocaleString()}`
+                  : "No events received yet"}
+              </span>
+            </span>
             <StatusBadge tone={TONE[account.status]}>{account.status}</StatusBadge>
             {account.status === "disconnected" ? null : (
               <Button

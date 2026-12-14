@@ -56,7 +56,8 @@ export async function receiveWebhook(req, res) {
   const rawBody = req.rawBody?.toString("utf8") ?? "";
   const signedWith = verifyInstagramSignature(rawBody, req.get("x-hub-signature-256"));
   // Unsigned events are accepted only on a development machine with no secret.
-  const open = !env.isProduction && !env.instagram.appSecret && !env.meta.appSecret;
+  const { appSecret, altSecret } = env.instagram;
+  const open = !env.isProduction && !appSecret && !altSecret && !env.meta.appSecret;
   if (!signedWith && !open) throw new UnauthorizedError("Invalid webhook signature");
 
   await storeInstagramEvent({ rawBody, payload: req.body, signedWith });

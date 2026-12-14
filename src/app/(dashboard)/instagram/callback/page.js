@@ -19,11 +19,14 @@ export default function InstagramCallbackPage() {
     const query = new URLSearchParams(window.location.search);
     const finish = async () => {
       if (!query.get("code")) throw new Error("Instagram access was not granted");
-      const { username } = await api.post("/api/instagram/complete", {
+      const { username, subscribed, comments } = await api.post("/api/instagram/complete", {
         code: query.get("code"),
         state: query.get("state"),
       });
-      return `Connected @${username}.`;
+      if (!subscribed) {
+        return `Connected @${username}, but messages are not subscribed. Connect again to retry.`;
+      }
+      return `Connected @${username}.${comments ? "" : " Comment events are not available yet."}`;
     };
     finish()
       .then(setMessage)

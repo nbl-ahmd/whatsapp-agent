@@ -14,7 +14,12 @@ import { verifySignature } from "../webhooks/verify.js";
  */
 export function verifyInstagramSignature(rawBody, header) {
   if (verifySignature(rawBody, header, env.instagram.appSecret)) return "instagram";
+  if (verifySignature(rawBody, header, env.instagram.altSecret)) return "meta";
   if (verifySignature(rawBody, header, env.meta.appSecret)) return "meta";
+  logger.warn("Instagram signature did not match", {
+    instagramSecretSet: Boolean(env.instagram.appSecret),
+    metaSecretSet: Boolean(env.instagram.altSecret || env.meta.appSecret),
+  });
   return null;
 }
 

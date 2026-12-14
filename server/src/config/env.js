@@ -59,6 +59,8 @@ export const env = {
     appId: optional("INSTAGRAM_APP_ID"),
     appSecret: optional("INSTAGRAM_APP_SECRET"),
     verifyToken: optional("INSTAGRAM_VERIFY_TOKEN"),
+    // The Meta app secret, in case Meta signs Instagram deliveries with it.
+    altSecret: optional("INSTAGRAM_WEBHOOK_ALT_SECRET"),
     graphVersion: optional("INSTAGRAM_GRAPH_API_VERSION", "v27.0"),
   },
 

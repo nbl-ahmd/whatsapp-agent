@@ -69,9 +69,9 @@ export function getProfile(accessToken) {
   return call(`${GRAPH}/${env.instagram.graphVersion}/me?${query}`);
 }
 
-export function subscribeWebhooks({ igUserId, accessToken }) {
+export function subscribeWebhooks({ igUserId, accessToken, fields }) {
   const query = new URLSearchParams({
-    subscribed_fields: "messages,messaging_postbacks,comments",
+    subscribed_fields: fields,
     access_token: accessToken,
   });
   return call(`${GRAPH}/${env.instagram.graphVersion}/${igUserId}/subscribed_apps?${query}`, {

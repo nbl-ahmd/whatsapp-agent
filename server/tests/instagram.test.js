@@ -50,7 +50,7 @@ test("an account connects only for whoever started, and to one organization", as
   await assert.rejects(finish(who, createToken({ ...who, role: "OWNER" })), /expired/);
   assert.throws(() => verifyToken(state));
 
-  assert.deepEqual(await finish(who, state), { username: "shop", subscribed: true });
+  assert.deepEqual(await finish(who, state), { username: "shop", subscribed: true, comments: true });
 
   const [listed] = await ig.listAccounts(who);
   assert.equal(listed.username, "shop");
@@ -92,6 +92,8 @@ test("Instagram webhooks need a valid signature and reach the owning organizatio
   const signature = `sha256=${createHmac("sha256", "ig-secret").update(body).digest("hex")}`;
   assert.equal((await post(signature)).status, 200);
   assert.equal((await post(signature)).status, 200);
+  const [listed] = await ig.listAccounts({ organizationId: org.id });
+  assert.ok(listed.lastEventAt);
   assert.equal(
     await prisma.webhookEvent.count({ where: { organizationId: org.id, source: "instagram" } }),
     1,

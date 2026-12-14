@@ -100,24 +100,43 @@ export async function completeConnection({ organizationId, userId, code, state, 
     req,
   });
 
-  // The account stays connected if this fails; reconnecting retries it.
-  let subscribed = true;
-  await instagram
-    .subscribeWebhooks({ igUserId, accessToken: token.access_token })
-    .catch((error) => {
-      subscribed = false;
-      logger.warn("Instagram webhook subscription failed", { error: error.message });
-    });
+  // The account stays connected if these fail; reconnecting retries them.
+  // Asked separately because comments need a higher access level than messages.
+  const subscribe = (fields) =>
+    instagram
+      .subscribeWebhooks({ igUserId, accessToken: token.access_token, fields })
+      .then(() => true)
+      .catch((error) => {
+        logger.warn("Instagram webhook subscription failed", { fields, error: error.message });
+        return false;
+      });
+  const subscribed = await subscribe("messages,messaging_postbacks");
+  const comments = await subscribe("comments");
 
-  return { username: account.username, subscribed };
+  return { username: account.username, subscribed, comments };
 }
 
-export function listAccounts({ organizationId }) {
-  return prisma.instagramAccount.findMany({
+export async function listAccounts({ organizationId }) {
+  const accounts = await prisma.instagramAccount.findMany({
     where: { organizationId },
-    select: PUBLIC_FIELDS,
+    select: { ...PUBLIC_FIELDS, igUserId: true },
     orderBy: { createdAt: "asc" },
   });
+  // The last delivery shows the owner that the webhook really is working.
+  return Promise.all(
+    accounts.map(async ({ igUserId, ...account }) => {
+      const last = await prisma.webhookEvent.findFirst({
+        where: {
+          organizationId,
+          source: "instagram",
+          payload: { path: ["entry", "0", "id"], equals: igUserId },
+        },
+        orderBy: { receivedAt: "desc" },
+        select: { receivedAt: true },
+      });
+      return { ...account, lastEventAt: last?.receivedAt ?? null };
+    }),
+  );
 }
 
 export async function disconnectAccount({ organizationId, accountId, userId = null, req = null }) {
