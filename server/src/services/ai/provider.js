@@ -36,6 +36,8 @@ function envConfig() {
   };
 }
 
+const RETRY_DELAY_MS = 2000;
+
 async function openAiCompletion({
   messages,
   tools,
@@ -56,9 +58,8 @@ async function openAiCompletion({
     ...(tools?.length ? { tools: toOpenAiTools(tools), tool_choice: "auto" } : {}),
   };
 
-  let response;
-  try {
-    response = await (fetchImpl ?? fetch)(`${ai.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+  const request = () =>
+    (fetchImpl ?? fetch)(`${ai.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -67,8 +68,19 @@ async function openAiCompletion({
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
-  } catch (error) {
-    throw new ExternalServiceError(`AI request failed: ${error.message}`);
+
+  // A passing provider error must not hand the chat to a person, so try once more.
+  let response;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      response = await request();
+    } catch (error) {
+      if (attempt === 2) throw new ExternalServiceError(`AI request failed: ${error.message}`);
+      response = null;
+    }
+    if (response && (attempt === 2 || (response.status !== 429 && response.status < 500))) break;
+    logger.warn("AI request failed; retrying once", { status: response?.status ?? "network" });
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
   }
 
   const text = await response.text();

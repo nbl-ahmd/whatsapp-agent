@@ -269,6 +269,11 @@ export default function LogsPage() {
                       <StatusBadge tone="zinc" className="font-mono">
                         {log.action}
                       </StatusBadge>
+                      {log.metadata?.error ? (
+                        <p className="mt-1 max-w-md whitespace-normal text-xs text-rose-700 dark:text-rose-300">
+                          {log.metadata.error}
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right text-xs text-muted-foreground">
                       {log.entityType ?? "—"} {log.entityId ? `· ${log.entityId}` : ""}

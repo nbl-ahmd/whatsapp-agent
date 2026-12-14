@@ -418,9 +418,6 @@ export default function InboxPage() {
                               <span className="truncate text-sm font-semibold">
                                 {personName(conversation.contact)}
                               </span>
-                              {conversation.channel === "instagram" ? (
-                                <AtSign className="size-3.5 shrink-0 text-muted-foreground" aria-label="Instagram" />
-                              ) : null}
                               {conversation.unreadCount > 0 ? (
                                 <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
                                   {conversation.unreadCount}
@@ -436,7 +433,7 @@ export default function InboxPage() {
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               <StatusBadge tone="zinc">
                                 <MessageCircle className="size-3" />
-                                WhatsApp
+                                {conversation.channel === "instagram" ? "Instagram" : "WhatsApp"}
                               </StatusBadge>
                               <PriorityBadge level={acuity.level} />
                               <ModePill mode={conversation.mode} />
