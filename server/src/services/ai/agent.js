@@ -7,6 +7,7 @@ import { listConversationMessages } from "../messages/service.js";
 import { sendTextMessage } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
+import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
 import { getAiConfig } from "../settings/index.js";
 import { listActiveCategories } from "../integrations/index.js";
 
@@ -63,6 +64,37 @@ function toProviderMessages(messages) {
   });
 }
 
+/** Hand a medical question to a person without showing it to the model. */
+async function handOffMedical({ organizationId, conversation, contact, agent, replyKey }) {
+  await executeTool({
+    name: "handoff_to_human",
+    args: { reason: "Medical question" },
+    context: {
+      organizationId,
+      conversationId: conversation.id,
+      contactId: conversation.contactId,
+      actor: "ai",
+    },
+    permissions: ["write"],
+  });
+  const { message } = await sendTextMessage({
+    organizationId,
+    phoneNumberId: conversation.phoneNumberId,
+    to: contact.waId,
+    text: MEDICAL_REPLY,
+    idempotencyKey: replyKey,
+  });
+  await recordAudit({
+    organizationId,
+    actorType: "ai",
+    action: "ai.reply",
+    entityType: "Conversation",
+    entityId: conversation.id,
+    metadata: { agent: agent.name, medicalHandoff: true, replied: true },
+  });
+  return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
+}
+
 /**
  * Answer one inbound message with the organization's AI agent.
  *
@@ -94,6 +126,16 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     listActiveCategories({ organizationId }),
   ]);
 
+  // What the customer has said since our last message, plus the trigger itself.
+  const lastReply = history.findLastIndex((message) => message.direction !== "inbound");
+  const unanswered = history.filter(
+    (message, index) =>
+      message.direction === "inbound" && (index > lastReply || message.id === triggerMessageId),
+  );
+  if (unanswered.some((message) => isMedicalQuestion(message.text))) {
+    return handOffMedical({ organizationId, conversation, contact, agent, replyKey });
+  }
+
   const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
   const enabledTools = agent.tools.filter((tool) => {
     if (!tool.isActive || !getTool(tool.name)) return false;
@@ -102,6 +144,10 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
     return true;
   });
+  // Handing off must always be possible, whatever tools the agent was given.
+  if (!enabledTools.some((tool) => tool.name === "handoff_to_human")) {
+    enabledTools.push(getTool("handoff_to_human"));
+  }
   const permissions = new Set(enabledTools.map((tool) => tool.permission || "read"));
   const toolDefinitions = enabledTools.map((tool) => ({
     name: tool.name,
@@ -113,11 +159,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const messages = [
     {
       role: "system",
-      content: renderTemplate(
+      content: `${renderTemplate(
         agent.systemPrompt ??
           "You are a helpful WhatsApp assistant. Keep replies short and hand off to a human when unsure.",
         { organization, contact },
-      ),
+      )}\n\n${MEDICAL_RULE}`,
     },
     ...history.map((message) => ({
       role: message.direction === "inbound" ? "user" : "assistant",
@@ -276,7 +322,7 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     messages: [
       {
         role: "system",
-        content: agent.systemPrompt ?? "You are a helpful WhatsApp assistant.",
+        content: `${agent.systemPrompt ?? "You are a helpful WhatsApp assistant."}\n\n${MEDICAL_RULE}`,
       },
       ...history.map((message) => ({
         role: message.direction === "inbound" ? "user" : "assistant",
