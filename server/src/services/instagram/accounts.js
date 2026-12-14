@@ -2,16 +2,13 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
-import { QUEUE_TOPIC } from "../../lib/constants.js";
-import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
+import { encryptSecret } from "../../lib/crypto.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
-import { queue } from "../../lib/queue.js";
 import { keyedHash } from "../../lib/tokens.js";
 import * as instagram from "./api.js";
 
 const STATE_TTL_MS = 10 * 60_000;
-const REFRESH_BEFORE_MS = 7 * 24 * 60 * 60_000;
 
 /** Never return the token, not even encrypted. */
 const PUBLIC_FIELDS = {
@@ -22,7 +19,10 @@ const PUBLIC_FIELDS = {
   createdAt: true,
 };
 
-export const isConfigured = () => Boolean(env.instagram.appId && env.instagram.appSecret);
+export const isConfigured = () => {
+  const { appId, appSecret, configId } = env.instagram;
+  return Boolean(appId && appSecret && configId);
+};
 
 export const redirectUri = () =>
   `${env.frontendUrl.split(",")[0].trim().replace(/\/$/, "")}/instagram/callback`;
@@ -66,22 +66,40 @@ export function startConnection({ organizationId, userId }) {
 export async function completeConnection({ organizationId, userId, code, state, req = null }) {
   checkState(state, { organizationId, userId });
   const token = await instagram.exchangeCode({
-    // Instagram appends "#_" to the redirect; it is not part of the code.
+    // A "#_" can be appended to the redirect; it is not part of the code.
     code: String(code ?? "").replace(/#_$/, ""),
     redirectUri: redirectUri(),
   });
-  const profile = await instagram.getProfile(token.access_token);
-  const igUserId = String(profile.user_id);
-
-  const existing = await prisma.instagramAccount.findUnique({ where: { igUserId } });
-  if (existing && existing.organizationId !== organizationId) {
-    throw new ConflictError("This Instagram account is connected to another organization");
+  const shared = await instagram.listAssignedAccounts(token.access_token);
+  if (!shared.length) {
+    throw new ValidationError("No Instagram account was shared. Connect again and select one.");
   }
 
+  // Check them all before writing any, so a refusal leaves nothing behind.
+  const taken = await prisma.instagramAccount.findFirst({
+    where: {
+      igUserId: { in: shared.map((account) => String(account.id)) },
+      organizationId: { not: organizationId },
+    },
+  });
+  if (taken) {
+    throw new ConflictError("One of these Instagram accounts is connected to another organization");
+  }
+
+  const connected = [];
+  for (const shownAccount of shared) {
+    connected.push(await connectAccount({ organizationId, userId, token, shownAccount, req }));
+  }
+  return { accounts: connected };
+}
+
+async function connectAccount({ organizationId, userId, token, shownAccount, req }) {
+  const igUserId = String(shownAccount.id);
   const data = {
-    username: profile.username,
+    username: shownAccount.username,
     accessToken: encryptSecret(token.access_token),
-    tokenExpiresAt: new Date(Date.now() + token.expires_in * 1000),
+    // System-user tokens do not expire unless the configuration says so.
+    tokenExpiresAt: token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : null,
     status: "connected",
   };
   const account = await prisma.instagramAccount.upsert({
@@ -90,7 +108,6 @@ export async function completeConnection({ organizationId, userId, code, state, 
     create: { ...data, organizationId, igUserId },
   });
 
-  await enqueueRefresh(account);
   await recordAudit({
     organizationId,
     userId,
@@ -154,51 +171,4 @@ export async function disconnectAccount({ organizationId, accountId, userId = nu
     entityId: accountId,
     req,
   });
-}
-
-function enqueueRefresh(account) {
-  return queue.enqueue(
-    QUEUE_TOPIC.INSTAGRAM_REFRESH,
-    { organizationId: account.organizationId, accountId: account.id },
-    {
-      dedupeKey: `instagram-refresh:${account.id}:${account.tokenExpiresAt.getTime()}`,
-      runAt: new Date(account.tokenExpiresAt.getTime() - REFRESH_BEFORE_MS),
-    },
-  );
-}
-
-/** Queue handler: renew a token a week before it lapses. */
-export async function refreshAccountToken({ organizationId, accountId }) {
-  const account = await prisma.instagramAccount.findFirst({
-    where: { id: accountId, organizationId, status: "connected" },
-  });
-  if (!account) return;
-
-  try {
-    const token = await instagram.refreshToken(decryptSecret(account.accessToken));
-    const updated = await prisma.instagramAccount.update({
-      where: { id: account.id },
-      data: {
-        accessToken: encryptSecret(token.access_token),
-        tokenExpiresAt: new Date(Date.now() + token.expires_in * 1000),
-      },
-    });
-    await enqueueRefresh(updated);
-  } catch (error) {
-    // A lapsed token cannot be refreshed; ask the owner to connect again.
-    if (account.tokenExpiresAt < new Date()) {
-      await prisma.instagramAccount.update({
-        where: { id: account.id },
-        data: { status: "reconnect_required" },
-      });
-      return;
-    }
-    throw error;
-  }
-}
-
-/** Re-queue anything a restart left unqueued; the job key prevents duplicates. */
-export async function resumeInstagramRefreshes() {
-  const accounts = await prisma.instagramAccount.findMany({ where: { status: "connected" } });
-  for (const account of accounts) await enqueueRefresh(account);
 }

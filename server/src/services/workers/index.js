@@ -11,7 +11,6 @@ import {
   startScheduledCampaign,
 } from "../campaigns/service.js";
 import { resumeReminders, sendReminder } from "../reminders/service.js";
-import { refreshAccountToken, resumeInstagramRefreshes } from "../instagram/accounts.js";
 import { CONSENT_REPLY } from "../contacts/consent.js";
 import { sendToConversation } from "../messages/outbound.js";
 
@@ -146,9 +145,8 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.CAMPAIGN_SEND, sendToRecipient);
   queue.register(QUEUE_TOPIC.CAMPAIGN_START, startScheduledCampaign);
   queue.register(QUEUE_TOPIC.REMINDER_SEND, sendReminder);
-  queue.register(QUEUE_TOPIC.INSTAGRAM_REFRESH, refreshAccountToken);
   queue.start();
-  Promise.all([resumeCampaigns(), resumeReminders(), resumeInstagramRefreshes()]).catch((error) =>
+  Promise.all([resumeCampaigns(), resumeReminders()]).catch((error) =>
     logger.warn("Could not resume scheduled work", { error: error.message }),
   );
 

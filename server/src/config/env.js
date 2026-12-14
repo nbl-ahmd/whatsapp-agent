@@ -56,6 +56,8 @@ export const env = {
 
   // Platform settings: every customer authorizes this one Instagram app.
   instagram: {
+    // The Meta app (not the separate "Instagram app") and its login configuration.
+    configId: optional("INSTAGRAM_CONFIG_ID"),
     appId: optional("INSTAGRAM_APP_ID"),
     appSecret: optional("INSTAGRAM_APP_SECRET"),
     verifyToken: optional("INSTAGRAM_VERIFY_TOKEN"),

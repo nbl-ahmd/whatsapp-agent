@@ -2,79 +2,57 @@ import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 
 /**
- * Calls to "Instagram API with Instagram Login". Nothing outside this folder
- * should know these addresses or response shapes.
+ * Calls to "Instagram API with Unified Login" (Facebook Login for Business).
+ * Nothing outside this folder should know these addresses or response shapes.
  */
 
-const GRAPH = "https://graph.instagram.com";
-
-export const SCOPES = [
-  "instagram_business_basic",
-  "instagram_business_manage_messages",
-  "instagram_business_manage_comments",
-];
+const graph = (path) => `https://graph.facebook.com/${env.instagram.graphVersion}${path}`;
 
 async function call(url, options) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     // Meta's message only: request URLs carry tokens and secrets.
-    throw new AppError(
-      `Instagram: ${body.error?.message ?? body.error_message ?? `request failed (${response.status})`}`,
-      { statusCode: 502, code: "instagram_error" },
-    );
+    throw new AppError(`Instagram: ${body.error?.message ?? `request failed (${response.status})`}`, {
+      statusCode: 502,
+      code: "instagram_error",
+    });
   }
-  // Some responses wrap the result in a `data` array.
-  return Array.isArray(body.data) ? body.data[0] : body;
+  return body;
 }
 
+/** The permissions live in the configuration (`config_id`), not in this URL. */
 export function authorizeUrl({ redirectUri, state }) {
   const query = new URLSearchParams({
     client_id: env.instagram.appId,
+    config_id: env.instagram.configId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: SCOPES.join(","),
+    override_default_response_type: "true",
     state,
   });
-  return `https://www.instagram.com/oauth/authorize?${query}`;
+  return `https://www.facebook.com/${env.instagram.graphVersion}/dialog/oauth?${query}`;
 }
 
-/** Authorization code -> short-lived token -> long-lived token (about 60 days). */
-export async function exchangeCode({ code, redirectUri }) {
-  const short = await call("https://api.instagram.com/oauth/access_token", {
-    method: "POST",
-    body: new URLSearchParams({
-      client_id: env.instagram.appId,
-      client_secret: env.instagram.appSecret,
-      grant_type: "authorization_code",
-      redirect_uri: redirectUri,
-      code,
-    }),
-  });
+/** Authorization code -> the client business's system-user token. */
+export function exchangeCode({ code, redirectUri }) {
   const query = new URLSearchParams({
-    grant_type: "ig_exchange_token",
+    client_id: env.instagram.appId,
     client_secret: env.instagram.appSecret,
-    access_token: short.access_token,
+    redirect_uri: redirectUri,
+    code,
   });
-  return call(`${GRAPH}/access_token?${query}`);
+  return call(`${graph("/oauth/access_token")}?${query}`);
 }
 
-export function refreshToken(accessToken) {
-  const query = new URLSearchParams({ grant_type: "ig_refresh_token", access_token: accessToken });
-  return call(`${GRAPH}/refresh_access_token?${query}`);
-}
-
-export function getProfile(accessToken) {
-  const query = new URLSearchParams({ fields: "user_id,username", access_token: accessToken });
-  return call(`${GRAPH}/${env.instagram.graphVersion}/me?${query}`);
+/** Every account the client chose to share, which can be more than one. */
+export async function listAssignedAccounts(accessToken) {
+  const query = new URLSearchParams({ fields: "id,username", access_token: accessToken });
+  const { data } = await call(`${graph("/me/assigned_instagram_accounts")}?${query}`);
+  return data ?? [];
 }
 
 export function subscribeWebhooks({ igUserId, accessToken, fields }) {
-  const query = new URLSearchParams({
-    subscribed_fields: fields,
-    access_token: accessToken,
-  });
-  return call(`${GRAPH}/${env.instagram.graphVersion}/${igUserId}/subscribed_apps?${query}`, {
-    method: "POST",
-  });
+  const query = new URLSearchParams({ subscribed_fields: fields, access_token: accessToken });
+  return call(`${graph(`/${igUserId}/subscribed_apps`)}?${query}`, { method: "POST" });
 }

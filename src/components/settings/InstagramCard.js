@@ -73,7 +73,7 @@ export function InstagramCard() {
       </Button>
       {data && !data.configured ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          The server needs its Instagram app ID and secret first. Redirect URL to register in Meta:{" "}
+          The server needs its Instagram app ID, secret and configuration ID first. Redirect URL to register in Meta:{" "}
           <span className="break-all font-mono">{data.redirectUri}</span>
         </p>
       ) : null}
