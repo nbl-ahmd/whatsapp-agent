@@ -2,6 +2,7 @@ import aiAgentsRouter from "./aiAgents.js";
 import authRouter from "./auth.js";
 import automationsRouter from "./automations.js";
 import campaignsRouter from "./campaigns.js";
+import otpRouter from "./otp.js";
 import contactsRouter from "./contacts.js";
 import conversationsRouter from "./conversations.js";
 import dashboardRouter from "./dashboard.js";
@@ -28,6 +29,7 @@ export function registerRoutes(app) {
   app.use("/api/conversations", conversationsRouter);
   app.use("/api/automations", automationsRouter);
   app.use("/api/campaigns", campaignsRouter);
+  app.use("/api/otp", otpRouter);
   app.use("/api/ai-agents", aiAgentsRouter);
   app.use("/api/tools", toolsRouter);
   app.use("/api/integrations", integrationsRouter);

@@ -96,6 +96,7 @@ async function deliver({
   interactive,
   send,
   idempotencyKey = null,
+  maskAs = null,
 }) {
   if (idempotencyKey) {
     const previous = await previousAttempt({ organizationId, idempotencyKey });
@@ -130,9 +131,10 @@ async function deliver({
       conversationId: conversation.id,
       phoneNumberId: context.id,
       type,
-      text,
+      // A secret is sent to WhatsApp but never stored or shown in the inbox.
+      text: maskAs ?? text,
       media,
-      template,
+      template: maskAs && template ? { ...template, components: null } : template,
       idempotencyKey,
     });
   } catch (error) {
@@ -156,6 +158,7 @@ async function deliver({
     const sent = await markMessageSent(message.id, externalMessageId);
     await recordConversationActivity(conversation.id, {
       preview:
+        maskAs ??
         text ??
         media?.caption ??
         media?.filename ??
@@ -219,6 +222,7 @@ export async function sendMessage({
   template,
   interactive,
   idempotencyKey = null,
+  maskAs = null,
 }) {
   const recipient = String(to ?? "").trim();
   if (!recipient) throw new ValidationError("Recipient (to) is required");
@@ -228,6 +232,7 @@ export async function sendMessage({
       const body = requireText(text);
       return deliver({
         idempotencyKey,
+        maskAs,
         organizationId,
         phoneNumberId,
         to: recipient,
@@ -292,6 +297,7 @@ export async function sendMessage({
 
       return deliver({
         idempotencyKey,
+        maskAs,
         organizationId,
         phoneNumberId,
         to: recipient,

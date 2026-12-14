@@ -145,6 +145,7 @@ model Organization {
   apiKeys          ApiKey[]
   campaigns        Campaign[]
   reminders        Reminder[]
+  otpCodes         OtpCode[]
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -604,4 +605,20 @@ model Reminder {
 
   @@index([organizationId, contactId, sendAt])
   @@index([status])
+}
+
+/// A one-time code. Only a keyed hash of the code is stored.
+model OtpCode {
+  id             String    @id @default(cuid())
+  organizationId String
+  waId           String
+  codeHash       String
+  attempts       Int       @default(0)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, waId, createdAt])
 }

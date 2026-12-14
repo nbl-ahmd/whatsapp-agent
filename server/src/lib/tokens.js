@@ -27,6 +27,11 @@ function sign(data) {
   return createHmac("sha256", secret()).update(data).digest("base64url");
 }
 
+/** HMAC with the server secret, for values too short to hash on their own. */
+export function keyedHash(value) {
+  return sign(value);
+}
+
 export function createToken({ userId, organizationId, role }, { ttlHours = env.authTokenTtlHours } = {}) {
   const issuedAt = Math.floor(Date.now() / 1000);
   const payload = {

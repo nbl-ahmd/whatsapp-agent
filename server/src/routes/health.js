@@ -32,7 +32,7 @@ router.get("/ready", async (_req, res) => {
       // not a healthy service.
       await prisma.$queryRaw`SELECT 1 FROM "User" LIMIT 1`;
       // Newest column: catches code deployed before its migration.
-      await prisma.$queryRaw`SELECT 1 FROM "Reminder" LIMIT 1`;
+      await prisma.$queryRaw`SELECT 1 FROM "OtpCode" LIMIT 1`;
     } catch {
       ready = false;
       checks.schema = "missing";
