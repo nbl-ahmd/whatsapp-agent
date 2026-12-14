@@ -134,9 +134,18 @@ export async function publishPost({ organizationId, postId, attempt = 0 }) {
       await enqueue(post, { attempt: attempt + 1, runAt: new Date(Date.now() + POLL_MS) });
       return;
     }
+    // A repeated job can find the post already out. Calling that a failure would
+    // invite someone to post it a second time.
+    if (state === "PUBLISHED") {
+      await update({ status: "published", error: null });
+      return;
+    }
     if (state !== "FINISHED") throw new Error(status || `Instagram rejected the media (${state})`);
 
-    const published = await publishContainer({ ...api, containerId });
+    // No answer, or a failed write afterwards, does not mean it was not posted.
+    const published = await publishContainer({ ...api, containerId }).catch((error) => {
+      throw new Error(`Check Instagram before posting again. ${error.message}`);
+    });
     await update({ status: "published", igMediaId: published.id, error: null });
   } catch (error) {
     logger.warn("Instagram post failed", { postId: post.id, error: error.message });

@@ -1,7 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { decryptSecret } from "../../lib/crypto.js";
 import { NotFoundError } from "../../lib/errors.js";
-import { getInsights, getProfile, listMedia } from "./api.js";
+import { getInsight, getProfile, listMedia } from "./api.js";
 
 /** One account's numbers: Meta's figures plus what this desk did with it. */
 
@@ -19,7 +19,20 @@ async function deskActivity(organizationId, instagramAccountId, since) {
   return { received, replies, commentReplies, newConversations };
 }
 
-/** Each of Meta's three calls may fail on its own; the rest of the report stays. */
+// Asked one by one: Meta refuses the whole request if it dislikes any metric.
+const METRICS = ["reach", "views", "accounts_engaged"];
+
+async function insightTotals(api, range, errors) {
+  const rows = await Promise.all(
+    METRICS.map((metric) => attempt(getInsight({ ...api, ...range, metric }), errors)),
+  );
+  const found = rows.flatMap((result) => result?.data ?? []);
+  return found.length
+    ? Object.fromEntries(found.map((row) => [row.name, row.total_value?.value ?? null]))
+    : null;
+}
+
+/** Each of Meta's calls may fail on its own; the rest of the report stays. */
 async function attempt(task, errors) {
   try {
     return await task;
@@ -42,12 +55,9 @@ export async function getReport({ organizationId, accountId }) {
   const [profile, media, insights, activity] = await Promise.all([
     attempt(getProfile(api), errors),
     attempt(listMedia(api), errors),
-    attempt(
-      getInsights({
-        ...api,
-        since: Math.floor(since.getTime() / 1000),
-        until: Math.floor(now.getTime() / 1000),
-      }),
+    insightTotals(
+      api,
+      { since: Math.floor(since.getTime() / 1000), until: Math.floor(now.getTime() / 1000) },
       errors,
     ),
     deskActivity(organizationId, account.id, since),
@@ -57,11 +67,7 @@ export async function getReport({ organizationId, accountId }) {
     days: DAYS,
     followers: profile?.followers_count ?? null,
     posts: profile?.media_count ?? null,
-    insights: insights
-      ? Object.fromEntries(
-          (insights.data ?? []).map((row) => [row.name, row.total_value?.value ?? null]),
-        )
-      : null,
+    insights,
     media: (media?.data ?? []).map((item) => ({
       id: item.id,
       caption: item.caption ?? "",

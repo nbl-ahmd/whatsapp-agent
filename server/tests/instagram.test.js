@@ -364,6 +364,13 @@ test("a post is published once, waits for processing, and reports refusals", asy
   const failed = await prisma.instagramPost.findUnique({ where: { id: bad.id } });
   assert.equal(failed.status, "failed");
   assert.ok(!calls.includes(`${id}/media_publish`));
+
+  states = ["PUBLISHED"];
+  const out = await schedule({ publishAt: later.toISOString() });
+  await publishPost({ organizationId: org.id, postId: out.id });
+  const done = await prisma.instagramPost.findUnique({ where: { id: out.id } });
+  assert.equal(done.status, "published");
+  assert.ok(!calls.includes(`${id}/media_publish`));
 });
 
 test("the report keeps working when one of Meta's calls is refused", async (t) => {
@@ -372,6 +379,10 @@ test("the report keeps working when one of Meta's calls is refused", async (t) =
   const account = await prisma.instagramAccount.findFirst({ where: { organizationId: org.id } });
   t.mock.method(globalThis, "fetch", async (url) => {
     const path = new URL(url).pathname;
+    const metric = new URL(url).searchParams.get("metric");
+    if (metric === "reach") {
+      return Response.json({ data: [{ name: "reach", total_value: { value: 9 } }] });
+    }
     if (path.endsWith("/insights")) {
       return Response.json({ error: { message: "no permission" } }, { status: 400 });
     }
@@ -381,6 +392,6 @@ test("the report keeps working when one of Meta's calls is refused", async (t) =
   const report = await getReport({ organizationId: org.id, accountId: account.id });
   assert.equal(report.followers, 7);
   assert.equal(report.media[0].likes, 3);
-  assert.equal(report.insights, null);
+  assert.deepEqual(report.insights, { reach: 9 });
   assert.deepEqual(report.errors, ["Instagram: no permission"]);
 });

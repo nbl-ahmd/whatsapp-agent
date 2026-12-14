@@ -128,9 +128,9 @@ export function listMedia({ igUserId, accessToken }) {
 }
 
 /** Needs the `instagram_manage_insights` permission on the connection. */
-export function getInsights({ igUserId, accessToken, since, until }) {
+export function getInsight({ igUserId, accessToken, metric, since, until }) {
   const query = new URLSearchParams({
-    metric: "reach,views,accounts_engaged",
+    metric,
     period: "day",
     metric_type: "total_value",
     since: String(since),
