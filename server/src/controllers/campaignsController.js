@@ -1,0 +1,32 @@
+import {
+  cancelCampaign,
+  createCampaign,
+  listCampaigns,
+  startCampaign,
+} from "../services/campaigns/service.js";
+import { created, ok } from "../utils/http.js";
+
+const actor = (req) => ({ organizationId: req.auth.organizationId, userId: req.auth.userId, req });
+
+export async function index(req, res) {
+  return ok(res, { campaigns: await listCampaigns({ organizationId: req.auth.organizationId }) });
+}
+
+export async function create(req, res) {
+  const campaign = await createCampaign({ ...actor(req), data: req.body ?? {} });
+  return created(res, { campaign });
+}
+
+export async function start(req, res) {
+  const result = await startCampaign({
+    ...actor(req),
+    campaignId: req.params.id,
+    expected: req.body?.expected,
+  });
+  return ok(res, result);
+}
+
+export async function cancel(req, res) {
+  await cancelCampaign({ ...actor(req), campaignId: req.params.id });
+  return ok(res, { cancelled: true });
+}

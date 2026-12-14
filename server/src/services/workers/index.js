@@ -4,6 +4,7 @@ import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { handleInboundWithAgent } from "../ai/agent.js";
 import { runAutomationsForEvent } from "../automation/engine.js";
+import { resumeCampaigns, sendToRecipient } from "../campaigns/service.js";
 import { CONSENT_REPLY } from "../contacts/consent.js";
 import { sendTextMessage } from "../messages/outbound.js";
 
@@ -110,7 +111,11 @@ export async function processInboundEvent(event) {
 export function startWorkers() {
   // Errors propagate so the queue can retry; sends and runs are idempotent.
   queue.register(QUEUE_TOPIC.WEBHOOK_EVENT, processInboundEvent);
+  queue.register(QUEUE_TOPIC.CAMPAIGN_SEND, sendToRecipient);
   queue.start();
+  resumeCampaigns().catch((error) =>
+    logger.warn("Could not resume campaigns", { error: error.message }),
+  );
 
-  return { driver: "postgres", topics: [QUEUE_TOPIC.WEBHOOK_EVENT] };
+  return { driver: "postgres", topics: [QUEUE_TOPIC.WEBHOOK_EVENT, QUEUE_TOPIC.CAMPAIGN_SEND] };
 }

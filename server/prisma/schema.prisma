@@ -143,6 +143,7 @@ model Organization {
   credentialSettings OrganizationSettings?
   jobs             Job[]
   apiKeys          ApiKey[]
+  campaigns        Campaign[]
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -265,6 +266,7 @@ model Contact {
   conversations  Conversation[]
   messages       Message[]
   automationRuns AutomationRun[]
+  campaignSends  CampaignRecipient[]
 
   @@unique([organizationId, waId])
   @@index([organizationId])
@@ -541,4 +543,39 @@ model ApiKey {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+}
+
+/// One template sent to every opted-in contact chosen when it was started.
+model Campaign {
+  id             String    @id @default(cuid())
+  organizationId String
+  phoneNumberId  String
+  name           String
+  templateName   String
+  language       String    @default("en_US")
+  tag            String?
+  status         String    @default("draft")
+  startedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipients   CampaignRecipient[]
+
+  @@index([organizationId, createdAt])
+}
+
+model CampaignRecipient {
+  id         String   @id @default(cuid())
+  campaignId String
+  contactId  String
+  status     String   @default("pending")
+  error      String?
+  updatedAt  DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, contactId])
+  @@index([campaignId, status])
 }
