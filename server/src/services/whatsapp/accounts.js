@@ -318,7 +318,9 @@ export async function connectMetaNumber({
   if (existingNumber && existingNumber.organizationId !== organizationId) {
     throw new ConflictError("That WhatsApp phone number id belongs to another organization");
   }
-  if (!existingNumber) await assertWithinPlan(organizationId, "whatsappNumbers");
+  if (!existingNumber || existingNumber.status === "DISCONNECTED") {
+    await assertWithinPlan(organizationId, "whatsappNumbers");
+  }
 
   const existingAccount = await prisma.whatsAppAccount.findFirst({
     where: { organizationId, wabaId: waba },
@@ -423,6 +425,12 @@ export async function updatePhoneNumber({ organizationId, id, data, req = null }
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
 
   const mode = asEnum(data.providerMode, "providerMode", PROVIDER_MODES);
+
+  // Switching a disconnected number back on counts like adding one.
+  const reviving =
+    record.status === "DISCONNECTED" &&
+    (mode === PROVIDER_MODE.SIMULATOR || (data.status && data.status !== "DISCONNECTED"));
+  if (reviving) await assertWithinPlan(organizationId, "whatsappNumbers");
 
   const secretData = {};
   for (const key of ["accessToken", "appSecret", "webhookVerifyToken"]) {

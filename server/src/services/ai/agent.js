@@ -1,3 +1,4 @@
+import { assertWithinPlan } from "../plans/index.js";
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ForbiddenError } from "../../lib/errors.js";
@@ -143,6 +144,8 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   if (unanswered.some((message) => isMedicalQuestion(message.text))) {
     return handOffMedical({ organizationId, conversation, contact, agent, replyKey });
   }
+  // Don't pay for an answer the plan will not let us send.
+  await assertWithinPlan(organizationId, "monthlyMessages");
 
   const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
   const enabledTools = agent.tools.filter((tool) => {
