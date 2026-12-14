@@ -6,6 +6,7 @@ import {
 } from "../contacts/service.js";
 import {
   assignConversation,
+  recordConversationActivity,
   setConversationMode,
   setConversationVariables,
 } from "../conversations/service.js";
@@ -17,6 +18,7 @@ import {
   sendToConversation,
 } from "../messages/outbound.js";
 import { runAgentForConversation } from "../ai/agent.js";
+import { isMedicalQuestion, MEDICAL_REPLY } from "../ai/medical.js";
 import { prisma } from "../../db/prisma.js";
 
 /**
@@ -90,12 +92,22 @@ export async function executeAction(action, context) {
     case AUTOMATION_ACTION.SEND_MESSAGE: {
       const comment = context.event?.comment;
       if (comment) {
-        const text = renderTemplate(action.text, {
-          ...context,
-          contact: { name: comment.username },
-        });
-        const { message } = await sendCommentReply({ organizationId, comment, text });
-        return { type: action.type, ok: true, messageId: message.id, text };
+        // A medical question never gets the rule's text; a person takes it.
+        const medical = isMedicalQuestion(context.event.text);
+        const text = medical
+          ? MEDICAL_REPLY
+          : renderTemplate(action.text, { ...context, contact: { name: comment.username } });
+        const sent = await sendCommentReply({ organizationId, comment, text });
+        if (medical) {
+          const conversationId = sent.message.conversationId;
+          await setConversationMode({ organizationId, conversationId, mode: CONVERSATION_MODE.HUMAN });
+          // The comment is not a message, so show the question where the team looks.
+          await recordConversationActivity(conversationId, {
+            preview: `Medical comment: ${context.event.text}`,
+          });
+          context.handoff = true;
+        }
+        return { type: action.type, ok: true, messageId: sent.message.id, text, medical };
       }
       if (!conversation) return { type: action.type, ok: false, error: "no conversation in context" };
       const text = renderTemplate(action.text, context);

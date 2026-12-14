@@ -272,6 +272,42 @@ test("a matching comment gets one private reply and becomes a conversation", asy
   );
 });
 
+test("a medical comment goes to a person, not to the rule's message", async (t) => {
+  const id = `${igUserId}4`;
+  const org = await connected("h", id);
+  const texts = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    texts.push(JSON.parse(options.body).message.text);
+    return Response.json({ recipient_id: "890", message_id: `${slug}-medical` });
+  });
+  await prisma.automation.create({
+    data: {
+      organizationId: org.id,
+      name: "all",
+      trigger: "COMMENT_RECEIVED",
+      conditions: [],
+      actions: [{ type: "send_message", text: "Our price list" }],
+      isActive: true,
+    },
+  });
+  const value = {
+    comment_id: `${slug}-c4`,
+    text: "What dose of paracetamol for a child",
+    from: { id: "890", username: "cy" },
+  };
+  await handleInstagramWebhook({
+    payload: { entry: [{ id, changes: [{ field: "comments", value }] }] },
+  });
+  const [job] = await prisma.job.findMany({ where: { organizationId: org.id } });
+  await processInboundEvent(job.payload);
+
+  assert.equal(texts.length, 1);
+  assert.match(texts[0], /medical/i);
+  const conversation = await prisma.conversation.findFirst({ where: { organizationId: org.id } });
+  assert.equal(conversation.mode, "human");
+  assert.match(conversation.lastMessagePreview, /^Medical comment: What dose/);
+});
+
 test("a comment rule must be one message with text conditions", () => {
   const check = (extra) =>
     validateWorkflow({
