@@ -138,11 +138,32 @@ export function validateActions(actions) {
   });
 }
 
+// A comment has no contact or conversation yet, so only its text can be tested.
+const TEXT_CONDITIONS = [
+  AUTOMATION_CONDITION.CONTAINS,
+  AUTOMATION_CONDITION.EQUALS,
+  AUTOMATION_CONDITION.STARTS_WITH,
+];
+
+function validateCommentWorkflow({ conditions, actions }) {
+  if (actions.length !== 1 || actions[0].type !== AUTOMATION_ACTION.SEND_MESSAGE) {
+    throw new ValidationError("A comment rule sends exactly one message");
+  }
+  if (Buffer.byteLength(String(actions[0].text)) > 1000) {
+    throw new ValidationError("An Instagram message must be at most 1000 characters");
+  }
+  if (conditions.some((condition) => !TEXT_CONDITIONS.includes(condition.type))) {
+    throw new ValidationError("A comment rule can only check the comment's text");
+  }
+}
+
 /** Validate and normalize a whole workflow definition. */
 export function validateWorkflow({ trigger, conditions, actions }) {
-  return {
+  const workflow = {
     trigger: validateTrigger(trigger),
     conditions: validateConditions(conditions),
     actions: validateActions(actions),
   };
+  if (trigger === EVENT_TYPE.COMMENT_RECEIVED) validateCommentWorkflow(workflow);
+  return workflow;
 }

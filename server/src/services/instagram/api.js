@@ -74,3 +74,12 @@ export function getSender({ id, accessToken }) {
     headers: { authorization: `Bearer ${accessToken}` },
   });
 }
+
+/** A direct message to whoever wrote a comment. Meta allows one, within 7 days. */
+export function sendPrivateReply({ igUserId, accessToken, commentId, text }) {
+  return call(graph(`/${igUserId}/messages`), {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+  });
+}

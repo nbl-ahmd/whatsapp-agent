@@ -60,6 +60,7 @@ const TRIGGERS = [
   "ORDER_UPDATED",
   "MESSAGE_SENT",
   "MESSAGE_STATUS",
+  "COMMENT_RECEIVED",
 ];
 
 const ACTION_FIELDS = {
@@ -390,7 +391,19 @@ export default function AutomationsPage() {
                   <Label htmlFor="automation-trigger">Trigger</Label>
                   <Select
                     value={draft.trigger}
-                    onValueChange={(value) => setDraft({ ...draft, trigger: value })}
+                    onValueChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        trigger: value,
+                        // A comment rule is one message, chosen by the comment's words.
+                        ...(value === "COMMENT_RECEIVED"
+                          ? {
+                              conditions: [{ type: "contains", value: "" }],
+                              actions: [{ type: "send_message", text: "" }],
+                            }
+                          : {}),
+                      })
+                    }
                   >
                     <SelectTrigger id="automation-trigger" className="w-full">
                       <SelectValue />
@@ -405,6 +418,13 @@ export default function AutomationsPage() {
                   </Select>
                 </div>
               </div>
+
+              {draft.trigger === "COMMENT_RECEIVED" ? (
+                <p className="text-xs text-muted-foreground">
+                  Instagram: sends one direct message to someone whose comment matches. Use one
+                  Contains condition for your keyword, or none to answer every comment.
+                </p>
+              ) : null}
 
               <div className="space-y-1.5">
                 <Label htmlFor="automation-description">Description</Label>

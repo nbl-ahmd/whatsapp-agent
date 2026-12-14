@@ -13,6 +13,8 @@ const { createToken, verifyToken } = await import("../src/lib/tokens.js");
 const { sendToConversation } = await import("../src/services/messages/outbound.js");
 const { handleInstagramWebhook } = await import("../src/services/instagram/webhook.js");
 const { encryptSecret } = await import("../src/lib/crypto.js");
+const { processInboundEvent } = await import("../src/services/workers/index.js");
+const { validateWorkflow } = await import("../src/services/automation/schema.js");
 
 const slug = `ig-${Math.random().toString(36).slice(2, 8)}`;
 const igUserId = `17841${Date.now()}`;
@@ -209,4 +211,76 @@ test("replies go to Instagram once, and only inside 24 hours", async (t) => {
     sendToConversation({ organizationId: org.id, conversation, contact, text: "late" }),
     /24 hours/,
   );
+});
+
+test("a matching comment gets one private reply and becomes a conversation", async (t) => {
+  const id = `${igUserId}5`;
+  const org = await connected("g", id);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return Response.json({ recipient_id: "888", message_id: `${slug}-private` });
+  });
+  const rule = (text) => ({
+    organizationId: org.id,
+    name: text,
+    trigger: "COMMENT_RECEIVED",
+    conditions: [{ type: "contains", value: "price" }],
+    actions: [{ type: "send_message", text }],
+    isActive: true,
+  });
+  // Two rules match; Meta still allows only one reply per comment.
+  await prisma.automation.create({ data: rule("Hi {{contact.name}}, see our price list") });
+  await prisma.automation.create({ data: rule("second") });
+
+  const comment = (commentId, text, from) => ({
+    id,
+    changes: [
+      { field: "comments", value: { comment_id: commentId, text, from, media: { id: "m1" } } },
+    ],
+  });
+  const entry = [
+    comment(`${slug}-c1`, "PRICE please", { id: "888", username: "asha" }),
+    comment(`${slug}-c2`, "nice photo", { id: "889", username: "ben" }),
+    comment(`${slug}-c3`, "price is in bio", { id, username: "g" }),
+  ];
+  await handleInstagramWebhook({ payload: { entry } });
+  await handleInstagramWebhook({ payload: { entry } });
+
+  const jobs = await prisma.job.findMany({ where: { organizationId: org.id } });
+  assert.equal(jobs.length, 2); // our own comment is ignored, redelivery adds none
+  for (const job of jobs) await processInboundEvent(job.payload);
+  for (const job of jobs) await processInboundEvent(job.payload);
+
+  assert.deepEqual(calls, [
+    {
+      url: `https://graph.facebook.com/v27.0/${id}/messages`,
+      body: {
+        recipient: { comment_id: `${slug}-c1` },
+        message: { text: "Hi asha, see our price list" },
+      },
+    },
+  ]);
+  const conversation = await prisma.conversation.findFirst({
+    where: { organizationId: org.id },
+    include: { contact: true, messages: true },
+  });
+  assert.equal(conversation.contact.instagramId, "888");
+  assert.deepEqual(
+    conversation.messages.map((m) => [m.direction, m.status]),
+    [["outbound", "sent"]],
+  );
+});
+
+test("a comment rule must be one message with text conditions", () => {
+  const check = (extra) =>
+    validateWorkflow({
+      trigger: "COMMENT_RECEIVED",
+      conditions: [],
+      actions: [{ type: "send_message", text: "hi" }],
+      ...extra,
+    });
+  check();
+  assert.throws(() => check({ actions: [{ type: "handoff_human" }] }), /exactly one message/);
+  assert.throws(() => check({ conditions: [{ type: "contact_tag", value: "x" }] }), /text/);
 });

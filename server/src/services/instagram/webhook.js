@@ -139,6 +139,41 @@ async function processMessage(account, item) {
   });
 }
 
+/** Comments by other people, on posts of the connected account. */
+function incomingComments(entry, account) {
+  return (entry.changes ?? [])
+    .filter((change) => change?.field === "comments")
+    .map(({ value }) => ({
+      // Meta's examples name the comment id both ways.
+      id: value?.comment_id ?? value?.id,
+      fromId: value?.from?.id && String(value.from.id),
+      username: value?.from?.username ?? null,
+      mediaId: value?.media?.id ?? null,
+      text: value?.text ?? "",
+    }))
+    .filter(
+      (comment) =>
+        comment.id &&
+        comment.fromId &&
+        comment.fromId !== account.igUserId &&
+        comment.username !== account.username,
+    );
+}
+
+/** A comment is not a conversation yet: only automation rules act on it. */
+function processComment(account, { text, ...comment }) {
+  return enqueueInboundEvent({
+    organizationId: account.organizationId,
+    type: EVENT_TYPE.COMMENT_RECEIVED,
+    conversationId: null,
+    contactId: null,
+    // Keeps one job and one run per comment, however often Meta delivers it.
+    messageId: `comment:${comment.id}`,
+    text,
+    comment: { ...comment, instagramAccountId: account.id },
+  });
+}
+
 /** One `entry` is one account's events, so each is stored for its own owner. */
 async function processEntry(entry) {
   const account = await prisma.instagramAccount.findFirst({
@@ -171,6 +206,7 @@ async function processEntry(entry) {
   }
 
   const incoming = (entry.messaging ?? []).filter((item) => isIncoming(item, account.igUserId));
+  const comments = incomingComments(entry, account);
   const finish = (status, error = null) =>
     prisma.webhookEvent.update({
       where: { id: event.id },
@@ -178,12 +214,13 @@ async function processEntry(entry) {
     });
   try {
     for (const item of incoming) await processMessage(account, item);
+    for (const comment of comments) await processComment(account, comment);
   } catch (error) {
     await finish("failed", error.message);
     // Not a 200: Meta must deliver it again.
     throw error;
   }
-  await finish(incoming.length ? "processed" : "ignored");
+  await finish(incoming.length || comments.length ? "processed" : "ignored");
 }
 
 export async function handleInstagramWebhook({ payload }) {

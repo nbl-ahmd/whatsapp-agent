@@ -110,6 +110,7 @@ export async function processInboundEvent(event) {
       contactId: event.contactId ?? null,
       messageId: event.messageId ?? null,
       tags: event.tags ?? [],
+      ...(event.comment ? { comment: event.comment } : {}),
     },
   });
 

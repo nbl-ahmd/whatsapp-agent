@@ -1,3 +1,4 @@
+import { EVENT_TYPE } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { getConversation } from "../conversations/service.js";
@@ -151,6 +152,9 @@ export async function testAutomation({ organizationId, automationId, conversatio
     where: { id: automationId, organizationId },
   });
   if (!automation) return null;
+  if (automation.trigger === EVENT_TYPE.COMMENT_RECEIVED) {
+    return { skipped: true, reason: "Test this by commenting on a post from another account" };
+  }
 
   const conversation = conversationId
     ? await getConversation({ organizationId, conversationId })

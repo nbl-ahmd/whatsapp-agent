@@ -10,6 +10,7 @@ import {
   setConversationVariables,
 } from "../conversations/service.js";
 import {
+  sendCommentReply,
   sendFlowMessage,
   sendFlowTemplateMessage,
   sendTemplateMessage,
@@ -87,6 +88,15 @@ export async function executeAction(action, context) {
 
   switch (action.type) {
     case AUTOMATION_ACTION.SEND_MESSAGE: {
+      const comment = context.event?.comment;
+      if (comment) {
+        const text = renderTemplate(action.text, {
+          ...context,
+          contact: { name: comment.username },
+        });
+        const { message } = await sendCommentReply({ organizationId, comment, text });
+        return { type: action.type, ok: true, messageId: message.id, text };
+      }
       if (!conversation) return { type: action.type, ok: false, error: "no conversation in context" };
       const text = renderTemplate(action.text, context);
       const { message } = await sendToConversation({

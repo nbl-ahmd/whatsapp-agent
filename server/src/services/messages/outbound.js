@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { CHANNEL } from "../../lib/constants.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
-import { upsertContact } from "../contacts/service.js";
+import { upsertContact, upsertInstagramContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
-import { sendText as sendInstagramText } from "../instagram/api.js";
+import { sendPrivateReply, sendText as sendInstagramText } from "../instagram/api.js";
 import { decryptSecret } from "../../lib/crypto.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
@@ -232,6 +232,56 @@ function instagramParts(text) {
   }
   if (part.trim()) parts.push(part.trim());
   return parts;
+}
+
+/**
+ * Answer a comment with a direct message. This is what turns a commenter into a
+ * contact with a conversation; their answer then arrives like any other DM.
+ */
+export async function sendCommentReply({ organizationId, comment, text }) {
+  // Keyed on the comment, not the rule: Meta allows one private reply each.
+  const idempotencyKey = `comment:${comment.id}`;
+  const previous = await previousAttempt({ organizationId, idempotencyKey });
+  if (previous) return previous;
+
+  const body = requireText(text);
+  const account = await prisma.instagramAccount.findFirst({
+    where: { id: comment.instagramAccountId, organizationId, status: "connected" },
+  });
+  if (!account) {
+    throw new ValidationError("Connect the Instagram account again before sending");
+  }
+
+  const contact = await upsertInstagramContact({
+    organizationId,
+    instagramId: comment.fromId,
+    profileName: comment.username ? `@${comment.username}` : null,
+  });
+  const { conversation } = await findOrCreateConversation({
+    organizationId,
+    contactId: contact.id,
+    channel: CHANNEL.INSTAGRAM,
+    instagramAccountId: account.id,
+  });
+
+  return record({
+    organizationId,
+    contact,
+    conversation,
+    account: { channel: CHANNEL.INSTAGRAM, instagramAccountId: account.id },
+    type: "text",
+    text: body,
+    idempotencyKey,
+    transmit: async () => {
+      const response = await sendPrivateReply({
+        igUserId: account.igUserId,
+        accessToken: decryptSecret(account.accessToken),
+        commentId: comment.id,
+        text: body,
+      });
+      return { externalMessageId: response.message_id, response };
+    },
+  });
 }
 
 /** Automated replies may be long; send them as several messages. */
