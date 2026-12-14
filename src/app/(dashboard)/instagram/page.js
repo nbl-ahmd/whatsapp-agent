@@ -59,7 +59,7 @@ function Report({ accountId }) {
         {report.media.length === 0 ? (
           <EmptyState icon={BarChart3} title="No posts to show" />
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y [contain:inline-size]">
             {report.media.map((item) => (
               <li key={item.id} className="flex items-center gap-3 py-2 text-sm">
                 <a href={item.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:underline">
@@ -227,7 +227,7 @@ export default function InstagramPage() {
         {(posts.data?.posts ?? []).length === 0 ? (
           <EmptyState icon={CalendarClock} title="Nothing scheduled yet" />
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y [contain:inline-size]">
             {posts.data.posts.map((post) => (
               <li key={post.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                 <div className="min-w-0 flex-1">
