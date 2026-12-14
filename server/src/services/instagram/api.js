@@ -8,8 +8,8 @@ import { AppError } from "../../lib/errors.js";
 
 const graph = (path) => `https://graph.facebook.com/${env.instagram.graphVersion}${path}`;
 
-async function call(url, options) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
+async function call(url, { timeoutMs = 15_000, ...options } = {}) {
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     // Meta's message only: request URLs carry tokens and secrets.
@@ -69,6 +69,8 @@ export function sendText({ igUserId, accessToken, to, text }) {
 /** The sender's public name. Meta allows this only for people who messaged us. */
 export function getSender({ id, accessToken }) {
   return call(`${graph(`/${id}`)}?fields=name,username`, {
+    // Runs inside the webhook request, which Meta expects answered quickly.
+    timeoutMs: 3000,
     headers: { authorization: `Bearer ${accessToken}` },
   });
 }

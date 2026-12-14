@@ -35,6 +35,7 @@ export async function replyToConversation({
     organizationId,
     conversation,
     contact: conversation.contact,
+    typedByPerson: true,
     type,
     text,
     media,

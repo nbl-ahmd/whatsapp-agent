@@ -109,6 +109,7 @@ export async function listConversations({
         select: { id: true, name: true, profileName: true, waId: true, instagramId: true, tags: true },
       },
       assignedUser: { select: { id: true, name: true, email: true } },
+      instagramAccount: { select: { username: true } },
     },
     orderBy: [{ lastMessageAt: "desc" }, { createdAt: "desc" }],
     take,

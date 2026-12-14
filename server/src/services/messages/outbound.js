@@ -208,6 +208,42 @@ async function record({
 
 // Instagram allows a reply only this long after the person's last message.
 const INSTAGRAM_WINDOW_MS = 24 * 60 * 60_000;
+const INSTAGRAM_MAX_BYTES = 1000;
+
+/** Break long text at word boundaries so each part fits Instagram's byte limit. */
+function instagramParts(text) {
+  const parts = [];
+  let part = "";
+  // Words keep their trailing space; `for...of` never splits a character.
+  for (const word of String(text ?? "").match(/\S+\s*|\s+/g) ?? []) {
+    if (Buffer.byteLength(part + word) <= INSTAGRAM_MAX_BYTES) {
+      part += word;
+      continue;
+    }
+    if (part.trim()) parts.push(part.trim());
+    part = "";
+    for (const character of word) {
+      if (Buffer.byteLength(part + character) > INSTAGRAM_MAX_BYTES) {
+        parts.push(part);
+        part = "";
+      }
+      part += character;
+    }
+  }
+  if (part.trim()) parts.push(part.trim());
+  return parts;
+}
+
+/** Automated replies may be long; send them as several messages. */
+async function sendInstagramParts({ text, idempotencyKey = null, ...message }) {
+  let result;
+  for (const [index, part] of instagramParts(text).entries()) {
+    const key = idempotencyKey && index ? `${idempotencyKey}:${index}` : idempotencyKey;
+    result = await sendInstagram({ ...message, text: part, idempotencyKey: key });
+  }
+  // An empty reply reaches sendInstagram to be refused properly.
+  return result ?? sendInstagram({ ...message, text, idempotencyKey });
+}
 
 async function sendInstagram({ organizationId, conversationId, type = "text", text, idempotencyKey = null }) {
   if (idempotencyKey) {
@@ -216,7 +252,7 @@ async function sendInstagram({ organizationId, conversationId, type = "text", te
   }
   if (type !== "text") throw new ValidationError("Only text can be sent on Instagram for now");
   const body = requireText(text);
-  if (Buffer.byteLength(body) > 1000) {
+  if (Buffer.byteLength(body) > INSTAGRAM_MAX_BYTES) {
     throw new ValidationError("Instagram messages must be at most 1000 characters");
   }
 
@@ -434,9 +470,17 @@ export async function sendMessage({
  * Reply within an existing conversation, on whichever channel it belongs to.
  * Callers that already hold a conversation use this rather than a phone number.
  */
-export function sendToConversation({ organizationId, conversation, contact, ...message }) {
+export function sendToConversation({
+  organizationId,
+  conversation,
+  contact,
+  typedByPerson = false,
+  ...message
+}) {
   if (conversation.channel === CHANNEL.INSTAGRAM) {
-    return sendInstagram({ ...message, organizationId, conversationId: conversation.id });
+    // A person can shorten their own message; a generated one is split.
+    const send = typedByPerson || (message.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
+    return send({ ...message, organizationId, conversationId: conversation.id });
   }
   return sendMessage({
     ...message,

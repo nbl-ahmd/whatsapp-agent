@@ -163,7 +163,7 @@ test("replies go to Instagram once, and only inside 24 hours", async (t) => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     calls.push({ url: String(url), options });
-    return Response.json({ recipient_id: "555", message_id: `${slug}-sent` });
+    return Response.json({ recipient_id: "555", message_id: `${slug}-sent-${calls.length}-${Math.random()}` });
   });
   await handleInstagramWebhook({ payload: { entry: [dm(id, { mid: `${slug}-3`, text: "q" })] } });
   const conversation = await prisma.conversation.findFirst({ where: { organizationId: org.id } });
@@ -188,6 +188,18 @@ test("replies go to Instagram once, and only inside 24 hours", async (t) => {
     message: { text: "answer" },
   });
   assert.deepEqual([message.status, message.channel], ["sent", "instagram"]);
+
+  // A long generated reply is split; one typed by a person is refused.
+  calls.length = 0;
+  const long = "മരുന്ന് ".repeat(100);
+  const reply = (extra) =>
+    sendToConversation({ organizationId: org.id, conversation, contact, text: long, ...extra });
+  await assert.rejects(reply({ typedByPerson: true }), /1000/);
+  await reply({ idempotencyKey: "long-1" });
+  await reply({ idempotencyKey: "long-1" });
+  const sent = calls.map((c) => JSON.parse(c.options.body).message.text);
+  assert.ok(sent.length > 1 && sent.every((part) => Buffer.byteLength(part) <= 1000));
+  assert.equal(sent.join(" "), long.trim());
 
   await prisma.message.updateMany({
     where: { organizationId: org.id, direction: "inbound" },
