@@ -90,6 +90,7 @@ export async function handOffMedical({
     contact,
     text: MEDICAL_REPLY,
     idempotencyKey: replyKey,
+    essential: true,
   });
   await recordAudit({
     organizationId,

@@ -512,8 +512,17 @@ export default function SettingsPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <dt className="text-muted-foreground">Plan</dt>
-                    <dd className="font-medium">{titleCase(organization.data.organization.plan)}</dd>
+                    <dd className="font-medium">{titleCase(organization.data.usage?.plan ?? "trial")}</dd>
                   </div>
+                  {organization.data.usage?.items.map((item) => (
+                    <div key={item.key} className="flex items-center justify-between">
+                      <dt className="pl-3 text-muted-foreground first-letter:uppercase">{item.label}</dt>
+                      <dd className={item.limit !== null && item.used >= item.limit ? "font-medium text-rose-700 dark:text-rose-300" : "font-medium"}>
+                        {item.used}
+                        {item.limit === null ? "" : ` of ${item.limit}`}
+                      </dd>
+                    </div>
+                  ))}
                   <div className="flex items-center justify-between">
                     <dt className="text-muted-foreground">Your role</dt>
                     <dd>

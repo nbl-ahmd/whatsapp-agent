@@ -1,3 +1,4 @@
+import { assertWithinPlan } from "../plans/index.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { encryptSecret, isEncrypted } from "../../lib/crypto.js";
@@ -103,6 +104,7 @@ export async function createAccount({
     where: { phoneNumberId: metaPhoneNumberId },
   });
   if (existing) throw new ConflictError("That WhatsApp phone number id is already connected");
+  await assertWithinPlan(organizationId, "whatsappNumbers");
 
   const normalizedWabaId = asString(wabaId, "wabaId", { max: 64 });
   const fallback = accessToken ? null : await getMetaConfig({ organizationId });
@@ -316,6 +318,7 @@ export async function connectMetaNumber({
   if (existingNumber && existingNumber.organizationId !== organizationId) {
     throw new ConflictError("That WhatsApp phone number id belongs to another organization");
   }
+  if (!existingNumber) await assertWithinPlan(organizationId, "whatsappNumbers");
 
   const existingAccount = await prisma.whatsAppAccount.findFirst({
     where: { organizationId, wabaId: waba },

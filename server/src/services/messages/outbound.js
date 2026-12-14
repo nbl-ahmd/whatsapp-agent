@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID } from "node:crypto";
 import { CHANNEL } from "../../lib/constants.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
@@ -27,6 +29,8 @@ import { markMessageFailed, markMessageSent, persistOutboundMessage } from "./se
  * "simulator" records the message and returns a fake provider id so the whole
  * pipeline can be exercised locally without Meta credentials.
  */
+
+const unmetered = new AsyncLocalStorage();
 
 export const PROVIDER_MODE = Object.freeze({ META: "meta", SIMULATOR: "simulator" });
 
@@ -165,6 +169,8 @@ async function record({
   maskAs = null,
   transmit,
 }) {
+  if (!unmetered.getStore()) await assertWithinPlan(organizationId, "monthlyMessages");
+
   let message;
   try {
     message = await persistOutboundMessage({
@@ -238,7 +244,11 @@ function instagramParts(text) {
  * Answer a comment with a direct message. This is what turns a commenter into a
  * contact with a conversation; their answer then arrives like any other DM.
  */
-export async function sendCommentReply({ organizationId, comment, text }) {
+export function sendCommentReply({ essential = false, ...reply }) {
+  return essential ? unmetered.run(true, () => commentReply(reply)) : commentReply(reply);
+}
+
+async function commentReply({ organizationId, comment, text }) {
   // Keyed on the comment, not the rule: Meta allows one private reply each.
   const idempotencyKey = `comment:${comment.id}`;
   const previous = await previousAttempt({ organizationId, idempotencyKey });
@@ -525,19 +535,25 @@ export function sendToConversation({
   conversation,
   contact,
   typedByPerson = false,
+  essential = false,
   ...message
 }) {
+  // A person's own reply, a safety hand-off or an opt-out confirmation is never
+  // held back by the plan's monthly allowance.
+  const run = (task) => (typedByPerson || essential ? unmetered.run(true, task) : task());
   if (conversation.channel === CHANNEL.INSTAGRAM) {
     // A person can shorten their own message; a generated one is split.
     const send = typedByPerson || (message.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
-    return send({ ...message, organizationId, conversationId: conversation.id });
+    return run(() => send({ ...message, organizationId, conversationId: conversation.id }));
   }
-  return sendMessage({
-    ...message,
-    organizationId,
-    phoneNumberId: conversation.phoneNumberId,
-    to: contact.waId,
-  });
+  return run(() =>
+    sendMessage({
+      ...message,
+      organizationId,
+      phoneNumberId: conversation.phoneNumberId,
+      to: contact.waId,
+    }),
+  );
 }
 
 export function sendTextMessage({ organizationId, phoneNumberId, to, text, previewUrl, idempotencyKey }) {

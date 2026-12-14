@@ -1,3 +1,4 @@
+import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
@@ -84,6 +85,15 @@ export async function completeConnection({ organizationId, userId, code, state, 
   });
   if (taken) {
     throw new ConflictError("One of these Instagram accounts is connected to another organization");
+  }
+
+  // Reconnecting an account already in use is always allowed.
+  const ids = shared.map((account) => String(account.id));
+  const known = await prisma.instagramAccount.count({
+    where: { organizationId, igUserId: { in: ids }, status: { not: "disconnected" } },
+  });
+  if (ids.length > known) {
+    await assertWithinPlan(organizationId, "instagramAccounts", ids.length - known);
   }
 
   const connected = [];

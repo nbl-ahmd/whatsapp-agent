@@ -1,3 +1,4 @@
+import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
@@ -204,6 +205,8 @@ export async function createTeamMember({ organizationId, name, email, password, 
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) throw new ConflictError("A user with that email already exists");
 
+  await assertWithinPlan(organizationId, "teamMembers");
+
   const user = await prisma.user.create({
     data: {
       organizationId,
@@ -234,6 +237,11 @@ export async function updateTeamMember({ organizationId, userId, data, req = nul
   const role = data.role ?? undefined;
   if (role && !["OWNER", "ADMIN", "AGENT", "VIEWER"].includes(role)) {
     throw new ValidationError("role must be one of: OWNER, ADMIN, AGENT, VIEWER");
+  }
+
+  // Switching someone back on takes a seat, the same as adding them.
+  if (data.isActive === true && !user.isActive) {
+    await assertWithinPlan(organizationId, "teamMembers");
   }
 
   const updated = await prisma.user.update({

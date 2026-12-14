@@ -1,3 +1,4 @@
+import { assertWithinPlan } from "../plans/index.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, NotFoundError } from "../../lib/errors.js";
@@ -61,6 +62,8 @@ export async function createAutomation({
     where: { organizationId_name: { organizationId, name: automationName } },
   });
   if (existing) throw new ConflictError("An automation with that name already exists");
+
+  await assertWithinPlan(organizationId, "automations");
 
   const automation = await prisma.automation.create({
     data: {

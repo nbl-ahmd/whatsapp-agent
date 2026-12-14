@@ -1,10 +1,12 @@
 import { getOrganization, updateOrganization } from "../services/organizations/service.js";
+import { getPlanUsage } from "../services/plans/index.js";
 import { asString } from "../lib/validate.js";
 import { ok } from "../utils/http.js";
 
 export async function show(req, res) {
   const organization = await getOrganization({ organizationId: req.auth.organizationId });
-  return ok(res, { organization });
+  const usage = await getPlanUsage(req.auth.organizationId);
+  return ok(res, { organization, usage });
 }
 
 export async function update(req, res) {

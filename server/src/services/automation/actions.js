@@ -97,7 +97,7 @@ export async function executeAction(action, context) {
         const text = medical
           ? MEDICAL_REPLY
           : renderTemplate(action.text, { ...context, contact: { name: comment.username } });
-        const sent = await sendCommentReply({ organizationId, comment, text });
+        const sent = await sendCommentReply({ organizationId, comment, text, essential: medical });
         if (medical) {
           const conversationId = sent.message.conversationId;
           await setConversationMode({ organizationId, conversationId, mode: CONVERSATION_MODE.HUMAN });

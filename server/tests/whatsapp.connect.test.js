@@ -74,7 +74,7 @@ function installMetaMock() {
 
 async function setupOrg() {
   return prisma.organization.create({
-    data: { name: "Connection Test Org", slug: `wa-connect-${suffix}` },
+    data: { name: "Connection Test Org", slug: `wa-connect-${suffix}`, plan: "unlimited" },
   });
 }
 

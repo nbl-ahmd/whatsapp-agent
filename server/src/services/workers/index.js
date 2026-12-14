@@ -61,6 +61,7 @@ async function confirmConsent({ organizationId, conversationId, messageId, conse
     conversation,
     contact: conversation.contact,
     text: CONSENT_REPLY[consent],
+    essential: true,
     idempotencyKey: `consent:${messageId}`,
   });
 }
