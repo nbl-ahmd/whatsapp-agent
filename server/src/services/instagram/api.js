@@ -56,3 +56,19 @@ export function subscribeWebhooks({ igUserId, accessToken, fields }) {
   const query = new URLSearchParams({ subscribed_fields: fields, access_token: accessToken });
   return call(`${graph(`/${igUserId}/subscribed_apps`)}?${query}`, { method: "POST" });
 }
+
+/** Reply to someone who messaged the account. `to` is their Instagram-scoped id. */
+export function sendText({ igUserId, accessToken, to, text }) {
+  return call(graph(`/${igUserId}/messages`), {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ recipient: { id: to }, message: { text } }),
+  });
+}
+
+/** The sender's public name. Meta allows this only for people who messaged us. */
+export function getSender({ id, accessToken }) {
+  return call(`${graph(`/${id}`)}?fields=name,username`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+}

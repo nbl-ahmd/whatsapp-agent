@@ -11,12 +11,20 @@ import { prisma } from "../../db/prisma.js";
  * Find the open conversation for a contact + phone number, or create one.
  * Conversations are tenant-scoped.
  */
-export async function findOrCreateConversation({ organizationId, contactId, phoneNumberId }) {
+export async function findOrCreateConversation({
+  organizationId,
+  contactId,
+  channel = "whatsapp",
+  phoneNumberId = null,
+  instagramAccountId = null,
+}) {
+  // Nulls, not undefined: Prisma would silently drop an undefined filter.
+  const account = { channel, phoneNumberId, instagramAccountId };
   const existing = await prisma.conversation.findFirst({
     where: {
       organizationId,
       contactId,
-      phoneNumberId,
+      ...account,
       status: { not: CONVERSATION_STATUS.CLOSED },
     },
     orderBy: { createdAt: "desc" },
@@ -25,7 +33,7 @@ export async function findOrCreateConversation({ organizationId, contactId, phon
   if (existing) return { conversation: existing, created: false };
 
   const conversation = await prisma.conversation.create({
-    data: { organizationId, contactId, phoneNumberId },
+    data: { organizationId, contactId, ...account },
   });
   return { conversation, created: true };
 }
@@ -60,6 +68,7 @@ export async function getConversationDetail({ organizationId, conversationId }) 
     include: {
       contact: true,
       phoneNumber: true,
+      instagramAccount: { select: { username: true } },
       assignedUser: { select: { id: true, name: true, email: true } },
     },
   });
@@ -97,7 +106,7 @@ export async function listConversations({
     where,
     include: {
       contact: {
-        select: { id: true, name: true, profileName: true, waId: true, tags: true },
+        select: { id: true, name: true, profileName: true, waId: true, instagramId: true, tags: true },
       },
       assignedUser: { select: { id: true, name: true, email: true } },
     },

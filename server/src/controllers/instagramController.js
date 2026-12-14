@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { UnauthorizedError, ValidationError } from "../lib/errors.js";
+import { logger } from "../lib/logger.js";
 import { asString } from "../lib/validate.js";
 import {
   completeConnection,
@@ -9,7 +10,7 @@ import {
   redirectUri,
   startConnection,
 } from "../services/instagram/accounts.js";
-import { storeInstagramEvent, verifyInstagramSignature } from "../services/instagram/webhook.js";
+import { handleInstagramWebhook, verifyInstagramSignature } from "../services/instagram/webhook.js";
 import { verifyChallenge } from "../services/webhooks/verify.js";
 import { created, ok } from "../utils/http.js";
 
@@ -60,6 +61,7 @@ export async function receiveWebhook(req, res) {
   const open = !env.isProduction && !appSecret && !altSecret && !env.meta.appSecret;
   if (!signedWith && !open) throw new UnauthorizedError("Invalid webhook signature");
 
-  await storeInstagramEvent({ rawBody, payload: req.body, signedWith });
+  logger.info("Instagram webhook received", { signedWith });
+  await handleInstagramWebhook({ payload: req.body });
   return res.sendStatus(200);
 }

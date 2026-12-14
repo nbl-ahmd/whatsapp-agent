@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AtSign,
   ArrowLeft,
   Bot,
   Check,
@@ -402,7 +403,10 @@ export default function InboxPage() {
                       <li key={conversation.id}>
                         <button
                           type="button"
-                          onClick={() => setSelectedId(conversation.id)}
+                          onClick={() => {
+                            setAttachment(null);
+                            setSelectedId(conversation.id);
+                          }}
                           className={`flex w-full items-start gap-3 border-b border-l-2 px-3 py-3 text-left transition-colors ${
                             isSelected
                               ? "border-l-primary bg-indigo-50/60 dark:bg-indigo-500/10"
@@ -415,6 +419,9 @@ export default function InboxPage() {
                               <span className="truncate text-sm font-semibold">
                                 {personName(conversation.contact)}
                               </span>
+                              {conversation.channel === "instagram" ? (
+                                <AtSign className="size-3.5 shrink-0 text-muted-foreground" aria-label="Instagram" />
+                              ) : null}
                               {conversation.unreadCount > 0 ? (
                                 <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
                                   {conversation.unreadCount}
@@ -724,7 +731,8 @@ export default function InboxPage() {
                       />
                     ) : null}
                     <div className="flex items-center gap-1">
-                      <Button
+                      {selected.channel === "instagram" ? null : (
+                        <Button
                         type="button"
                         variant={attachment ? "secondary" : "ghost"}
                         size="icon-sm"
@@ -735,6 +743,7 @@ export default function InboxPage() {
                       >
                         <Paperclip />
                       </Button>
+                        )}
                       <Button type="button" variant="ghost" size="icon-sm" aria-label="Emoji">
                         <Smile />
                       </Button>
@@ -776,7 +785,11 @@ export default function InboxPage() {
             </div>
 
             <div className="space-y-3 border-b px-4 py-4 text-sm">
-              <DetailRow icon={Phone} label="WhatsApp" value={phoneOf(selectedContact)} />
+              {selected.channel === "instagram" ? (
+                <DetailRow icon={AtSign} label="Instagram" value={`to @${selected.instagramAccount?.username ?? "account"}`} />
+              ) : (
+                <DetailRow icon={Phone} label="WhatsApp" value={phoneOf(selectedContact)} />
+              )}
               {selectedContact?.createdAt ? (
                 <DetailRow icon={MapPin} label="Customer since" value={new Date(selectedContact.createdAt).toLocaleDateString([], { month: "short", year: "numeric" })} />
               ) : null}
@@ -868,7 +881,10 @@ export default function InboxPage() {
                     <li key={row.id}>
                       <button
                         type="button"
-                        onClick={() => setSelectedId(row.id)}
+                        onClick={() => {
+                          setAttachment(null);
+                          setSelectedId(row.id);
+                        }}
                         className="flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted"
                       >
                         <div className="min-w-0 flex-1">

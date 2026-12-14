@@ -11,6 +11,8 @@ const { createApp } = await import("../src/app.js");
 const ig = await import("../src/services/instagram/accounts.js");
 const { createToken, verifyToken } = await import("../src/lib/tokens.js");
 const { sendToConversation } = await import("../src/services/messages/outbound.js");
+const { handleInstagramWebhook } = await import("../src/services/instagram/webhook.js");
+const { encryptSecret } = await import("../src/lib/crypto.js");
 
 const slug = `ig-${Math.random().toString(36).slice(2, 8)}`;
 const igUserId = `17841${Date.now()}`;
@@ -84,21 +86,45 @@ test("accounts connect only for whoever started, and to one organization", async
   await assert.rejects(finish(other, stateFor(other)), /No Instagram account/);
 });
 
-test("Instagram webhooks need a valid signature and reach the owning organization", async (t) => {
-  const org = await organization("c");
-  const id = `${igUserId}9`;
+async function connected(suffix, igId) {
+  const org = await organization(suffix);
   await prisma.instagramAccount.create({
     data: {
       organizationId: org.id,
-      igUserId: id,
-      username: "hooks",
-      accessToken: "x",
-      tokenExpiresAt: new Date(Date.now() + 1000),
+      igUserId: igId,
+      username: suffix,
+      accessToken: encryptSecret("account-token"),
     },
   });
+  return org;
+}
+
+const dm = (igId, message, sender = "555") => ({
+  id: igId,
+  time: 1,
+  messaging: [{ sender: { id: sender }, recipient: { id: igId }, timestamp: Date.now(), message }],
+});
+
+test("signed DMs reach each owner once; echoes are ignored", async (t) => {
+  const [firstId, secondId] = [`${igUserId}7`, `${igUserId}8`];
+  const first = await connected("d", firstId);
+  const second = await connected("e", secondId);
   const server = createApp().listen(0);
   t.after(() => server.close());
-  const body = JSON.stringify({ object: "instagram", entry: [{ id, time: 1 }] });
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (url, options) =>
+    String(url).startsWith("http://127.0.0.1")
+      ? realFetch(url, options)
+      : Promise.resolve(Response.json({ name: "Asha" })),
+  );
+  const body = JSON.stringify({
+    object: "instagram",
+    entry: [
+      dm(firstId, { mid: `${slug}-1`, text: "hello" }),
+      dm(firstId, { mid: `${slug}-echo`, text: "mine", is_echo: true }, firstId),
+      dm(secondId, { mid: `${slug}-2`, text: "hi" }, "777"),
+    ],
+  });
   const post = (signature) =>
     fetch(`http://127.0.0.1:${server.address().port}/api/webhooks/instagram`, {
       method: "POST",
@@ -110,17 +136,65 @@ test("Instagram webhooks need a valid signature and reach the owning organizatio
   const signature = `sha256=${createHmac("sha256", "ig-secret").update(body).digest("hex")}`;
   assert.equal((await post(signature)).status, 200);
   assert.equal((await post(signature)).status, 200);
-  const [listed] = await ig.listAccounts({ organizationId: org.id });
+
+  for (const [org, text] of [
+    [first, "hello"],
+    [second, "hi"],
+  ]) {
+    const where = { organizationId: org.id };
+    const messages = await prisma.message.findMany({ where });
+    assert.deepEqual(
+      messages.map((m) => [m.channel, m.text, m.phoneNumberId]),
+      [["instagram", text, null]],
+    );
+    const contact = await prisma.contact.findFirst({ where });
+    assert.equal(contact.waId, null);
+    assert.equal(contact.name, "Asha");
+    // One message job and one "conversation started" job, despite redelivery.
+    assert.equal(await prisma.job.count({ where }), 2);
+  }
+  const [listed] = await ig.listAccounts({ organizationId: first.id });
   assert.ok(listed.lastEventAt);
-  assert.equal(
-    await prisma.webhookEvent.count({ where: { organizationId: org.id, source: "instagram" } }),
-    1,
-  );
 });
 
-test("an Instagram conversation is refused cleanly by the send path", async () => {
-  assert.throws(
-    () => sendToConversation({ conversation: { channel: "instagram" }, contact: {} }),
-    /not available yet/,
+test("replies go to Instagram once, and only inside 24 hours", async (t) => {
+  const id = `${igUserId}6`;
+  const org = await connected("f", id);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url: String(url), options });
+    return Response.json({ recipient_id: "555", message_id: `${slug}-sent` });
+  });
+  await handleInstagramWebhook({ payload: { entry: [dm(id, { mid: `${slug}-3`, text: "q" })] } });
+  const conversation = await prisma.conversation.findFirst({ where: { organizationId: org.id } });
+  const contact = await prisma.contact.findFirst({ where: { organizationId: org.id } });
+  const send = () =>
+    sendToConversation({
+      organizationId: org.id,
+      conversation,
+      contact,
+      text: "answer",
+      idempotencyKey: "reply-1",
+    });
+  calls.length = 0;
+
+  const { message } = await send();
+  await send();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, `https://graph.facebook.com/v27.0/${id}/messages`);
+  assert.equal(calls[0].options.headers.authorization, "Bearer account-token");
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    recipient: { id: "555" },
+    message: { text: "answer" },
+  });
+  assert.deepEqual([message.status, message.channel], ["sent", "instagram"]);
+
+  await prisma.message.updateMany({
+    where: { organizationId: org.id, direction: "inbound" },
+    data: { timestamp: new Date(Date.now() - 25 * 60 * 60_000) },
+  });
+  await assert.rejects(
+    sendToConversation({ organizationId: org.id, conversation, contact, text: "late" }),
+    /24 hours/,
   );
 });

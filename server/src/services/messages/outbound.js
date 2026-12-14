@@ -4,6 +4,8 @@ import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { upsertContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
+import { sendText as sendInstagramText } from "../instagram/api.js";
+import { decryptSecret } from "../../lib/crypto.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
@@ -124,15 +126,54 @@ async function deliver({
     phoneNumberId: context.id,
   });
 
+  return record({
+    organizationId,
+    contact,
+    conversation,
+    account: { phoneNumberId: context.id },
+    type,
+    text,
+    media,
+    template,
+    idempotencyKey,
+    maskAs,
+    transmit: () =>
+      context.providerMode === PROVIDER_MODE.SIMULATOR
+        ? simulateDelivery(context)
+        : send({
+            accessToken: accessToken ?? null,
+            // Callers may pass our record id; Meta needs its own.
+            phoneNumberId: context.phoneNumberId,
+            to,
+            baseUrl: meta.graphApiBaseUrl,
+            version: meta.graphApiVersion,
+          }),
+  });
+}
+
+/** Store the message, send it, and record what happened. */
+async function record({
+  organizationId,
+  contact,
+  conversation,
+  account,
+  type,
+  text,
+  media,
+  template,
+  idempotencyKey,
+  maskAs = null,
+  transmit,
+}) {
   let message;
   try {
     message = await persistOutboundMessage({
       organizationId,
       contactId: contact.id,
       conversationId: conversation.id,
-      phoneNumberId: context.id,
+      ...account,
       type,
-      // A secret is sent to WhatsApp but never stored or shown in the inbox.
+      // A secret is sent but never stored or shown in the inbox.
       text: maskAs ?? text,
       media,
       template: maskAs && template ? { ...template, components: null } : template,
@@ -144,17 +185,7 @@ async function deliver({
   }
 
   try {
-    const { externalMessageId, response } =
-      context.providerMode === PROVIDER_MODE.SIMULATOR
-        ? simulateDelivery(context)
-        : await send({
-            accessToken: accessToken ?? null,
-            // Callers may pass our record id; Meta needs its own.
-            phoneNumberId: context.phoneNumberId,
-            to,
-            baseUrl: meta.graphApiBaseUrl,
-            version: meta.graphApiVersion,
-          });
+    const { externalMessageId, response } = await transmit();
 
     const sent = await markMessageSent(message.id, externalMessageId);
     await recordConversationActivity(conversation.id, {
@@ -173,6 +204,58 @@ async function deliver({
     await markMessageFailed(message.id, error.message);
     throw error;
   }
+}
+
+// Instagram allows a reply only this long after the person's last message.
+const INSTAGRAM_WINDOW_MS = 24 * 60 * 60_000;
+
+async function sendInstagram({ organizationId, conversationId, type = "text", text, idempotencyKey = null }) {
+  if (idempotencyKey) {
+    const previous = await previousAttempt({ organizationId, idempotencyKey });
+    if (previous) return previous;
+  }
+  if (type !== "text") throw new ValidationError("Only text can be sent on Instagram for now");
+  const body = requireText(text);
+  if (Buffer.byteLength(body) > 1000) {
+    throw new ValidationError("Instagram messages must be at most 1000 characters");
+  }
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, organizationId },
+    include: { contact: true, instagramAccount: true },
+  });
+  const account = conversation?.instagramAccount;
+  if (account?.status !== "connected") {
+    throw new ValidationError("Connect the Instagram account again before sending");
+  }
+  const lastInbound = await prisma.message.findFirst({
+    where: { conversationId, direction: "inbound" },
+    orderBy: { timestamp: "desc" },
+  });
+  if (!lastInbound || Date.now() - lastInbound.timestamp.getTime() > INSTAGRAM_WINDOW_MS) {
+    throw new ValidationError(
+      "Instagram only allows a reply within 24 hours of the person's last message",
+    );
+  }
+
+  return record({
+    organizationId,
+    contact: conversation.contact,
+    conversation,
+    account: { channel: CHANNEL.INSTAGRAM, instagramAccountId: account.id },
+    type,
+    text: body,
+    idempotencyKey,
+    transmit: async () => {
+      const response = await sendInstagramText({
+        igUserId: account.igUserId,
+        accessToken: decryptSecret(account.accessToken),
+        to: conversation.contact.instagramId,
+        text: body,
+      });
+      return { externalMessageId: response.message_id, response };
+    },
+  });
 }
 
 function requireText(text) {
@@ -353,7 +436,7 @@ export async function sendMessage({
  */
 export function sendToConversation({ organizationId, conversation, contact, ...message }) {
   if (conversation.channel === CHANNEL.INSTAGRAM) {
-    throw new ValidationError("Sending on Instagram is not available yet");
+    return sendInstagram({ ...message, organizationId, conversationId: conversation.id });
   }
   return sendMessage({
     ...message,

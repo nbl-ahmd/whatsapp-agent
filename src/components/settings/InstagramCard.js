@@ -36,7 +36,7 @@ export function InstagramCard() {
     <SectionCard title="Instagram">
       <ErrorAlert error={error || loadError} />
       <p className="text-sm text-muted-foreground">
-        Connect a Business or Creator account. Messaging on Instagram is not available yet.
+        Connect a Business or Creator account. Direct messages appear in the inbox.
       </p>
       <ul className="my-3 divide-y text-sm">
         {(data?.accounts ?? []).map((account) => (

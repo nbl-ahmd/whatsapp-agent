@@ -28,6 +28,21 @@ export async function upsertContact({ organizationId, waId: rawWaId, profileName
   });
 }
 
+/** People known on Instagram have no WhatsApp number, so `waId` stays empty. */
+export function upsertInstagramContact({ organizationId, instagramId, profileName }) {
+  return prisma.contact.upsert({
+    where: { organizationId_instagramId: { organizationId, instagramId } },
+    update: { ...(profileName ? { profileName } : {}), lastSeenAt: new Date() },
+    create: {
+      organizationId,
+      instagramId,
+      name: profileName ?? "Instagram user",
+      profileName: profileName ?? undefined,
+      lastSeenAt: new Date(),
+    },
+  });
+}
+
 export function getContact({ organizationId, contactId }) {
   return prisma.contact.findFirst({ where: { id: contactId, organizationId } });
 }

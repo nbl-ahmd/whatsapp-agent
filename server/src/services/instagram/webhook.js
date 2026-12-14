@@ -1,11 +1,19 @@
 import { createHash } from "node:crypto";
 import { env } from "../../config/env.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
+import { CHANNEL, EVENT_TYPE } from "../../lib/constants.js";
+import { decryptSecret } from "../../lib/crypto.js";
 import { logger } from "../../lib/logger.js";
+import { upsertInstagramContact } from "../contacts/service.js";
+import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
+import { persistInboundMessage } from "../messages/service.js";
 import { verifySignature } from "../webhooks/verify.js";
+import { enqueueInboundEvent } from "../workers/index.js";
+import { getSender } from "./api.js";
 
 /**
- * Instagram events are verified and stored; acting on them comes next.
+ * Inbound Instagram events: verify, store, and turn direct messages into the
+ * same contact / conversation / message records WhatsApp uses.
  */
 
 /**
@@ -23,29 +31,161 @@ export function verifyInstagramSignature(rawBody, header) {
   return null;
 }
 
-export async function storeInstagramEvent({ rawBody, payload, signedWith }) {
-  const ids = (payload?.entry ?? []).map((entry) => String(entry.id));
-  const account = await prisma.instagramAccount.findFirst({
-    where: { igUserId: { in: ids }, status: "connected" },
+/** A message someone sent us: not our own echo, a deletion or a read receipt. */
+function isIncoming(item, igUserId) {
+  const message = item?.message;
+  return Boolean(
+    message?.mid &&
+      !message.is_echo &&
+      !message.is_self &&
+      !message.is_deleted &&
+      item.sender?.id &&
+      String(item.sender.id) !== igUserId,
+  );
+}
+
+const MEDIA_TYPES = ["image", "video", "audio", "file"];
+
+function normalize(item) {
+  const { message } = item;
+  const attachment = message.attachments?.[0];
+  const type = message.text
+    ? "text"
+    : MEDIA_TYPES.includes(attachment?.type)
+      ? attachment.type
+      : "unsupported";
+  return {
+    externalMessageId: message.mid,
+    type,
+    text: message.text ?? null,
+    media: attachment?.payload?.url ? { link: attachment.payload.url } : null,
+    timestamp: new Date(Number(item.timestamp) || Date.now()),
+    raw: item,
+  };
+}
+
+/** A missing name must never lose a message. */
+async function senderName(account, id) {
+  try {
+    const sender = await getSender({ id, accessToken: decryptSecret(account.accessToken) });
+    return sender.name || (sender.username ? `@${sender.username}` : null);
+  } catch (error) {
+    logger.warn("Could not look up an Instagram sender", { error: error.message });
+    return null;
+  }
+}
+
+async function processMessage(account, item) {
+  const { organizationId } = account;
+  const normalized = normalize(item);
+  const instagramId = String(item.sender.id);
+
+  const earlier = await prisma.message.findUnique({
+    where: { externalMessageId: normalized.externalMessageId },
   });
-  // Nothing is kept for accounts no organization has connected.
-  if (!account) {
-    logger.warn("Instagram event for an unknown account", { ids, signedWith });
+  if (earlier) {
+    // Meta redelivered. Re-queue in case the first attempt died before queuing.
+    if (earlier.organizationId === organizationId && earlier.direction === "inbound") {
+      await enqueueInboundEvent({
+        organizationId,
+        conversationId: earlier.conversationId,
+        contactId: earlier.contactId,
+        messageId: earlier.id,
+        type: EVENT_TYPE.MESSAGE_RECEIVED,
+        text: earlier.text,
+      });
+    }
     return;
   }
 
-  logger.info("Instagram event received", { signedWith });
+  const known = await prisma.contact.findUnique({
+    where: { organizationId_instagramId: { organizationId, instagramId } },
+  });
+  const contact = await upsertInstagramContact({
+    organizationId,
+    instagramId,
+    profileName: known?.profileName ? null : await senderName(account, instagramId),
+  });
+  const { conversation, created } = await findOrCreateConversation({
+    organizationId,
+    contactId: contact.id,
+    channel: CHANNEL.INSTAGRAM,
+    instagramAccountId: account.id,
+  });
+  const persisted = await persistInboundMessage({
+    organizationId,
+    contactId: contact.id,
+    conversationId: conversation.id,
+    channel: CHANNEL.INSTAGRAM,
+    instagramAccountId: account.id,
+    normalized,
+  });
+  if (!persisted) return;
+
+  await enqueueInboundEvent({
+    organizationId,
+    conversationId: conversation.id,
+    contactId: contact.id,
+    messageId: persisted.id,
+    tags: contact.tags ?? [],
+    type: EVENT_TYPE.MESSAGE_RECEIVED,
+    text: normalized.text,
+    conversationCreated: created,
+  });
+  await recordConversationActivity(conversation.id, {
+    preview: normalized.text ?? `[${normalized.type}]`,
+    at: normalized.timestamp,
+    incrementUnread: true,
+  });
+}
+
+/** One `entry` is one account's events, so each is stored for its own owner. */
+async function processEntry(entry) {
+  const account = await prisma.instagramAccount.findFirst({
+    where: { igUserId: String(entry?.id), status: "connected" },
+  });
+  // Nothing is kept for accounts no organization has connected.
+  if (!account) {
+    logger.warn("Instagram event for an unknown account", { id: String(entry?.id) });
+    return;
+  }
+
+  const externalEventId = createHash("sha256")
+    .update(`instagram:${JSON.stringify(entry)}`)
+    .digest("hex");
+  let event;
   try {
-    await prisma.webhookEvent.create({
+    event = await prisma.webhookEvent.create({
       data: {
         source: "instagram",
-        externalEventId: createHash("sha256").update(rawBody).digest("hex"),
+        externalEventId,
         organizationId: account.organizationId,
-        payload,
-        status: "ignored",
+        payload: { object: "instagram", entry: [entry] },
       },
     });
   } catch (error) {
     if (!isUniqueConstraintError(error)) throw error;
+    // A redelivery of an event that never finished is processed again.
+    event = await prisma.webhookEvent.findUnique({ where: { externalEventId } });
+    if (!event || event.status === "processed" || event.status === "ignored") return;
   }
+
+  const incoming = (entry.messaging ?? []).filter((item) => isIncoming(item, account.igUserId));
+  const finish = (status, error = null) =>
+    prisma.webhookEvent.update({
+      where: { id: event.id },
+      data: { status, error, processedAt: new Date() },
+    });
+  try {
+    for (const item of incoming) await processMessage(account, item);
+  } catch (error) {
+    await finish("failed", error.message);
+    // Not a 200: Meta must deliver it again.
+    throw error;
+  }
+  await finish(incoming.length ? "processed" : "ignored");
+}
+
+export async function handleInstagramWebhook({ payload }) {
+  for (const entry of payload?.entry ?? []) await processEntry(entry);
 }

@@ -298,7 +298,7 @@ export default function ContactsPage() {
                   <div className="min-w-0">
                     <p className="truncate text-base font-semibold">{personName(detail)}</p>
                     <p className="truncate font-mono text-xs text-muted-foreground">
-                      {detail.waId}
+                      {detail.waId ?? (detail.instagramId ? "Instagram" : "")}
                     </p>
                   </div>
                 </CardContent>

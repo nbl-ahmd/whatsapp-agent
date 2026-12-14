@@ -58,7 +58,7 @@ export function personName(contact) {
 
 export function phoneOf(contact) {
   if (!contact) return "—";
-  return contact.phone || contact.waId || "—";
+  return contact.phone || contact.waId || (contact.instagramId ? "Instagram" : "—");
 }
 
 /** "AI" / "Human" / "Paused" — the responder, never a status. */

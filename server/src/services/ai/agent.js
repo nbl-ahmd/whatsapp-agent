@@ -168,7 +168,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       role: "system",
       content: `${renderTemplate(
         agent.systemPrompt ??
-          "You are a helpful WhatsApp assistant. Keep replies short and hand off to a human when unsure.",
+          "You are a helpful messaging assistant. Keep replies short and hand off to a human when unsure.",
         { organization, contact },
       )}\n\n${MEDICAL_RULE}`,
     },
@@ -332,7 +332,7 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     messages: [
       {
         role: "system",
-        content: `${agent.systemPrompt ?? "You are a helpful WhatsApp assistant."}\n\n${MEDICAL_RULE}`,
+        content: `${agent.systemPrompt ?? "You are a helpful messaging assistant."}\n\n${MEDICAL_RULE}`,
       },
       ...history.map((message) => ({
         role: message.direction === "inbound" ? "user" : "assistant",
