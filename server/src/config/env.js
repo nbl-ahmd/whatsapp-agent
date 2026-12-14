@@ -54,6 +54,14 @@ export const env = {
   redisUrl: optional("REDIS_URL"),
   encryptionKey: optional("ENCRYPTION_KEY"),
 
+  // Platform settings: every customer authorizes this one Instagram app.
+  instagram: {
+    appId: optional("INSTAGRAM_APP_ID"),
+    appSecret: optional("INSTAGRAM_APP_SECRET"),
+    verifyToken: optional("INSTAGRAM_VERIFY_TOKEN"),
+    graphVersion: optional("INSTAGRAM_GRAPH_API_VERSION", "v27.0"),
+  },
+
   meta: {
     graphApiBaseUrl: optional("WHATSAPP_GRAPH_API_BASE_URL", "https://graph.facebook.com"),
     graphApiVersion: optional("WHATSAPP_GRAPH_API_VERSION", "v21.0"),

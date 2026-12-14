@@ -40,6 +40,7 @@ export async function createReminder({ organizationId, contactId, data, userId =
     }),
   ]);
   if (!contact) throw new NotFoundError("Contact not found");
+  if (!contact.waId) throw new ValidationError("This contact has no WhatsApp number");
   if (!phoneNumber) throw new ValidationError("Choose one of your connected numbers");
 
   const type = asEnum(data.type, "type", ["text", "template"], { fallback: "text" });

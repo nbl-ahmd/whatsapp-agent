@@ -16,6 +16,7 @@ import { sendTemplateMessage } from "../messages/outbound.js";
 
 const audienceWhere = ({ organizationId, tag }) => ({
   organizationId,
+  waId: { not: null },
   optedInAt: { not: null },
   optedOutAt: null,
   ...(tag ? { tags: { has: tag } } : {}),

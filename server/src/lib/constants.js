@@ -5,6 +5,7 @@
 
 export const CHANNEL = Object.freeze({
   WHATSAPP: "whatsapp",
+  INSTAGRAM: "instagram",
 });
 
 export const CONVERSATION_MODE = Object.freeze({
@@ -96,6 +97,7 @@ export const AUTOMATION_CONDITION = Object.freeze({
 export const QUEUE_TOPIC = Object.freeze({
   WEBHOOK_EVENT: "webhook.event",
   CAMPAIGN_SEND: "campaign.send",
+  INSTAGRAM_REFRESH: "instagram.refresh",
   CAMPAIGN_START: "campaign.start",
   REMINDER_SEND: "reminder.send",
   AUTOMATION_RUN: "automation.run",

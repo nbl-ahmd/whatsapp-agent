@@ -10,7 +10,7 @@ import {
 } from "../contacts/service.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
-import { sendTextMessage } from "../messages/outbound.js";
+import { sendToConversation } from "../messages/outbound.js";
 import { prisma } from "../../db/prisma.js";
 
 /**
@@ -175,10 +175,10 @@ export const internalTools = [
       const text = String(args.text).trim();
       if (!text) throw new ValidationError("text cannot be empty");
 
-      const { message } = await sendTextMessage({
+      const { message } = await sendToConversation({
         organizationId: context.organizationId,
-        phoneNumberId: conversation.phoneNumberId,
-        to: contact.waId,
+        conversation,
+        contact,
         text,
         idempotencyKey: context.replyKey
           ? `${context.replyKey}:tool:${createHash("sha256").update(args.text).digest("hex").slice(0, 16)}`

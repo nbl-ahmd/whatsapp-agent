@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CHANNEL } from "../../lib/constants.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { upsertContact } from "../contacts/service.js";
@@ -344,6 +345,22 @@ export async function sendMessage({
     default:
       throw new ValidationError(`type must be one of: ${MESSAGE_TYPES.join(", ")}`);
   }
+}
+
+/**
+ * Reply within an existing conversation, on whichever channel it belongs to.
+ * Callers that already hold a conversation use this rather than a phone number.
+ */
+export function sendToConversation({ organizationId, conversation, contact, ...message }) {
+  if (conversation.channel === CHANNEL.INSTAGRAM) {
+    throw new ValidationError("Sending on Instagram is not available yet");
+  }
+  return sendMessage({
+    ...message,
+    organizationId,
+    phoneNumberId: conversation.phoneNumberId,
+    to: contact.waId,
+  });
 }
 
 export function sendTextMessage({ organizationId, phoneNumberId, to, text, previewUrl, idempotencyKey }) {

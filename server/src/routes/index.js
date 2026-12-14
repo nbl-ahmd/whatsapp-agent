@@ -7,6 +7,8 @@ import contactsRouter from "./contacts.js";
 import conversationsRouter from "./conversations.js";
 import dashboardRouter from "./dashboard.js";
 import healthRouter from "./health.js";
+import instagramRouter from "./instagram.js";
+import instagramWebhookRouter from "./webhooks/instagram.js";
 import integrationsRouter from "./integrations.js";
 import logsRouter from "./logs.js";
 import organizationsRouter from "./organizations.js";
@@ -20,6 +22,7 @@ export function registerRoutes(app) {
 
   // Meta calls these two; they are the only public write endpoints.
   app.use("/api/webhooks/whatsapp", whatsappWebhookRouter);
+  app.use("/api/webhooks/instagram", instagramWebhookRouter);
 
   app.use("/api/auth", authRouter);
   app.use("/api/organizations", organizationsRouter);
@@ -35,4 +38,5 @@ export function registerRoutes(app) {
   app.use("/api/integrations", integrationsRouter);
   app.use("/api/logs", logsRouter);
   app.use("/api/whatsapp", whatsappRouter);
+  app.use("/api/instagram", instagramRouter);
 }

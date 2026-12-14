@@ -3,7 +3,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { ValidationError } from "../../lib/errors.js";
 import { getConversationDetail, markConversationRead, setConversationMode } from "../conversations/service.js";
 import { asString } from "../../lib/validate.js";
-import { sendMessage } from "./outbound.js";
+import { sendToConversation } from "./outbound.js";
 
 /**
  * A human reply from the inbox.
@@ -31,10 +31,10 @@ export async function replyToConversation({
     if (body.length > 4096) throw new ValidationError("Message text must be at most 4096 characters");
   }
 
-  const { message } = await sendMessage({
+  const { message } = await sendToConversation({
     organizationId,
-    phoneNumberId: conversation.phoneNumberId,
-    to: conversation.contact.waId,
+    conversation,
+    contact: conversation.contact,
     type,
     text,
     media,

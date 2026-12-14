@@ -13,7 +13,7 @@ import {
   sendFlowMessage,
   sendFlowTemplateMessage,
   sendTemplateMessage,
-  sendTextMessage,
+  sendToConversation,
 } from "../messages/outbound.js";
 import { runAgentForConversation } from "../ai/agent.js";
 import { prisma } from "../../db/prisma.js";
@@ -79,15 +79,21 @@ async function callWebhook(action, context) {
 export async function executeAction(action, context) {
   const { organizationId, conversation, contact } = context;
 
+  // Templates and Flows exist only on WhatsApp.
+  const whatsappOnly = [AUTOMATION_ACTION.SEND_TEMPLATE, AUTOMATION_ACTION.SEND_FLOW];
+  if (conversation?.channel === "instagram" && whatsappOnly.includes(action.type)) {
+    return { type: action.type, ok: false, error: "Only available on WhatsApp" };
+  }
+
   switch (action.type) {
     case AUTOMATION_ACTION.SEND_MESSAGE: {
       if (!conversation) return { type: action.type, ok: false, error: "no conversation in context" };
       const text = renderTemplate(action.text, context);
-      const { message } = await sendTextMessage({
+      const { message } = await sendToConversation({
         idempotencyKey: context.actionKey,
         organizationId,
-        phoneNumberId: conversation.phoneNumberId,
-        to: contact.waId,
+        conversation,
+        contact,
         text,
       });
       return { type: action.type, ok: true, messageId: message.id, text };

@@ -1,0 +1,45 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { ErrorAlert, PageHeader } from "@/components/ui";
+
+/** Instagram sends the browser back here after the owner approves access. */
+export default function InstagramCallbackPage() {
+  const [message, setMessage] = useState("Connecting your account…");
+  const [error, setError] = useState(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    // The code works once, so never send it twice.
+    if (started.current) return;
+    started.current = true;
+
+    const query = new URLSearchParams(window.location.search);
+    const finish = async () => {
+      if (!query.get("code")) throw new Error("Instagram access was not granted");
+      const { username } = await api.post("/api/instagram/complete", {
+        code: query.get("code"),
+        state: query.get("state"),
+      });
+      return `Connected @${username}.`;
+    };
+    finish()
+      .then(setMessage)
+      .catch((caught) => {
+        setError(caught);
+        setMessage("The account was not connected.");
+      });
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Instagram" description={message} />
+      <ErrorAlert error={error} />
+      <Link className="text-sm underline" href="/settings">
+        Back to settings
+      </Link>
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import { logger } from "../../lib/logger.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
-import { sendTextMessage } from "../messages/outbound.js";
+import { sendToConversation } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
 import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
@@ -84,10 +84,10 @@ export async function handOffMedical({
     },
     permissions: ["write"],
   });
-  const { message } = await sendTextMessage({
+  const { message } = await sendToConversation({
     organizationId,
-    phoneNumberId: conversation.phoneNumberId,
-    to: contact.waId,
+    conversation,
+    contact,
     text: MEDICAL_REPLY,
     idempotencyKey: replyKey,
   });
@@ -248,10 +248,10 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 
   let sentMessage = null;
   if (finalText && maySend) {
-    const { message } = await sendTextMessage({
+    const { message } = await sendToConversation({
       organizationId,
-      phoneNumberId: conversation.phoneNumberId,
-      to: contact.waId,
+      conversation,
+      contact,
       text: finalText,
       idempotencyKey: replyKey,
     });

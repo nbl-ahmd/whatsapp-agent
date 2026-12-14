@@ -11,8 +11,9 @@ import {
   startScheduledCampaign,
 } from "../campaigns/service.js";
 import { resumeReminders, sendReminder } from "../reminders/service.js";
+import { refreshAccountToken, resumeInstagramRefreshes } from "../instagram/accounts.js";
 import { CONSENT_REPLY } from "../contacts/consent.js";
-import { sendTextMessage } from "../messages/outbound.js";
+import { sendToConversation } from "../messages/outbound.js";
 
 /**
  * Background processing.
@@ -53,13 +54,13 @@ export async function enqueueInboundEvent(event) {
 async function confirmConsent({ organizationId, conversationId, messageId, consent }) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, organizationId },
-    include: { contact: true, phoneNumber: true },
+    include: { contact: true },
   });
   if (!conversation) return;
-  await sendTextMessage({
+  await sendToConversation({
     organizationId,
-    phoneNumberId: conversation.phoneNumber.phoneNumberId,
-    to: conversation.contact.waId,
+    conversation,
+    contact: conversation.contact,
     text: CONSENT_REPLY[consent],
     idempotencyKey: `consent:${messageId}`,
   });
@@ -72,13 +73,13 @@ async function escalateMedicalForm({ organizationId, conversationId, messageId, 
 
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, organizationId, mode: CONVERSATION_MODE.AI },
-    include: { contact: true, phoneNumber: true },
+    include: { contact: true },
   });
   if (!conversation) return false;
 
   await handOffMedical({
     organizationId,
-    conversation: { ...conversation, phoneNumberId: conversation.phoneNumber.phoneNumberId },
+    conversation,
     contact: conversation.contact,
     replyKey: `ai:${messageId}`,
   });
@@ -145,8 +146,9 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.CAMPAIGN_SEND, sendToRecipient);
   queue.register(QUEUE_TOPIC.CAMPAIGN_START, startScheduledCampaign);
   queue.register(QUEUE_TOPIC.REMINDER_SEND, sendReminder);
+  queue.register(QUEUE_TOPIC.INSTAGRAM_REFRESH, refreshAccountToken);
   queue.start();
-  Promise.all([resumeCampaigns(), resumeReminders()]).catch((error) =>
+  Promise.all([resumeCampaigns(), resumeReminders(), resumeInstagramRefreshes()]).catch((error) =>
     logger.warn("Could not resume scheduled work", { error: error.message }),
   );
 

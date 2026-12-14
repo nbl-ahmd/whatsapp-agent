@@ -35,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiKeysCard } from "@/components/settings/ApiKeysCard";
+import { InstagramCard } from "@/components/settings/InstagramCard";
 import { WhatsAppSetup } from "@/components/whatsapp/WhatsAppSetup";
 
 /**
@@ -481,6 +482,7 @@ export default function SettingsPage() {
       ) : null}
 
       {isAdmin ? <ApiKeysCard /> : null}
+      {isAdmin ? <InstagramCard /> : null}
 
       <ErrorAlert error={credentials.error} />
 
