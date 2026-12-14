@@ -54,31 +54,40 @@ export const FLOW_CATEGORIES = [
   "SURVEY",
 ];
 
+// A callback request. It deliberately has no free-text field, so customers are
+// not invited to type medical or payment details into a form.
 export const FLOW_JSON_SAMPLE = JSON.stringify(
   {
     version: "6.0",
     screens: [
       {
-        id: "WELCOME_SCREEN",
-        title: "Contact us",
+        id: "CALLBACK_REQUEST",
+        title: "Request a callback",
         terminal: true,
         success: true,
         data: {},
         layout: {
           type: "SingleColumnLayout",
           children: [
-            { type: "TextHeading", text: "How can we help?" },
-            { type: "TextInput", name: "name", label: "Your name" },
-            { type: "TextArea", name: "message", label: "Message" },
+            { type: "TextHeading", text: "When should we call you?" },
+            { type: "TextInput", name: "name", label: "Your name", required: true },
+            {
+              type: "RadioButtonsGroup",
+              name: "time",
+              label: "Preferred time",
+              required: true,
+              "data-source": [
+                { id: "morning", title: "Morning" },
+                { id: "afternoon", title: "Afternoon" },
+                { id: "evening", title: "Evening" },
+              ],
+            },
             {
               type: "Footer",
-              label: "Submit",
+              label: "Request callback",
               "on-click-action": {
                 name: "complete",
-                payload: {
-                  name: "${form.name}",
-                  message: "${form.message}",
-                },
+                payload: { name: "${form.name}", time: "${form.time}" },
               },
             },
           ],
@@ -116,7 +125,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [newFlow, setNewFlow] = useState({
     name: "",
-    category: "OTHER",
+    category: "CONTACT_US",
     flowJson: FLOW_JSON_SAMPLE,
     publish: false,
   });
@@ -265,7 +274,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
         }`,
       );
       setCreateOpen(false);
-      setNewFlow({ name: "", category: "OTHER", flowJson: FLOW_JSON_SAMPLE, publish: false });
+      setNewFlow({ name: "", category: "CONTACT_US", flowJson: FLOW_JSON_SAMPLE, publish: false });
       await loadFlows();
       if (result.flow.id) await openDetail(result.flow);
     } catch (caught) {

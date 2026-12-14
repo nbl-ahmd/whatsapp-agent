@@ -162,6 +162,20 @@ function previewFor(normalized) {
   return `[${normalized.type}]`;
 }
 
+/**
+ * A submitted Flow is raised only as FLOW_COMPLETED. Raising it as an ordinary
+ * message too would let the AI and a workflow both answer the same submission.
+ */
+function flowOrMessageEvent({ flowResponse, text }) {
+  if (!flowResponse) return { type: EVENT_TYPE.MESSAGE_RECEIVED, text };
+  return {
+    type: EVENT_TYPE.FLOW_COMPLETED,
+    // Workflows that listen for FLOW_COMPLETED act on the submitted values.
+    text: flowResponse.data === null ? null : JSON.stringify(flowResponse.data),
+    flowResponse,
+  };
+}
+
 export async function processInboundMessage({ phoneNumber, message, contacts }) {
   const organizationId = phoneNumber.organizationId;
 
@@ -208,8 +222,7 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
         contactId: earlier.contactId,
         messageId: earlier.id,
         tags: contact.tags ?? [],
-        type: EVENT_TYPE.MESSAGE_RECEIVED,
-        text: normalized.text,
+        ...flowOrMessageEvent(normalized),
         consent: consentKeyword(normalized.text) === "out" ? "out" : null,
       });
     }
@@ -240,26 +253,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
 
   await enqueueInboundEvent({
     ...baseEvent,
-    type: EVENT_TYPE.MESSAGE_RECEIVED,
-    text: normalized.text,
+    ...flowOrMessageEvent(normalized),
     conversationCreated: created && !consent,
     consent,
   });
-
-  // A Flow completion is both a message and a lifecycle event. Workflows that
-  // listen for FLOW_COMPLETED can act on the submitted response_json.
-  if (normalized.flowResponse) {
-    await enqueueInboundEvent({
-      ...baseEvent,
-      type: EVENT_TYPE.FLOW_COMPLETED,
-      text:
-        normalized.flowResponse.data === null
-          ? null
-          : JSON.stringify(normalized.flowResponse.data),
-      conversationCreated: false,
-      flowResponse: normalized.flowResponse,
-    });
-  }
 
   await recordConversationActivity(conversation.id, {
     preview: previewFor(normalized),

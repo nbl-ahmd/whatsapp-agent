@@ -1,8 +1,8 @@
 import { prisma } from "../../db/prisma.js";
-import { EVENT_TYPE, QUEUE_TOPIC } from "../../lib/constants.js";
+import { CONVERSATION_MODE, EVENT_TYPE, QUEUE_TOPIC } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
-import { handleInboundWithAgent } from "../ai/agent.js";
+import { handleInboundWithAgent, handOffMedical } from "../ai/agent.js";
 import { isMedicalQuestion } from "../ai/medical.js";
 import { runAutomationsForEvent } from "../automation/engine.js";
 import {
@@ -65,6 +65,26 @@ async function confirmConsent({ organizationId, conversationId, messageId, conse
   });
 }
 
+/** A form's free text can hold a medical question, and the AI never reads forms. */
+async function escalateMedicalForm({ organizationId, conversationId, messageId, flowResponse }) {
+  const answers = Object.values(flowResponse?.data ?? {}).join(" ");
+  if (!isMedicalQuestion(answers)) return false;
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, organizationId, mode: CONVERSATION_MODE.AI },
+    include: { contact: true, phoneNumber: true },
+  });
+  if (!conversation) return false;
+
+  await handOffMedical({
+    organizationId,
+    conversation: { ...conversation, phoneNumberId: conversation.phoneNumber.phoneNumberId },
+    contact: conversation.contact,
+    replyKey: `ai:${messageId}`,
+  });
+  return true;
+}
+
 /**
  * Runs automations for the event, then lets the AI answer - unless an
  * automation already replied or handed the conversation to a human, in which
@@ -75,6 +95,10 @@ export async function processInboundEvent(event) {
   if (event.consent) {
     await confirmConsent(event);
     return { automations: null, ai: { skipped: "consent-keyword" } };
+  }
+
+  if (event.type === EVENT_TYPE.FLOW_COMPLETED && (await escalateMedicalForm(event))) {
+    return { automations: null, ai: { skipped: "medical-handoff" } };
   }
 
   const automated = await runAutomationsForEvent({

@@ -66,7 +66,13 @@ function toProviderMessages(messages) {
 }
 
 /** Hand a medical question to a person without showing it to the model. */
-async function handOffMedical({ organizationId, conversation, contact, agent, replyKey }) {
+export async function handOffMedical({
+  organizationId,
+  conversation,
+  contact,
+  agent = null,
+  replyKey = null,
+}) {
   await executeTool({
     name: "handoff_to_human",
     args: { reason: "Medical question" },
@@ -91,7 +97,7 @@ async function handOffMedical({ organizationId, conversation, contact, agent, re
     action: "ai.reply",
     entityType: "Conversation",
     entityId: conversation.id,
-    metadata: { agent: agent.name, medicalHandoff: true, replied: true },
+    metadata: { agent: agent?.name ?? null, medicalHandoff: true, replied: true },
   });
   return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
 }
