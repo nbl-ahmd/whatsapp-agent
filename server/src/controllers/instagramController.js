@@ -10,6 +10,8 @@ import {
   redirectUri,
   startConnection,
 } from "../services/instagram/accounts.js";
+import { cancelPost, listPosts, schedulePost } from "../services/instagram/posts.js";
+import { getReport } from "../services/instagram/report.js";
 import { handleInstagramWebhook, verifyInstagramSignature } from "../services/instagram/webhook.js";
 import { verifyChallenge } from "../services/webhooks/verify.js";
 import { created, ok } from "../utils/http.js";
@@ -40,6 +42,28 @@ export async function complete(req, res) {
 export async function disconnect(req, res) {
   await disconnectAccount({ ...actor(req), accountId: req.params.id });
   return ok(res, { disconnected: true });
+}
+
+export async function posts(req, res) {
+  return ok(res, { posts: await listPosts({ organizationId: req.auth.organizationId }) });
+}
+
+export async function schedule(req, res) {
+  return created(res, { post: await schedulePost({ ...actor(req), data: req.body ?? {} }) });
+}
+
+export async function cancel(req, res) {
+  await cancelPost({ organizationId: req.auth.organizationId, postId: req.params.id });
+  return ok(res, { cancelled: true });
+}
+
+export async function report(req, res) {
+  return ok(res, {
+    report: await getReport({
+      organizationId: req.auth.organizationId,
+      accountId: req.query.accountId,
+    }),
+  });
 }
 
 export async function verifyWebhook(req, res) {

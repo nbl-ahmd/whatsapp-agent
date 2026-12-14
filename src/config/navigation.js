@@ -1,5 +1,6 @@
 import {
   Bot,
+  Image,
   Inbox,
   LayoutDashboard,
   Megaphone,
@@ -24,6 +25,7 @@ export const NAV_GROUPS = Object.freeze([
       { label: "Contacts", href: "/contacts", icon: Users },
       { label: "Automations", href: "/automations", icon: Workflow },
       { label: "Campaigns", href: "/campaigns", icon: Megaphone },
+      { label: "Instagram", href: "/instagram", icon: Image },
       { label: "AI agents", href: "/ai-agents", icon: Bot },
       { label: "Integrations", href: "/integrations", icon: Plug },
     ],

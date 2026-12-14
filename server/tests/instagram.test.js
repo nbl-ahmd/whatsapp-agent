@@ -13,6 +13,8 @@ const { createToken, verifyToken } = await import("../src/lib/tokens.js");
 const { sendToConversation } = await import("../src/services/messages/outbound.js");
 const { handleInstagramWebhook } = await import("../src/services/instagram/webhook.js");
 const { encryptSecret } = await import("../src/lib/crypto.js");
+const { schedulePost, publishPost, cancelPost } = await import("../src/services/instagram/posts.js");
+const { getReport } = await import("../src/services/instagram/report.js");
 const { processInboundEvent } = await import("../src/services/workers/index.js");
 const { validateWorkflow } = await import("../src/services/automation/schema.js");
 
@@ -319,4 +321,66 @@ test("a comment rule must be one message with text conditions", () => {
   check();
   assert.throws(() => check({ actions: [{ type: "handoff_human" }] }), /exactly one message/);
   assert.throws(() => check({ conditions: [{ type: "contact_tag", value: "x" }] }), /text/);
+});
+
+test("a post is published once, waits for processing, and reports refusals", async (t) => {
+  const id = `${igUserId}3`;
+  const org = await connected("i", id);
+  const account = await prisma.instagramAccount.findFirst({ where: { organizationId: org.id } });
+  const calls = [];
+  let states = ["IN_PROGRESS", "FINISHED"];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = new URL(url).pathname.replace("/v27.0/", "");
+    calls.push(path);
+    if (path === `${id}/media`) return Response.json({ id: "box" });
+    if (path === "box") return Response.json({ status_code: states.shift() });
+    return Response.json({ id: "post-1" });
+  });
+  const schedule = (extra) =>
+    schedulePost({
+      organizationId: org.id,
+      data: { accountId: account.id, mediaUrl: "https://example.com/a.jpg", ...extra },
+    });
+  await assert.rejects(schedule({ mediaUrl: "http://example.com/a.jpg" }), /https/);
+  await assert.rejects(schedule({ accountId: "someone-else" }), /connected/);
+
+  const later = new Date(Date.now() + 60 * 60_000);
+  const post = await schedule({ publishAt: later.toISOString(), mediaType: "reel" });
+  const read = () => prisma.instagramPost.findUnique({ where: { id: post.id } });
+  const job = () => ({ organizationId: org.id, postId: post.id });
+  await publishPost(job());
+  assert.equal((await read()).status, "publishing");
+  await publishPost({ ...job(), attempt: 1 });
+  await publishPost({ ...job(), attempt: 1 });
+  await publishPost(job());
+  assert.equal((await read()).status, "published");
+  assert.deepEqual(calls, [`${id}/media`, "box", "box", `${id}/media_publish`]);
+  await assert.rejects(cancelPost({ organizationId: org.id, postId: post.id }), /no longer/);
+
+  states = ["ERROR"];
+  calls.length = 0;
+  const bad = await schedule({ publishAt: later.toISOString() });
+  await publishPost({ organizationId: org.id, postId: bad.id });
+  const failed = await prisma.instagramPost.findUnique({ where: { id: bad.id } });
+  assert.equal(failed.status, "failed");
+  assert.ok(!calls.includes(`${id}/media_publish`));
+});
+
+test("the report keeps working when one of Meta's calls is refused", async (t) => {
+  const id = `${igUserId}2`;
+  const org = await connected("j", id);
+  const account = await prisma.instagramAccount.findFirst({ where: { organizationId: org.id } });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/insights")) {
+      return Response.json({ error: { message: "no permission" } }, { status: 400 });
+    }
+    if (path.endsWith("/media")) return Response.json({ data: [{ id: "m", like_count: 3 }] });
+    return Response.json({ followers_count: 7, media_count: 1 });
+  });
+  const report = await getReport({ organizationId: org.id, accountId: account.id });
+  assert.equal(report.followers, 7);
+  assert.equal(report.media[0].likes, 3);
+  assert.equal(report.insights, null);
+  assert.deepEqual(report.errors, ["Instagram: no permission"]);
 });

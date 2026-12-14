@@ -12,5 +12,9 @@ router.get("/accounts", asyncHandler(instagram.index));
 router.post("/connect", admin, asyncHandler(instagram.connect));
 router.post("/complete", admin, asyncHandler(instagram.complete));
 router.delete("/accounts/:id", admin, asyncHandler(instagram.disconnect));
+router.get("/posts", asyncHandler(instagram.posts));
+router.post("/posts", admin, asyncHandler(instagram.schedule));
+router.delete("/posts/:id", admin, asyncHandler(instagram.cancel));
+router.get("/report", asyncHandler(instagram.report));
 
 export default router;

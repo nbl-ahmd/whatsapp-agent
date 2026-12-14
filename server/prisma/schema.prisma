@@ -147,6 +147,7 @@ model Organization {
   reminders        Reminder[]
   otpCodes         OtpCode[]
   instagramAccounts InstagramAccount[]
+  instagramPosts    InstagramPost[]
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -653,5 +654,32 @@ model InstagramAccount {
   conversations Conversation[]
   messages      Message[]
 
+  posts         InstagramPost[]
+
   @@index([organizationId])
+}
+
+model InstagramPost {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  instagramAccountId String
+  /// "image" or "reel"
+  mediaType          String   @default("image")
+  /// Public link that Meta downloads from.
+  mediaUrl           String
+  caption            String?
+  publishAt          DateTime
+  /// scheduled | publishing | published | failed | cancelled
+  status             String   @default("scheduled")
+  containerId        String?
+  igMediaId          String?
+  error              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, publishAt])
+  @@index([status])
 }

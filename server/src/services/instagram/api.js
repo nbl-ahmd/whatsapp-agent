@@ -83,3 +83,58 @@ export function sendPrivateReply({ igUserId, accessToken, commentId, text }) {
     body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
   });
 }
+
+const bearer = (accessToken) => ({ authorization: `Bearer ${accessToken}` });
+
+/** Step 1 of publishing: Meta downloads the media from `url` into a container. */
+export function createContainer({ igUserId, accessToken, mediaType, url, caption }) {
+  const media =
+    mediaType === "reel" ? { media_type: "REELS", video_url: url } : { image_url: url };
+  return call(graph(`/${igUserId}/media`), {
+    method: "POST",
+    headers: { ...bearer(accessToken), "content-type": "application/json" },
+    body: JSON.stringify({ ...media, ...(caption ? { caption } : {}) }),
+    timeoutMs: 30_000,
+  });
+}
+
+export function getContainer({ containerId, accessToken }) {
+  return call(`${graph(`/${containerId}`)}?fields=status_code,status`, {
+    headers: bearer(accessToken),
+  });
+}
+
+/** Step 2: this is what makes the post public. */
+export function publishContainer({ igUserId, accessToken, containerId }) {
+  return call(graph(`/${igUserId}/media_publish`), {
+    method: "POST",
+    headers: { ...bearer(accessToken), "content-type": "application/json" },
+    body: JSON.stringify({ creation_id: containerId }),
+    timeoutMs: 30_000,
+  });
+}
+
+export function getProfile({ igUserId, accessToken }) {
+  return call(`${graph(`/${igUserId}`)}?fields=followers_count,media_count`, {
+    headers: bearer(accessToken),
+  });
+}
+
+export function listMedia({ igUserId, accessToken }) {
+  const fields = "id,caption,media_type,permalink,timestamp,like_count,comments_count";
+  return call(`${graph(`/${igUserId}/media`)}?fields=${fields}&limit=12`, {
+    headers: bearer(accessToken),
+  });
+}
+
+/** Needs the `instagram_manage_insights` permission on the connection. */
+export function getInsights({ igUserId, accessToken, since, until }) {
+  const query = new URLSearchParams({
+    metric: "reach,views,accounts_engaged",
+    period: "day",
+    metric_type: "total_value",
+    since: String(since),
+    until: String(until),
+  });
+  return call(`${graph(`/${igUserId}/insights`)}?${query}`, { headers: bearer(accessToken) });
+}
