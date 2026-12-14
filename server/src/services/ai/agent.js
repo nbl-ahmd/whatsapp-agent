@@ -1,5 +1,6 @@
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
+import { ForbiddenError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
@@ -182,6 +183,8 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     replyKey,
   };
 
+  // Permission levels are shared by many tools, so also require the exact name.
+  const offered = new Set(enabledTools.map((tool) => tool.name));
   const toolCalls = [];
   let finalText = "";
 
@@ -207,6 +210,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       let failed = false;
 
       try {
+        if (!offered.has(call.name)) throw new ForbiddenError(`Tool "${call.name}" is not enabled`);
         result = await executeTool({
           name: call.name,
           args: call.arguments ?? {},

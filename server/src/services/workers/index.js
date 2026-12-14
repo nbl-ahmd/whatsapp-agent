@@ -3,6 +3,7 @@ import { EVENT_TYPE, QUEUE_TOPIC } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { handleInboundWithAgent } from "../ai/agent.js";
+import { isMedicalQuestion } from "../ai/medical.js";
 import { runAutomationsForEvent } from "../automation/engine.js";
 import {
   resumeCampaigns,
@@ -88,7 +89,8 @@ export async function processInboundEvent(event) {
     },
   });
 
-  if (automated.handoff || automated.messaged) {
+  // An automated reply must not swallow a medical question; a person still has to see it.
+  if (automated.handoff || (automated.messaged && !isMedicalQuestion(event.text))) {
     logger.info("Skipping AI reply: automation already acted", {
       conversationId: event.conversationId,
       handoff: automated.handoff,
