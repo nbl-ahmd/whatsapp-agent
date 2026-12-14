@@ -31,8 +31,8 @@ router.get("/ready", async (_req, res) => {
       // A reachable database can still be unmigrated; that is a deploy failure,
       // not a healthy service.
       await prisma.$queryRaw`SELECT 1 FROM "User" LIMIT 1`;
-      // Newest table: catches code deployed before its migration.
-      await prisma.$queryRaw`SELECT 1 FROM "Job" LIMIT 1`;
+      // Newest column: catches code deployed before its migration.
+      await prisma.$queryRaw`SELECT "optedOutAt" FROM "Contact" LIMIT 1`;
     } catch {
       ready = false;
       checks.schema = "missing";

@@ -122,6 +122,20 @@ export default function ContactsPage() {
     }
   }
 
+  async function changeConsent(optedIn) {
+    if (!activeId) return;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await api.post(`/api/contacts/${activeId}/consent`, { optedIn });
+      setDetail((current) => ({ ...current, ...result.contact }));
+    } catch (caught) {
+      setError(caught?.message ?? "Could not change that");
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function removeTag(tag) {
     if (!activeId) return;
     setPending(true);
@@ -328,6 +342,36 @@ export default function ContactsPage() {
                     </Button>
                   </div>
                 </form>
+              </SectionCard>
+
+              <SectionCard title="Messaging consent">
+                <p className="text-sm">
+                  {detail.optedOutAt
+                    ? `Opted out on ${formatDay(detail.optedOutAt)}. Templates are blocked.`
+                    : detail.optedInAt
+                      ? `Opted in on ${formatDay(detail.optedInAt)}.`
+                      : "No opt-in recorded."}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending || Boolean(detail.optedInAt)}
+                    onClick={() => changeConsent(true)}
+                  >
+                    Record opt-in
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending || Boolean(detail.optedOutAt)}
+                    onClick={() => changeConsent(false)}
+                  >
+                    Opt out
+                  </Button>
+                </div>
               </SectionCard>
 
               <SectionCard title="Tags">

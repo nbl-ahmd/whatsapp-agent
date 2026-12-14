@@ -1,8 +1,11 @@
+import { prisma } from "../../db/prisma.js";
 import { EVENT_TYPE, QUEUE_TOPIC } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { handleInboundWithAgent } from "../ai/agent.js";
 import { runAutomationsForEvent } from "../automation/engine.js";
+import { CONSENT_REPLY } from "../contacts/consent.js";
+import { sendTextMessage } from "../messages/outbound.js";
 
 /**
  * Background processing.
@@ -40,12 +43,33 @@ export async function enqueueInboundEvent(event) {
   await Promise.all(jobs);
 }
 
+async function confirmConsent({ organizationId, conversationId, messageId, consent }) {
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, organizationId },
+    include: { contact: true, phoneNumber: true },
+  });
+  if (!conversation) return;
+  await sendTextMessage({
+    organizationId,
+    phoneNumberId: conversation.phoneNumber.phoneNumberId,
+    to: conversation.contact.waId,
+    text: CONSENT_REPLY[consent],
+    idempotencyKey: `consent:${messageId}`,
+  });
+}
+
 /**
  * Runs automations for the event, then lets the AI answer - unless an
  * automation already replied or handed the conversation to a human, in which
  * case exactly one responder has acted.
  */
 export async function processInboundEvent(event) {
+  // A consent keyword gets one fixed confirmation: no automation, no AI.
+  if (event.consent) {
+    await confirmConsent(event);
+    return { automations: null, ai: { skipped: "consent-keyword" } };
+  }
+
   const automated = await runAutomationsForEvent({
     organizationId: event.organizationId,
     event: {

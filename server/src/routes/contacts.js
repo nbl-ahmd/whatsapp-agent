@@ -11,6 +11,7 @@ router.get("/", asyncHandler(contacts.index));
 router.get("/tags", asyncHandler(contacts.tags));
 router.get("/:id", asyncHandler(contacts.show));
 router.patch("/:id", asyncHandler(contacts.update));
+router.post("/:id/consent", asyncHandler(contacts.consent));
 router.post("/:id/tags", asyncHandler(contacts.addTag));
 router.delete("/:id/tags/:tag", asyncHandler(contacts.removeTag));
 

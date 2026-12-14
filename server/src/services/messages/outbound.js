@@ -110,6 +110,12 @@ async function deliver({
   const accessToken = resolveAccessToken(context.whatsappAccount, meta.accessToken);
 
   const contact = await upsertContact({ organizationId, waId: to, phone: to });
+  // Templates are business-initiated. Ordinary replies stay possible, because
+  // WhatsApp only allows them after the customer has written again.
+  if (type === "template" && contact.optedOutAt) {
+    throw new ValidationError("This contact has opted out of messages");
+  }
+
   const { conversation } = await findOrCreateConversation({
     organizationId,
     contactId: contact.id,

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { logger } from "../../lib/logger.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
+import { consentKeyword, setConsent } from "../contacts/consent.js";
 import { upsertContact } from "../contacts/service.js";
 import {
   findOrCreateConversation,
@@ -192,6 +193,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     normalized,
   });
 
+  // STOP always counts. START only means something from someone who opted out.
+  let consent = consentKeyword(normalized.text);
+  if (consent === "in" && !contact.optedOutAt) consent = null;
+
   if (!persisted) {
     const earlier = await prisma.message.findUnique({
       where: { externalMessageId: normalized.externalMessageId },
@@ -205,12 +210,23 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
         tags: contact.tags ?? [],
         type: EVENT_TYPE.MESSAGE_RECEIVED,
         text: normalized.text,
+        consent: consentKeyword(normalized.text) === "out" ? "out" : null,
       });
     }
     logger.info("Duplicate inbound message ignored", {
       externalMessageId: normalized.externalMessageId,
     });
     return null;
+  }
+
+  // Recorded now, not in the background, so no send can slip in before it.
+  if (consent) {
+    await setConsent({
+      organizationId,
+      contactId: contact.id,
+      optedIn: consent === "in",
+      source: "keyword",
+    });
   }
 
   // Webhooks must return fast: automations and AI run in the background queue.
@@ -226,7 +242,8 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     ...baseEvent,
     type: EVENT_TYPE.MESSAGE_RECEIVED,
     text: normalized.text,
-    conversationCreated: created,
+    conversationCreated: created && !consent,
+    consent,
   });
 
   // A Flow completion is both a message and a lifecycle event. Workflows that

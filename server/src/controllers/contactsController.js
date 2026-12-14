@@ -6,6 +6,7 @@ import {
   removeContactTag,
   updateContact,
 } from "../services/contacts/service.js";
+import { setConsent } from "../services/contacts/consent.js";
 import { asInt, asString, asStringArray } from "../lib/validate.js";
 import { ok } from "../utils/http.js";
 
@@ -68,6 +69,18 @@ export async function removeTag(req, res) {
     organizationId: req.auth.organizationId,
     contactId: req.params.id,
     tag: asString(req.params.tag, "tag", { required: true, max: 40 }),
+  });
+  return ok(res, { contact });
+}
+
+export async function consent(req, res) {
+  const contact = await setConsent({
+    organizationId: req.auth.organizationId,
+    contactId: req.params.id,
+    optedIn: req.body?.optedIn,
+    source: "operator",
+    userId: req.auth.userId,
+    req,
   });
   return ok(res, { contact });
 }

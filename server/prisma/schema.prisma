@@ -254,6 +254,9 @@ model Contact {
   locale         String?
   tags           String[]  @default([])
   attributes     Json?
+  /// Marketing consent. Opted out wins: it blocks every template send.
+  optedInAt      DateTime?
+  optedOutAt     DateTime?
   lastSeenAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
