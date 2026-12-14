@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search, Tag as TagIcon, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { ReminderCard } from "@/components/contacts/ReminderCard";
 import { useResource } from "@/lib/useResource";
 import { formatShortAge } from "@/lib/acuity";
 import { formatDay, formatRelative, formatTime, personName, phoneOf } from "@/lib/format";
@@ -373,6 +374,8 @@ export default function ContactsPage() {
                   </Button>
                 </div>
               </SectionCard>
+
+              <ReminderCard key={detail.id} contactId={detail.id} />
 
               <SectionCard title="Tags">
                 <div className="flex flex-wrap gap-1.5">

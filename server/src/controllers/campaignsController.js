@@ -2,6 +2,7 @@ import {
   cancelCampaign,
   createCampaign,
   listCampaigns,
+  scheduleCampaign,
   startCampaign,
 } from "../services/campaigns/service.js";
 import { created, ok } from "../utils/http.js";
@@ -21,6 +22,16 @@ export async function start(req, res) {
   const result = await startCampaign({
     ...actor(req),
     campaignId: req.params.id,
+    expected: req.body?.expected,
+  });
+  return ok(res, result);
+}
+
+export async function schedule(req, res) {
+  const result = await scheduleCampaign({
+    ...actor(req),
+    campaignId: req.params.id,
+    sendAt: req.body?.sendAt,
     expected: req.body?.expected,
   });
   return ok(res, result);

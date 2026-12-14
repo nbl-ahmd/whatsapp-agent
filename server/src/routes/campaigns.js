@@ -11,6 +11,7 @@ router.use(asyncHandler(requireAuth));
 router.get("/", asyncHandler(campaigns.index));
 router.post("/", admin, asyncHandler(campaigns.create));
 router.post("/:id/send", admin, asyncHandler(campaigns.start));
+router.post("/:id/schedule", admin, asyncHandler(campaigns.schedule));
 router.post("/:id/cancel", admin, asyncHandler(campaigns.cancel));
 
 export default router;

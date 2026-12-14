@@ -20,7 +20,7 @@ import {
  * narrowed by tag. Sending takes a second click that names the audience size.
  */
 
-const TONE = { draft: "zinc", sending: "amber", sent: "green", cancelled: "red" };
+const TONE = { draft: "zinc", scheduled: "indigo", sending: "amber", sent: "green", cancelled: "red" };
 
 // Templates that need values or media would fail for every recipient.
 const sendable = (template) => {
@@ -40,6 +40,7 @@ export default function CampaignsPage() {
       : null,
   );
   const [confirming, setConfirming] = useState(null);
+  const [times, setTimes] = useState({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
 
@@ -165,6 +166,9 @@ export default function CampaignsPage() {
                   <p className="text-muted-foreground">
                     {campaign.templateName}
                     {campaign.tag ? ` · tag ${campaign.tag}` : ""}
+                    {campaign.status === "scheduled"
+                      ? ` · ${new Date(campaign.scheduledAt).toLocaleString()}`
+                      : ""}
                     {campaign.status === "draft"
                       ? ` · ${campaign.audience} opted-in recipients`
                       : Object.entries(campaign.counts).map(([key, n]) => ` · ${n} ${key}`)}
@@ -188,7 +192,35 @@ export default function CampaignsPage() {
                     {confirming === campaign.id ? `Confirm: send to ${campaign.audience}` : "Send"}
                   </Button>
                 ) : null}
-                {["draft", "sending"].includes(campaign.status) ? (
+                {campaign.status === "draft" ? (
+                  <>
+                    <Input
+                      type="datetime-local"
+                      aria-label={`Send ${campaign.name} at`}
+                      className="w-52"
+                      value={times[campaign.id] ?? ""}
+                      onChange={(event) =>
+                        setTimes({ ...times, [campaign.id]: event.target.value })
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pending || !campaign.audience || !times[campaign.id]}
+                      onClick={() =>
+                        run(() =>
+                          api.post(`/api/campaigns/${campaign.id}/schedule`, {
+                            sendAt: new Date(times[campaign.id]).toISOString(),
+                            expected: campaign.audience,
+                          }),
+                        )
+                      }
+                    >
+                      Schedule
+                    </Button>
+                  </>
+                ) : null}
+                {["draft", "scheduled", "sending"].includes(campaign.status) ? (
                   <Button
                     size="sm"
                     variant="ghost"

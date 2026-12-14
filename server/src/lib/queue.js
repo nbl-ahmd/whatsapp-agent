@@ -8,7 +8,7 @@ import { reportError } from "./errorReporter.js";
  * the free-tier instance going to sleep. No Redis is needed.
  *
  * Driver contract:
- *   enqueue(topic, payload, { dedupeKey }) -> Promise<void>
+ *   enqueue(topic, payload, { dedupeKey, runAt }) -> Promise<void>
  *   subscribe(listener)                    -> void  // listener throws to retry
  *   start() / stop()
  */
@@ -75,10 +75,10 @@ export function createPostgresDriver({ topics = Object.values(QUEUE_TOPIC) } = {
   }
 
   return {
-    async enqueue(topic, payload, { dedupeKey = null } = {}) {
+    async enqueue(topic, payload, { dedupeKey = null, runAt } = {}) {
       try {
         await prisma.job.create({
-          data: { topic, payload, dedupeKey, organizationId: payload?.organizationId ?? null },
+          data: { topic, payload, dedupeKey, runAt, organizationId: payload?.organizationId ?? null },
         });
       } catch (error) {
         if (!isUniqueConstraintError(error)) throw error;

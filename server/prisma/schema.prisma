@@ -144,6 +144,7 @@ model Organization {
   jobs             Job[]
   apiKeys          ApiKey[]
   campaigns        Campaign[]
+  reminders        Reminder[]
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -267,6 +268,7 @@ model Contact {
   messages       Message[]
   automationRuns AutomationRun[]
   campaignSends  CampaignRecipient[]
+  reminders      Reminder[]
 
   @@unique([organizationId, waId])
   @@index([organizationId])
@@ -555,6 +557,7 @@ model Campaign {
   language       String    @default("en_US")
   tag            String?
   status         String    @default("draft")
+  scheduledAt    DateTime?
   startedAt      DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -578,4 +581,27 @@ model CampaignRecipient {
 
   @@unique([campaignId, contactId])
   @@index([campaignId, status])
+}
+
+/// A single message to one contact at a chosen time.
+model Reminder {
+  id             String   @id @default(cuid())
+  organizationId String
+  contactId      String
+  phoneNumberId  String
+  type           String   @default("text")
+  text           String?
+  templateName   String?
+  language       String?
+  sendAt         DateTime
+  status         String   @default("scheduled")
+  error          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, contactId, sendAt])
+  @@index([status])
 }

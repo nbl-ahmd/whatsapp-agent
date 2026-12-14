@@ -3,6 +3,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { QUEUE_TOPIC } from "../../lib/constants.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { queue } from "../../lib/queue.js";
+import { futureDate } from "../../lib/schedule.js";
 import { asString } from "../../lib/validate.js";
 import { sendTemplateMessage } from "../messages/outbound.js";
 
@@ -79,12 +80,8 @@ export async function createCampaign({ organizationId, data, userId = null, req 
   return campaign;
 }
 
-/**
- * Start a draft. The caller states how many people they expect, so a changed
- * audience is never messaged without being seen first.
- */
-export async function startCampaign({ organizationId, campaignId, expected, userId = null, req = null }) {
-  const campaign = await findCampaign({ organizationId, campaignId });
+/** The current audience, refused if it is not the size the operator saw. */
+async function reviewedAudience(campaign, expected) {
   const contacts = await prisma.contact.findMany({
     where: audienceWhere(campaign),
     select: { id: true },
@@ -93,29 +90,99 @@ export async function startCampaign({ organizationId, campaignId, expected, user
   if (contacts.length !== Number(expected)) {
     throw new ConflictError(`The audience is now ${contacts.length}. Review it and send again.`);
   }
+  return contacts;
+}
 
+/** Move a campaign to "sending" exactly once and queue one job per contact. */
+async function launch(campaign, fromStatus, contacts) {
   const recipients = await prisma.$transaction(async (tx) => {
     const { count } = await tx.campaign.updateMany({
-      where: { id: campaign.id, status: "draft" },
-      data: { status: "sending", startedAt: new Date() },
+      where: { id: campaign.id, status: fromStatus },
+      data: { status: contacts.length ? "sending" : "sent", startedAt: new Date() },
     });
     if (!count) throw new ConflictError("This campaign has already been started");
     return tx.campaignRecipient.createManyAndReturn({
       data: contacts.map((contact) => ({ campaignId: campaign.id, contactId: contact.id })),
     });
   });
+  await enqueueRecipients(campaign.organizationId, recipients);
+  return recipients.length;
+}
 
+/**
+ * Start a draft. The caller states how many people they expect, so a changed
+ * audience is never messaged without being seen first.
+ */
+export async function startCampaign({ organizationId, campaignId, expected, userId = null, req = null }) {
+  const campaign = await findCampaign({ organizationId, campaignId });
+  const contacts = await reviewedAudience(campaign, expected);
+  const recipients = await launch(campaign, "draft", contacts);
   await recordAudit({
     organizationId,
     userId,
     action: "campaign.started",
     entityType: "Campaign",
     entityId: campaign.id,
-    metadata: { recipients: recipients.length },
+    metadata: { recipients },
     req,
   });
-  await enqueueRecipients(organizationId, recipients);
-  return { recipients: recipients.length };
+  return { recipients };
+}
+
+/**
+ * Send a draft later. The audience is worked out again at that time, so people
+ * who opt in or out meanwhile are respected.
+ */
+export async function scheduleCampaign({
+  organizationId,
+  campaignId,
+  sendAt,
+  expected,
+  userId = null,
+  req = null,
+}) {
+  const campaign = await findCampaign({ organizationId, campaignId });
+  const scheduledAt = futureDate(sendAt);
+  await reviewedAudience(campaign, expected);
+
+  const { count } = await prisma.campaign.updateMany({
+    where: { id: campaign.id, status: "draft" },
+    data: { status: "scheduled", scheduledAt },
+  });
+  if (!count) throw new ConflictError("Only a draft can be scheduled");
+
+  await recordAudit({
+    organizationId,
+    userId,
+    action: "campaign.scheduled",
+    entityType: "Campaign",
+    entityId: campaign.id,
+    metadata: { scheduledAt },
+    req,
+  });
+  await enqueueStart({ ...campaign, scheduledAt });
+  return { scheduledAt };
+}
+
+function enqueueStart(campaign) {
+  return queue.enqueue(
+    QUEUE_TOPIC.CAMPAIGN_START,
+    { organizationId: campaign.organizationId, campaignId: campaign.id },
+    { dedupeKey: `campaign-start:${campaign.id}`, runAt: campaign.scheduledAt },
+  );
+}
+
+/** Queue handler: a scheduled campaign has come due. */
+export async function startScheduledCampaign({ organizationId, campaignId }) {
+  const campaign = await prisma.campaign.findFirst({
+    where: { id: campaignId, organizationId, status: "scheduled" },
+  });
+  if (!campaign) return;
+  const contacts = await prisma.contact.findMany({
+    where: audienceWhere(campaign),
+    select: { id: true },
+  });
+  await launch(campaign, "scheduled", contacts);
 }
 
 function enqueueRecipients(organizationId, recipients) {
@@ -133,7 +200,7 @@ function enqueueRecipients(organizationId, recipients) {
 export async function cancelCampaign({ organizationId, campaignId, userId = null, req = null }) {
   const campaign = await findCampaign({ organizationId, campaignId });
   const { count } = await prisma.campaign.updateMany({
-    where: { id: campaign.id, status: { in: ["draft", "sending"] } },
+    where: { id: campaign.id, status: { in: ["draft", "scheduled", "sending"] } },
     data: { status: "cancelled" },
   });
   if (!count) throw new ConflictError("This campaign has already finished");
@@ -196,4 +263,6 @@ export async function resumeCampaigns() {
   for (const recipient of stranded) {
     await enqueueRecipients(recipient.campaign.organizationId, [recipient]);
   }
+  const waiting = await prisma.campaign.findMany({ where: { status: "scheduled" } });
+  for (const campaign of waiting) await enqueueStart(campaign);
 }

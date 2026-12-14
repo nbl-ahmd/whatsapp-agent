@@ -7,8 +7,9 @@ import {
   updateContact,
 } from "../services/contacts/service.js";
 import { setConsent } from "../services/contacts/consent.js";
+import { cancelReminder, createReminder, listReminders } from "../services/reminders/service.js";
 import { asInt, asString, asStringArray } from "../lib/validate.js";
-import { ok } from "../utils/http.js";
+import { created, ok } from "../utils/http.js";
 
 export async function index(req, res) {
   const contacts = await listContacts({
@@ -83,4 +84,31 @@ export async function consent(req, res) {
     req,
   });
   return ok(res, { contact });
+}
+
+export async function reminders(req, res) {
+  const list = await listReminders({
+    organizationId: req.auth.organizationId,
+    contactId: req.params.id,
+  });
+  return ok(res, { reminders: list });
+}
+
+export async function addReminder(req, res) {
+  const reminder = await createReminder({
+    organizationId: req.auth.organizationId,
+    contactId: req.params.id,
+    data: req.body ?? {},
+    userId: req.auth.userId,
+    req,
+  });
+  return created(res, { reminder });
+}
+
+export async function removeReminder(req, res) {
+  await cancelReminder({
+    organizationId: req.auth.organizationId,
+    reminderId: req.params.reminderId,
+  });
+  return ok(res, { cancelled: true });
 }

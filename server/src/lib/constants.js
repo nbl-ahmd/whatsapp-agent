@@ -96,6 +96,8 @@ export const AUTOMATION_CONDITION = Object.freeze({
 export const QUEUE_TOPIC = Object.freeze({
   WEBHOOK_EVENT: "webhook.event",
   CAMPAIGN_SEND: "campaign.send",
+  CAMPAIGN_START: "campaign.start",
+  REMINDER_SEND: "reminder.send",
   AUTOMATION_RUN: "automation.run",
   OUTBOUND_MESSAGE: "outbound.message",
 });
