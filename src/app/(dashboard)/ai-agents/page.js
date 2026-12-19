@@ -60,6 +60,7 @@ const BLANK = {
   temperature: 0.3,
   maxTokens: 400,
   toolIds: [],
+  openingChoices: "",
   isActive: true,
 };
 
@@ -73,6 +74,7 @@ function toDraft(agent) {
     temperature: agent.temperature ?? 0.3,
     maxTokens: agent.maxTokens ?? 400,
     toolIds: (agent.tools ?? []).map((tool) => tool.id),
+    openingChoices: (agent.settings?.openingChoices ?? []).join(", "),
     isActive: agent.isActive,
   };
 }
@@ -135,6 +137,10 @@ export default function AgentsPage() {
       temperature: Number(active.temperature),
       maxTokens: Number(active.maxTokens),
       toolIds: active.toolIds,
+      openingChoices: active.openingChoices
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
       isActive: active.isActive,
     };
 
@@ -445,6 +451,20 @@ export default function AgentsPage() {
                     onChange={(event) => setDraft({ ...active, maxTokens: event.target.value })}
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="agent-opening">Opening buttons</Label>
+                <Input
+                  id="agent-opening"
+                  value={active.openingChoices}
+                  onChange={(event) => setDraft({ ...active, openingChoices: event.target.value })}
+                  placeholder="Automation, Campaigns, Pricing"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Up to three tap buttons (20 characters each) shown under the first reply, or when someone only says
+                  hi. Leave empty for none.
+                </p>
               </div>
 
               <div>

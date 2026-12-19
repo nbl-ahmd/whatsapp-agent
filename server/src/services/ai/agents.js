@@ -11,6 +11,13 @@ import { listOrganizationTools } from "../tools/index.js";
 
 const MAX_TEMPERATURE = 2;
 
+/** Buttons the server shows when a chat opens; the model's own choice is not relied on. */
+function mergeSettings(existing, data) {
+  if (data.openingChoices === undefined) return undefined;
+  const choices = asStringArray(data.openingChoices, "openingChoices", { max: 3, itemMaxLength: 20 }) ?? [];
+  return { ...(existing && typeof existing === "object" ? existing : {}), openingChoices: choices };
+}
+
 export async function listAgents({ organizationId }) {
   const agents = await prisma.aIAgent.findMany({
     where: { organizationId },
@@ -52,6 +59,7 @@ export async function createAgent({
   temperature,
   maxTokens,
   toolIds,
+  openingChoices,
   isActive = true,
   req = null,
 }) {
@@ -75,6 +83,7 @@ export async function createAgent({
       temperature: temperature === undefined ? null : Number(temperature),
       maxTokens: asInt(maxTokens, "maxTokens", { min: 16, max: 8192, fallback: null }),
       isActive: asBoolean(isActive, "isActive") ?? true,
+      settings: mergeSettings(null, { openingChoices }),
       tools: { connect: tools },
     },
     include: { tools: true },
@@ -125,6 +134,7 @@ export async function updateAgent({ organizationId, agentId, data, req = null })
       temperature,
       maxTokens: asInt(data.maxTokens, "maxTokens", { min: 16, max: 8192, fallback: undefined }),
       isActive: asBoolean(data.isActive, "isActive"),
+      settings: mergeSettings(agent.settings, data),
       ...(tools ? { tools: { set: tools } } : {}),
     },
     include: { tools: true },

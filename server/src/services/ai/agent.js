@@ -13,6 +13,7 @@ import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
 import { getAiConfig } from "../settings/index.js";
 import { listActiveCategories } from "../integrations/index.js";
 import { knowledgeFor } from "../knowledge/index.js";
+import { normalizeChoices } from "../messages/outbound.js";
 
 export const descriptor = Object.freeze({
   name: "ai",
@@ -37,6 +38,20 @@ function renderTemplate(text, { organization, contact }) {
     .replaceAll("{{organization}}", organization?.name ?? "our team")
     .replaceAll("{{contact.name}}", contact?.name ?? contact?.profileName ?? "there")
     .replaceAll("{{contact.phone}}", contact?.waId ?? "");
+}
+
+const GREETING =
+  /^\s*(hi+|hello+|hey+|hai|helo|hola|salam|salaam|namaste|namaskaram|assalamu alaikum|good (morning|afternoon|evening)|start|menu|info)\W*$/i;
+
+/**
+ * Buttons configured on the agent, shown when a chat opens: the customer's
+ * message is a bare greeting, or we have not answered them yet.
+ */
+export function openingChoicesFor({ agent, history, triggerText }) {
+  const configured = normalizeChoices(agent.settings?.openingChoices);
+  if (!configured.length) return [];
+  const firstReply = !history.some((message) => message.direction !== "inbound");
+  return firstReply || GREETING.test(triggerText ?? "") ? configured : [];
 }
 
 /** What the customer has been asking lately, used to pick knowledge to show. */
@@ -285,7 +300,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       contact,
       text: finalText,
       // A hand-off ends the chat with the AI, so offer no further options.
-      choices: handedOff ? [] : choices,
+      choices: handedOff
+        ? []
+        : choices.length
+          ? choices
+          : openingChoicesFor({ agent, history, triggerText: unanswered.at(-1)?.text }),
       idempotencyKey: replyKey,
     });
     sentMessage = message;
