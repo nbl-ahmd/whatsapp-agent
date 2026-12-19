@@ -8,6 +8,7 @@ import conversationsRouter from "./conversations.js";
 import dashboardRouter from "./dashboard.js";
 import healthRouter from "./health.js";
 import instagramRouter from "./instagram.js";
+import knowledgeRouter from "./knowledge.js";
 import instagramWebhookRouter from "./webhooks/instagram.js";
 import integrationsRouter from "./integrations.js";
 import logsRouter from "./logs.js";
@@ -39,4 +40,5 @@ export function registerRoutes(app) {
   app.use("/api/logs", logsRouter);
   app.use("/api/whatsapp", whatsappRouter);
   app.use("/api/instagram", instagramRouter);
+  app.use("/api/knowledge", knowledgeRouter);
 }

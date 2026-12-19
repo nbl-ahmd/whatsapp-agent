@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Bot,
   Image,
   Inbox,
@@ -27,6 +28,7 @@ export const NAV_GROUPS = Object.freeze([
       { label: "Campaigns", href: "/campaigns", icon: Megaphone },
       { label: "Instagram", href: "/instagram", icon: Image },
       { label: "AI agents", href: "/ai-agents", icon: Bot },
+      { label: "Knowledge", href: "/knowledge", icon: BookOpen },
       { label: "Integrations", href: "/integrations", icon: Plug },
     ],
   },

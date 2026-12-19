@@ -12,6 +12,7 @@ import { chatCompletion } from "./provider.js";
 import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
 import { getAiConfig } from "../settings/index.js";
 import { listActiveCategories } from "../integrations/index.js";
+import { knowledgeFor } from "../knowledge/index.js";
 
 export const descriptor = Object.freeze({
   name: "ai",
@@ -36,6 +37,30 @@ function renderTemplate(text, { organization, contact }) {
     .replaceAll("{{organization}}", organization?.name ?? "our team")
     .replaceAll("{{contact.name}}", contact?.name ?? contact?.profileName ?? "there")
     .replaceAll("{{contact.phone}}", contact?.waId ?? "");
+}
+
+/** What the customer has been asking lately, used to pick knowledge to show. */
+function recentCustomerWords(history) {
+  return history
+    .filter((message) => message.direction === "inbound")
+    .slice(-3)
+    .map((message) => message.text ?? "")
+    .join(" ");
+}
+
+/** Agent prompt, the knowledge that fits this chat, then the safety rule. */
+export async function buildSystemContent({ agent, organization, contact, conversation, history }) {
+  const knowledge = await knowledgeFor({
+    organizationId: organization?.id ?? agent.organizationId,
+    channel: conversation?.channel ?? "whatsapp",
+    query: recentCustomerWords(history),
+  });
+  const prompt = renderTemplate(
+    agent.systemPrompt ??
+      "You are a helpful messaging assistant. Keep replies short and hand off to a human when unsure.",
+    { organization, contact },
+  );
+  return [prompt, knowledge, MEDICAL_RULE].filter(Boolean).join("\n\n");
 }
 
 function toProviderMessages(messages) {
@@ -170,11 +195,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const messages = [
     {
       role: "system",
-      content: `${renderTemplate(
-        agent.systemPrompt ??
-          "You are a helpful messaging assistant. Keep replies short and hand off to a human when unsure.",
-        { organization, contact },
-      )}\n\n${MEDICAL_RULE}`,
+      content: await buildSystemContent({ agent, organization, contact, conversation, history }),
     },
     ...history.map((message) => ({
       role: message.direction === "inbound" ? "user" : "assistant",
@@ -336,7 +357,13 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     messages: [
       {
         role: "system",
-        content: `${agent.systemPrompt ?? "You are a helpful messaging assistant."}\n\n${MEDICAL_RULE}`,
+        content: await buildSystemContent({
+          agent,
+          organization: { id: organizationId },
+          contact: null,
+          conversation,
+          history,
+        }),
       },
       ...history.map((message) => ({
         role: message.direction === "inbound" ? "user" : "assistant",

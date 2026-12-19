@@ -136,6 +136,7 @@ model Organization {
   automations      Automation[]
   automationRuns   AutomationRun[]
   aiAgents         AIAgent[]
+  knowledgeDocs    KnowledgeDoc[]
   tools            Tool[]
   integrations     Integration[]
   webhookEvents    WebhookEvent[]
@@ -682,4 +683,22 @@ model InstagramPost {
 
   @@index([organizationId, publishAt])
   @@index([status])
+}
+
+model KnowledgeDoc {
+  id             String   @id @default(cuid())
+  organizationId String
+  title          String
+  body           String
+  tags           String[]
+  channels       String[]
+  alwaysInclude  Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, title])
+  @@index([organizationId, isActive])
 }
