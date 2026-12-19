@@ -42,6 +42,39 @@ export const MESSAGE_TYPES = Object.freeze([
   "interactive",
 ]);
 
+export const MAX_CHOICES = 3;
+const CHOICE_TITLE_MAX = 20;
+const WHATSAPP_BODY_MAX = 1024;
+
+/** Clean a list of tap-to-answer options: short, unique, at most three. */
+export function normalizeChoices(choices) {
+  if (!Array.isArray(choices)) return [];
+  const seen = new Set();
+  const clean = [];
+  for (const choice of choices) {
+    const title = String(choice ?? "").replace(/\s+/g, " ").trim().slice(0, CHOICE_TITLE_MAX).trim();
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) continue;
+    seen.add(key);
+    clean.push(title);
+    if (clean.length === MAX_CHOICES) break;
+  }
+  return clean;
+}
+
+function whatsAppButtons(text, choices) {
+  return {
+    type: "button",
+    body: { text },
+    action: {
+      buttons: choices.map((title, index) => ({
+        type: "reply",
+        reply: { id: `choice:${index}`, title },
+      })),
+    },
+  };
+}
+
 async function resolveContext({ organizationId, phoneNumberId }) {
   const context = await resolvePhoneNumberContext(phoneNumberId);
   if (!context || context.organizationId !== organizationId) {
@@ -295,17 +328,32 @@ async function commentReply({ organizationId, comment, text }) {
 }
 
 /** Automated replies may be long; send them as several messages. */
-async function sendInstagramParts({ text, idempotencyKey = null, ...message }) {
+async function sendInstagramParts({ text, idempotencyKey = null, choices, ...message }) {
   let result;
-  for (const [index, part] of instagramParts(text).entries()) {
+  const parts = instagramParts(text);
+  for (const [index, part] of parts.entries()) {
     const key = idempotencyKey && index ? `${idempotencyKey}:${index}` : idempotencyKey;
-    result = await sendInstagram({ ...message, text: part, idempotencyKey: key });
+    // Buttons belong under the last part, where the customer will look.
+    const last = index === parts.length - 1;
+    result = await sendInstagram({
+      ...message,
+      text: part,
+      idempotencyKey: key,
+      ...(last ? { choices } : {}),
+    });
   }
   // An empty reply reaches sendInstagram to be refused properly.
   return result ?? sendInstagram({ ...message, text, idempotencyKey });
 }
 
-async function sendInstagram({ organizationId, conversationId, type = "text", text, idempotencyKey = null }) {
+async function sendInstagram({
+  organizationId,
+  conversationId,
+  type = "text",
+  text,
+  choices,
+  idempotencyKey = null,
+}) {
   if (idempotencyKey) {
     const previous = await previousAttempt({ organizationId, idempotencyKey });
     if (previous) return previous;
@@ -348,6 +396,7 @@ async function sendInstagram({ organizationId, conversationId, type = "text", te
         accessToken: decryptSecret(account.accessToken),
         to: conversation.contact.instagramId,
         text: body,
+        quickReplies: normalizeChoices(choices),
       });
       return { externalMessageId: response.message_id, response };
     },
@@ -546,9 +595,20 @@ export function sendToConversation({
     const send = typedByPerson || (message.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
     return run(() => send({ ...message, organizationId, conversationId: conversation.id }));
   }
+  const { choices, ...rest } = message;
+  const options = normalizeChoices(choices);
+  const asButtons =
+    options.length > 0 &&
+    (rest.type ?? "text") === "text" &&
+    typeof rest.text === "string" &&
+    rest.text.trim() &&
+    rest.text.length <= WHATSAPP_BODY_MAX;
   return run(() =>
     sendMessage({
-      ...message,
+      ...rest,
+      ...(asButtons
+        ? { type: "interactive", text: undefined, interactive: whatsAppButtons(rest.text.trim(), options) }
+        : {}),
       organizationId,
       phoneNumberId: conversation.phoneNumberId,
       to: contact.waId,

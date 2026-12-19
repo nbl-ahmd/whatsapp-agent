@@ -184,6 +184,10 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   if (!enabledTools.some((tool) => tool.name === "handoff_to_human")) {
     enabledTools.push(getTool("handoff_to_human"));
   }
+  // Tap-to-answer buttons are harmless and make replies easier to act on.
+  if (!enabledTools.some((tool) => tool.name === "offer_choices")) {
+    enabledTools.push(getTool("offer_choices"));
+  }
   const permissions = new Set(enabledTools.map((tool) => tool.permission || "read"));
   const toolDefinitions = enabledTools.map((tool) => ({
     name: tool.name,
@@ -218,6 +222,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const offered = new Set(enabledTools.map((tool) => tool.name));
   const toolCalls = [];
   let finalText = "";
+  let choices = [];
 
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const completion = await chatCompletion({
@@ -255,6 +260,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       }
 
       toolCalls.push({ name: call.name, arguments: call.arguments, failed, result });
+      if (call.name === "offer_choices" && !failed) choices = result.choices;
 
       messages.push({
         role: "tool",
@@ -278,6 +284,8 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       conversation,
       contact,
       text: finalText,
+      // A hand-off ends the chat with the AI, so offer no further options.
+      choices: handedOff ? [] : choices,
       idempotencyKey: replyKey,
     });
     sentMessage = message;

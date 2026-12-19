@@ -58,11 +58,20 @@ export function subscribeWebhooks({ igUserId, accessToken, fields }) {
 }
 
 /** Reply to someone who messaged the account. `to` is their Instagram-scoped id. */
-export function sendText({ igUserId, accessToken, to, text }) {
+export function sendText({ igUserId, accessToken, to, text, quickReplies = [] }) {
+  const message = { text };
+  // Tap-to-answer buttons under the message; the tap arrives as ordinary text.
+  if (quickReplies.length) {
+    message.quick_replies = quickReplies.map((title, index) => ({
+      content_type: "text",
+      title,
+      payload: `choice:${index}`,
+    }));
+  }
   return call(graph(`/${igUserId}/messages`), {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ recipient: { id: to }, message: { text } }),
+    body: JSON.stringify({ recipient: { id: to }, message }),
   });
 }
 

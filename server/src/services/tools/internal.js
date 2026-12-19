@@ -12,6 +12,7 @@ import { getConversation, setConversationMode } from "../conversations/service.j
 import { listConversationMessages } from "../messages/service.js";
 import { sendToConversation } from "../messages/outbound.js";
 import { prisma } from "../../db/prisma.js";
+import { MAX_CHOICES, normalizeChoices } from "../messages/outbound.js";
 
 /**
  * Built-in tools. Each one is an explicit, schema-validated capability that the
@@ -186,6 +187,30 @@ export const internalTools = [
       });
 
       return { messageId: message.id, status: message.status, text };
+    },
+  },
+  {
+    name: "offer_choices",
+    description:
+      "Show up to 3 tap-to-answer buttons under your reply (for example Automation, Campaigns, Pricing). Call it before your reply when a short list of options would help; the customer's tap arrives as their next message. Titles are at most 20 characters. Do not repeat the options in your reply text.",
+    permission: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        choices: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          maxItems: MAX_CHOICES,
+        },
+      },
+      required: ["choices"],
+      additionalProperties: false,
+    },
+    async execute({ args }) {
+      const choices = normalizeChoices(args.choices);
+      if (!choices.length) throw new ValidationError("Give at least one short option");
+      return { choices, note: "Buttons will be shown with your next reply." };
     },
   },
   {
