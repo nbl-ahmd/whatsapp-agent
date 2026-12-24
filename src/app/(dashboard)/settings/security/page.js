@@ -23,7 +23,7 @@ export default function SecuritySettingsPage() {
     try {
       await changePassword(passwords.currentPassword, passwords.newPassword);
       setPasswords(BLANK);
-      toast.success("Password changed");
+      toast.success("Password changed. Other devices are signed out.");
     } catch (caught) {
       setError(caught);
     } finally {

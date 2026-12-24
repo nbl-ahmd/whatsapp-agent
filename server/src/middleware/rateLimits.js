@@ -6,12 +6,12 @@ import { createRateLimiter } from "../lib/rateLimit.js";
  * Limits are configured in server/src/config/env.js.
  */
 
-// Login/register: keyed by client IP to slow credential stuffing.
+// Login, register, reset and verify: keyed by client IP to slow credential stuffing.
 export const authLimiter = createRateLimiter({
   windowMs: env.rateLimit.authWindowMs,
   max: env.rateLimit.authMax,
   name: "auth",
-  message: "Too many sign-in attempts. Try again later.",
+  message: "Too many attempts. Try again later.",
 });
 
 // Meta retries webhooks, so keep this generous; it only stops floods.

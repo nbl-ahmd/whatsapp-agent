@@ -60,6 +60,32 @@ unreachable. Use `/health/ready` for the platform health check.
 
 `PORT` is injected by Render. Do not set it. `HOST` defaults to `0.0.0.0`.
 
+### Account emails (optional)
+
+Password reset and email verification use [Resend](https://resend.com). Verify
+a domain there, then set both values. Without them the app runs, but both
+features are off.
+
+| Variable | Notes |
+| --- | --- |
+| `RESEND_API_KEY` | A key with sending access only |
+| `EMAIL_FROM` | A sender on the verified domain, e.g. `WhatsApp Agent <hello@example.com>` |
+
+Links point at the first `FRONTEND_URL` without a wildcard.
+
+### Data deletion requests
+
+The public `/data-deletion` page promises deletion within 30 days. With
+`DATABASE_URL` set to the database in question, run this in `server`. It only
+shows what it found until you add `--yes`.
+
+```bash
+npm run data:delete -- contact "+15550100" business-slug
+npm run data:delete -- org business-slug
+```
+
+The operator's name and contact address are in `src/config/operator.js`.
+
 ### WhatsApp / AI
 
 These can be set as environment variables, or per organization in

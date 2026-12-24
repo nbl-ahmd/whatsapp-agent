@@ -18,6 +18,7 @@ export async function requireAuth(req, _res, next) {
     const session = await getSession({
       userId: claims.userId,
       organizationId: claims.organizationId,
+      sessionVersion: claims.sessionVersion,
     });
 
     req.auth = {
@@ -48,6 +49,7 @@ export async function optionalAuth(req, _res, next) {
     const session = await getSession({
       userId: claims.userId,
       organizationId: claims.organizationId,
+      sessionVersion: claims.sessionVersion,
     });
     req.auth = {
       userId: session.user.id,
@@ -63,7 +65,8 @@ export async function optionalAuth(req, _res, next) {
   return next();
 }
 
-/** Restrict a route to specific organization roles. */export function requireRole(...roles) {
+/** Restrict a route to specific organization roles. */
+export function requireRole(...roles) {
   return (req, _res, next) => {
     if (!req.auth) return next(new UnauthorizedError("Sign in to continue"));
     if (!roles.includes(req.auth.role)) {

@@ -195,15 +195,35 @@ model User {
   passwordHash   String?
   isActive       Boolean   @default(true)
   lastLoginAt    DateTime?
+  emailVerifiedAt DateTime?
+  /// Raised to sign out every session issued before it.
+  sessionVersion Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  emailTokens   EmailToken[]
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   conversations Conversation[] @relation("AssignedAgent")
   auditLogs     AuditLog[]
 
   @@index([organizationId])
   @@index([organizationId, role])
+}
+
+/// A single-use link sent by email. Only the SHA-256 hash of its token is stored.
+model EmailToken {
+  id        String    @id @default(cuid())
+  userId    String
+  /// "reset" or "verify"
+  purpose   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
 }
 
 // ---------------------------------------------------------------------------

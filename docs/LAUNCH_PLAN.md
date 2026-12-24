@@ -114,9 +114,10 @@ service.
       in production ([Render][render]).
 - [ ] Move the frontend to Vercel Pro before charging. Hobby is for personal,
       non-commercial use ([Vercel terms][vercel]).
-- [ ] Add password reset and email verification. Neither exists.
-- [ ] Publish privacy policy, terms and data deletion pages. None exist, and App
-      Review needs a privacy policy.
+- [ ] Switch on password reset and email verification. Both are built. They need
+      a domain verified with Resend and two settings on Render.
+- [ ] Have a lawyer read the privacy, terms and data deletion pages. They are
+      drafts written from what the code does.
 - [ ] Set real plan limits and prices. The current ones are placeholders.
 - [ ] Put a support contact in the help menu.
 - [ ] Say on the website that this answers questions about the customer's own

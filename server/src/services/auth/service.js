@@ -6,7 +6,9 @@ import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from
 import { hashPassword, verifyPassword } from "../../lib/password.js";
 import { createToken } from "../../lib/tokens.js";
 import { asString } from "../../lib/validate.js";
+import { emailEnabled } from "../email/index.js";
 import { bootstrapOrganizationDefaults } from "../organizations/service.js";
+import { sendVerificationInBackground } from "./emailLinks.js";
 
 /**
  * Authentication and team management.
@@ -45,7 +47,7 @@ async function uniqueSlug(base) {
   return `${root}-${randomUUID().slice(0, 6)}`;
 }
 
-function normalizeEmail(value) {
+export function normalizeEmail(value) {
   const email = asString(value, "email", { required: true, max: 200 });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ValidationError("email must be valid");
   return email.toLowerCase();
@@ -93,6 +95,7 @@ export async function registerOrganization({
 
   const user = organization.users[0];
   await bootstrapOrganizationDefaults({ organizationId: organization.id });
+  sendVerificationInBackground(user);
   await recordAudit({
     organizationId: organization.id,
     userId: user.id,
@@ -104,7 +107,7 @@ export async function registerOrganization({
 
   return {
     token: createToken({ userId: user.id, organizationId: organization.id, role: user.role }),
-    user,
+    user: pickUser(user),
     organization: publicOrganization(organization),
   };
 }
@@ -135,6 +138,7 @@ export async function login({ email, password, req = null }) {
       userId: user.id,
       organizationId: user.organizationId,
       role: user.role,
+      sessionVersion: user.sessionVersion,
     }),
     user: { ...pickUser(user), lastLoginAt: new Date() },
     organization: publicOrganization(user.organization),
@@ -149,17 +153,21 @@ function pickUser(user) {
     role: user.role,
     isActive: user.isActive,
     lastLoginAt: user.lastLoginAt,
+    // A reminder only: an unverified user can still work.
+    needsEmailVerification: !user.emailVerifiedAt && emailEnabled(),
   };
 }
 
 /** Resolve the authenticated user for a verified token. */
-export async function getSession({ userId, organizationId }) {
+export async function getSession({ userId, organizationId, sessionVersion = 0 }) {
   const user = await prisma.user.findFirst({
     where: { id: userId, organizationId },
     include: { organization: true },
   });
 
-  if (!user || !user.isActive) throw new UnauthorizedError("Session is no longer valid");
+  if (!user || !user.isActive || user.sessionVersion !== sessionVersion) {
+    throw new UnauthorizedError("Session is no longer valid");
+  }
 
   return {
     user: pickUser(user),
@@ -172,15 +180,20 @@ export async function changePassword({ userId, organizationId, currentPassword, 
   if (!user) throw new NotFoundError("User not found");
 
   if (!(await verifyPassword(currentPassword ?? "", user.passwordHash ?? ""))) {
-    throw new UnauthorizedError("Current password is incorrect");
+    // Not a 401: the browser would take that as "signed out".
+    throw new ValidationError("Current password is incorrect");
   }
 
-  await prisma.user.update({
+  const { sessionVersion } = await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: await hashPassword(newPassword ?? "") },
+    data: { passwordHash: await hashPassword(newPassword ?? ""), sessionVersion: { increment: 1 } },
   });
 
-  return { changed: true };
+  // Every other session is signed out; this one goes on with a new token.
+  return {
+    changed: true,
+    token: createToken({ userId: user.id, organizationId, role: user.role, sessionVersion }),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +241,7 @@ export async function createTeamMember({ organizationId, name, email, password, 
     metadata: { role: memberRole },
     req,
   });
+  sendVerificationInBackground(user);
 
   return user;
 }
@@ -252,7 +266,9 @@ export async function updateTeamMember({ organizationId, userId, data, req = nul
       name: data.name === undefined ? undefined : data.name,
       role,
       isActive: data.isActive === undefined ? undefined : data.isActive,
-      ...(data.password ? { passwordHash: await hashPassword(data.password) } : {}),
+      ...(data.password
+        ? { passwordHash: await hashPassword(data.password), sessionVersion: { increment: 1 } }
+        : {}),
     },
     select: PUBLIC_USER,
   });

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageCircle, ShieldCheck, Workflow, Sparkles } from "lucide-react";
+import { LegalLinks } from "@/components/LegalLinks";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -121,8 +123,8 @@ export default function LoginPage() {
         <p className="relative text-xs text-white/60">Your keys are stored encrypted and never shown again.</p>
       </section>
 
-      <section className="grid place-items-center bg-background p-6">
-        <Card className="w-full max-w-sm gap-6 py-6">
+      <section className="grid place-content-center justify-items-center gap-5 bg-background p-6">
+        <Card className="w-full max-w-sm gap-6 py-6 sm:w-96">
           <CardContent className="space-y-5">
             <div className="flex items-center gap-2.5 lg:hidden">
               <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
@@ -215,7 +217,14 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Password</Label>
+                  {mode === "signin" ? (
+                    <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+                      Forgot password?
+                    </Link>
+                  ) : null}
+                </div>
                 <Input
                   id="password"
                   type="password"
@@ -240,10 +249,23 @@ export default function LoginPage() {
                 {pending ? <Loader2 className="size-4 animate-spin" /> : null}
                 {mode === "signin" ? "Sign in" : "Create account"}
               </Button>
+              {mode === "register" ? (
+                <p className="text-xs text-muted-foreground">
+                  By creating an account you accept the{" "}
+                  <Link href="/terms" className="underline">
+                    terms
+                  </Link>{" "}
+                  and have read the{" "}
+                  <Link href="/privacy" className="underline">
+                    privacy policy
+                  </Link>
+                  .
+                </p>
+              ) : null}
             </form>
-
           </CardContent>
         </Card>
+        <LegalLinks />
       </section>
     </div>
   );

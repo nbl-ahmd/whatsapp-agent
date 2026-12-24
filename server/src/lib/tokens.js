@@ -32,12 +32,16 @@ export function keyedHash(value) {
   return sign(value);
 }
 
-export function createToken({ userId, organizationId, role }, { ttlHours = env.authTokenTtlHours } = {}) {
+export function createToken(
+  { userId, organizationId, role, sessionVersion = 0 },
+  { ttlHours = env.authTokenTtlHours } = {},
+) {
   const issuedAt = Math.floor(Date.now() / 1000);
   const payload = {
     sub: userId,
     org: organizationId,
     role,
+    ver: sessionVersion,
     iat: issuedAt,
     exp: issuedAt + Math.round(ttlHours * 3600),
   };
@@ -77,6 +81,8 @@ export function verifyToken(token) {
     userId: claims.sub,
     organizationId: claims.org,
     role: claims.role ?? "AGENT",
+    // Sessions issued before versions existed count as the first one.
+    sessionVersion: claims.ver ?? 0,
     expiresAt: claims.exp ? new Date(claims.exp * 1000) : null,
   };
 }

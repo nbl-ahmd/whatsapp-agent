@@ -40,6 +40,13 @@ export const env = {
   // Browser origin(s) allowed to call this API (comma separated).
   frontendUrl: optional("FRONTEND_URL", "http://localhost:3000"),
 
+  // Account emails (password reset, verification). Needs both the key and a
+  // sender on a domain verified with Resend; without them the features are off.
+  email: {
+    resendApiKey: optional("RESEND_API_KEY"),
+    from: optional("EMAIL_FROM"),
+  },
+
   logLevel: optional("LOG_LEVEL", "info"),
 
   // Optional POST target for unhandled server errors (Phase 10 monitoring).

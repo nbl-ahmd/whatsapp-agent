@@ -20,6 +20,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { api } from "@/lib/api";
 import { clearSession, readSession, subscribeSession, writeSession } from "@/lib/session";
 
@@ -57,7 +58,8 @@ export function AuthProvider({ children }) {
     };
   }, [token]);
 
-  const verified = verification.token === token ? verification.state : "pending";
+  const verified =
+    token && [verification.token, verification.previous].includes(token) ? verification.state : "pending";
   const status =
     session === undefined
       ? "loading"
@@ -93,7 +95,12 @@ export function AuthProvider({ children }) {
   }, []);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
-    return api.post("/api/auth/password", { currentPassword, newPassword });
+    const { token: next } = await api.post("/api/auth/password", { currentPassword, newPassword });
+    // The old token no longer works, here or on any other device. Both tokens
+    // count as checked during the swap, so the open page is not torn down.
+    const session = readSession();
+    flushSync(() => setVerification({ token: next, previous: session.token, state: "ok" }));
+    writeSession({ ...session, token: next });
   }, []);
 
   const value = useMemo(

@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
 import { Notifications, attentionItems } from "@/components/Notifications";
 import { Tour } from "@/components/onboarding/Tour";
+import { VerifyEmailNotice } from "@/components/VerifyEmailNotice";
 import { PersonAvatar } from "@/components/ui";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -346,7 +347,10 @@ export default function AppShell({ children }) {
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">{children}</div>
+        <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+          <VerifyEmailNotice />
+          {children}
+        </div>
       </SidebarInset>
 
       <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>

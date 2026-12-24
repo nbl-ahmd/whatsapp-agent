@@ -1,5 +1,6 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
+import { ValidationError } from "./errors.js";
 
 /**
  * Password hashing with scrypt (built into Node, so no dependency is added).
@@ -14,7 +15,7 @@ const PARAMS = { N: 16384, r: 8, p: 1, keylen: 64 };
 
 export async function hashPassword(password) {
   if (typeof password !== "string" || password.length < 8) {
-    throw new Error("Password must be at least 8 characters");
+    throw new ValidationError("Password must be at least 8 characters");
   }
 
   const salt = randomBytes(16);
