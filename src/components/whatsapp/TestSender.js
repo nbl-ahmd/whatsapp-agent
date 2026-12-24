@@ -130,6 +130,52 @@ export function TestSender({ numbers: list }) {
   return (
     <div className="max-w-2xl space-y-5">
       <ErrorAlert error={error} />
+      {selectedNumber?.providerMode === "simulator" ? (
+        <SectionCard
+          title="Pretend to be a customer"
+          description="Your auto-replies and AI answer as they would for real. Nothing leaves this app."
+        >
+          <form className="space-y-3" onSubmit={simulateInbound}>
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-from">Customer phone</Label>
+              <Input
+                id="inbound-from"
+                value={inbound.from}
+                onChange={(event) => setInbound({ ...inbound, from: event.target.value })}
+                placeholder="15550001111"
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                Digits only. Any made-up number works.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-text">Message</Label>
+              <Textarea
+                id="inbound-text"
+                value={inbound.text}
+                onChange={(event) => setInbound({ ...inbound, text: event.target.value })}
+                required
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" disabled={pending}>
+                {pending ? <Loader2 className="animate-spin" /> : null}
+                Send as customer
+              </Button>
+            </div>
+            {inboundResult?.message ? (
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+                Received.{" "}
+                <Link href="/inbox" className="font-medium underline underline-offset-2">
+                  See the reply in the inbox
+                </Link>
+              </p>
+            ) : null}
+          </form>
+        </SectionCard>
+      ) : null}
+
       <SectionCard title="Send a message" description="From your business number to a phone">
         <form className="space-y-4" onSubmit={sendTest}>
           <div className="space-y-1.5">
@@ -339,52 +385,6 @@ export function TestSender({ numbers: list }) {
           ) : null}
         </form>
       </SectionCard>
-
-      {selectedNumber?.providerMode === "simulator" ? (
-        <SectionCard
-          title="Pretend to be a customer"
-          description="Your auto-replies and AI answer as they would for real. Nothing leaves this app."
-        >
-          <form className="space-y-3" onSubmit={simulateInbound}>
-            <div className="space-y-1.5">
-              <Label htmlFor="inbound-from">Customer phone</Label>
-              <Input
-                id="inbound-from"
-                value={inbound.from}
-                onChange={(event) => setInbound({ ...inbound, from: event.target.value })}
-                placeholder="15550001111"
-                required
-              />
-              <p className="text-xs text-muted-foreground">
-                Digits only. Any made-up number works.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="inbound-text">Message</Label>
-              <Textarea
-                id="inbound-text"
-                value={inbound.text}
-                onChange={(event) => setInbound({ ...inbound, text: event.target.value })}
-                required
-              />
-            </div>
-            <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={pending}>
-                {pending ? <Loader2 className="animate-spin" /> : null}
-                Send as customer
-              </Button>
-            </div>
-            {inboundResult?.message ? (
-              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-                Received.{" "}
-                <Link href="/inbox" className="font-medium underline underline-offset-2">
-                  See the reply in the inbox
-                </Link>
-              </p>
-            ) : null}
-          </form>
-        </SectionCard>
-      ) : null}
     </div>
   );
 }

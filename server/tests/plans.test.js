@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 
 const { prisma } = await import("../src/db/prisma.js");
 const { PLANS, assertWithinPlan, getPlanUsage } = await import("../src/services/plans/index.js");
+const { createAccount, updatePhoneNumber } = await import("../src/services/whatsapp/accounts.js");
 const { sendToConversation } = await import("../src/services/messages/outbound.js");
 
 const slug = `plans-test-${Date.now()}`;
@@ -74,4 +75,28 @@ test("the monthly allowance holds back automatic sends, not a person's reply", a
   await assert.rejects(send(), /limit for messages this month is 500/);
   assert.equal((await send({ typedByPerson: true })).message.status, "sent");
   assert.equal((await send({ essential: true })).message.status, "sent");
+});
+
+test("a practice number leaves room for the real one, and cannot be used to get around the limit", async () => {
+  const org = await organization("trial", "practice");
+  const add = (name, providerMode) =>
+    createAccount({
+      organizationId: org.id,
+      name,
+      phoneNumberId: `${slug}-${name}`,
+      displayPhoneNumber: "+15550000001",
+      providerMode,
+    });
+  await add("practice", "simulator");
+  await assert.rejects(add("practice-2", "simulator"), /already have a practice number/);
+  await add("real", "meta");
+  await assert.rejects(add("real-2", "meta"), /limit for WhatsApp numbers is 1/);
+
+  const practice = await prisma.whatsAppPhoneNumber.findUnique({
+    where: { phoneNumberId: `${slug}-practice` },
+  });
+  await assert.rejects(
+    updatePhoneNumber({ organizationId: org.id, id: practice.id, data: { providerMode: "meta" } }),
+    /limit for WhatsApp numbers is 1/,
+  );
 });

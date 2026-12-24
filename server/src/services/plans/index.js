@@ -27,8 +27,11 @@ function monthStart(now = new Date()) {
 }
 
 const COUNTERS = {
+  // A practice number must not take the place of the real one it prepares for.
   whatsappNumbers: (organizationId) =>
-    prisma.whatsAppPhoneNumber.count({ where: { organizationId, status: { not: "DISCONNECTED" } } }),
+    prisma.whatsAppPhoneNumber.count({
+      where: { organizationId, status: { not: "DISCONNECTED" }, providerMode: { not: "simulator" } },
+    }),
   instagramAccounts: (organizationId) =>
     prisma.instagramAccount.count({ where: { organizationId, status: { not: "disconnected" } } }),
   teamMembers: (organizationId) => prisma.user.count({ where: { organizationId, isActive: true } }),

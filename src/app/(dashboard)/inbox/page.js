@@ -27,7 +27,7 @@ import {
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { ACUITY, acuityOf, countByAcuity, formatShortAge, rankConversations } from "@/lib/acuity";
-import { formatDay, personName, phoneOf, titleCase } from "@/lib/format";
+import { formatRelative, formatDay, personName, phoneOf, titleCase } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
 import {
   EmptyState,
@@ -71,7 +71,7 @@ function useMediaQuery(query) {
 }
 
 const LEVELS = [1, 2, 3, 4];
-const LEVEL_LABEL = { 1: "Needs", 2: "Waiting", 3: "AI", 4: "Closed" };
+const LEVEL_LABEL = { 1: "Urgent", 2: "Waiting", 3: "AI", 4: "Closed" };
 
 /** Say plainly whether the AI will answer this chat, and how to change that. */
 function WhoAnswers({ mode, channel, overview, busy, onMode }) {
@@ -404,7 +404,7 @@ export default function InboxPage() {
         {showList ? (
           <section
             aria-label="Ranked queue"
-            className="flex w-full min-w-0 flex-col md:max-w-[360px] md:shrink-0 md:border-r"
+            className="flex w-full min-w-0 flex-col md:max-w-[300px] md:shrink-0 md:border-r"
           >
             <div className="flex flex-wrap items-center gap-1 border-b px-2 py-2">
               <FilterChip active={!level} onClick={() => setLevel(null)} count={conversations.length}>
@@ -446,8 +446,8 @@ export default function InboxPage() {
                     title="Nothing here"
                     description={
                       level
-                        ? "No conversation currently ranks this level. Clear the filter to see the whole queue."
-                        : "No conversations yet. Send a message to the connected number."
+                        ? "No chats match this filter."
+                        : "Chats from WhatsApp and Instagram appear here."
                     }
                   />
                 </div>
@@ -818,7 +818,7 @@ export default function InboxPage() {
         ) : null}
 
         {selected ? (
-          <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto border-l xl:flex" aria-label="Customer">
+          <aside className="hidden w-[260px] shrink-0 flex-col overflow-y-auto border-l xl:flex" aria-label="Customer">
             <div className="flex flex-col items-center gap-2 border-b px-4 py-5 text-center">
               <PersonAvatar name={personName(selectedContact)} className="size-14 text-base" />
               <div>
@@ -840,7 +840,7 @@ export default function InboxPage() {
               {selectedContact?.createdAt ? (
                 <DetailRow icon={MapPin} label="Customer since" value={new Date(selectedContact.createdAt).toLocaleDateString([], { month: "short", year: "numeric" })} />
               ) : null}
-              <DetailRow icon={MessageCircle} label="Last move" value={`${formatShortAge(selected.lastMessageAt)} ago`} />
+              <DetailRow icon={MessageCircle} label="Last message" value={formatRelative(selected.lastMessageAt)} />
             </div>
 
             <div className="space-y-2 border-b px-4 py-4">
@@ -938,7 +938,7 @@ export default function InboxPage() {
                           <p className="truncate text-xs text-muted-foreground">
                             {row.lastMessagePreview || "No preview"}
                           </p>
-                          <p className="text-xs text-muted-foreground">{formatShortAge(row.lastMessageAt)} ago</p>
+                          <p className="text-xs text-muted-foreground">{formatRelative(row.lastMessageAt)}</p>
                         </div>
                         <PriorityBadge level={acuityOf(row).level} showDot={false} />
                         <ChevronRight className="size-3.5 text-muted-foreground" />

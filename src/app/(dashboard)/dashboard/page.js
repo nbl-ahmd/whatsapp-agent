@@ -343,7 +343,7 @@ export default function DashboardPage() {
               <EmptyState
                 icon={Workflow}
                 title="No runs yet"
-                description="Automations run when their trigger event arrives."
+                description="Replies and rules appear here after they run."
               />
             ) : (
               <Table>

@@ -200,9 +200,9 @@ PostgreSQL 16 service.
 
 Full step-by-step guide: **[docs/WHATSAPP_SETUP.md](./docs/WHATSAPP_SETUP.md)**.
 
-Short version — in **Settings → WhatsApp**:
+Short version, in **WhatsApp → Connection**:
 
-1. Save the Meta access token, app secret and a verify token in **API credentials**.
+1. Save the Meta access token, app secret and a verify token.
 2. Paste the WABA id, press **Find numbers**, then **Connect**.
 3. In Meta → WhatsApp → Configuration, set the callback URL to
    `https://api.yourdomain.com/api/webhooks/whatsapp`, use the same verify token,

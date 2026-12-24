@@ -280,8 +280,10 @@ export function ReplyRules({ channel, comments = false }) {
                     <Pencil />
                   </Button>
                 ) : (
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href="/automations">Open in Automations</Link>
+                  <Button variant="ghost" size="icon-sm" asChild>
+                    <Link href="/automations" aria-label={`Edit ${rule.name} in Advanced rules`}>
+                      <Pencil />
+                    </Link>
                   </Button>
                 )}
                 {isAdmin ? (

@@ -63,8 +63,11 @@ unreachable. Use `/health/ready` for the platform health check.
 ### WhatsApp / AI
 
 These can be set as environment variables, or per organization in
-**Settings → API credentials** (encrypted in PostgreSQL). Environment values
-are the fallback.
+**WhatsApp → Connection** and **Settings → AI provider** (encrypted in
+PostgreSQL). Environment values are only used by *managed* organizations. An
+organization that brings its own keys (`byok`, the default for every sign-up)
+never falls back to them, so strangers cannot spend your credits. Change the
+type with `cd server && npm run account:set -- <slug> <byok|managed>`.
 
 ```env
 WHATSAPP_VERIFY_TOKEN=

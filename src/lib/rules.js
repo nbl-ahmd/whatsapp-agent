@@ -21,7 +21,7 @@ export function isSimpleRule(rule) {
 export const wordsOf = (rule) => String(rule.conditions?.[0]?.value ?? "");
 
 export function describeRule(rule) {
-  if (!isSimpleRule(rule)) return "Custom steps";
+  if (!isSimpleRule(rule)) return "Several steps, set up in Advanced rules";
   const words = wordsOf(rule);
   if (rule.trigger === "CONVERSATION_STARTED") return "First message from someone new";
   const what = rule.trigger === "COMMENT_RECEIVED" ? "comment" : "message";

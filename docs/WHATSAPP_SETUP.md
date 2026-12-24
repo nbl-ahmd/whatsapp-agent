@@ -67,7 +67,7 @@ Unlisted recipients fail with an error such as *recipient not in allowed list*.
 ## 3. Save the credentials in the app
 
 1. Sign in as an **owner** or **admin**.
-2. Go to **Settings → API credentials → WhatsApp / Meta**.
+2. Go to **WhatsApp → Connection**. It walks through these same steps.
 3. Paste:
    - **Access token** — the temporary token from step 2.
    - **App secret** — from App settings → Basic.

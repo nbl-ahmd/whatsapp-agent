@@ -82,6 +82,15 @@ export async function listAccounts({ organizationId }) {
   }));
 }
 
+/** Real numbers count toward the plan. Practice numbers are free, one at a time. */
+async function assertRoomForNumber(organizationId, mode) {
+  if (mode !== PROVIDER_MODE.SIMULATOR) return assertWithinPlan(organizationId, "whatsappNumbers");
+  const practising = await prisma.whatsAppPhoneNumber.count({
+    where: { organizationId, providerMode: PROVIDER_MODE.SIMULATOR, status: { not: "DISCONNECTED" } },
+  });
+  if (practising) throw new ConflictError("You already have a practice number");
+}
+
 export async function createAccount({
   organizationId,
   name,
@@ -104,7 +113,7 @@ export async function createAccount({
     where: { phoneNumberId: metaPhoneNumberId },
   });
   if (existing) throw new ConflictError("That WhatsApp phone number id is already connected");
-  await assertWithinPlan(organizationId, "whatsappNumbers");
+  await assertRoomForNumber(organizationId, mode);
 
   const normalizedWabaId = asString(wabaId, "wabaId", { max: 64 });
   const fallback = accessToken ? null : await getMetaConfig({ organizationId });
@@ -318,8 +327,12 @@ export async function connectMetaNumber({
   if (existingNumber && existingNumber.organizationId !== organizationId) {
     throw new ConflictError("That WhatsApp phone number id belongs to another organization");
   }
-  if (!existingNumber || existingNumber.status === "DISCONNECTED") {
-    await assertWithinPlan(organizationId, "whatsappNumbers");
+  if (
+    !existingNumber ||
+    existingNumber.status === "DISCONNECTED" ||
+    existingNumber.providerMode === PROVIDER_MODE.SIMULATOR
+  ) {
+    await assertRoomForNumber(organizationId, PROVIDER_MODE.META);
   }
 
   const existingAccount = await prisma.whatsAppAccount.findFirst({
@@ -426,11 +439,13 @@ export async function updatePhoneNumber({ organizationId, id, data, req = null }
 
   const mode = asEnum(data.providerMode, "providerMode", PROVIDER_MODES);
 
-  // Switching a disconnected number back on counts like adding one.
+  // Switching a number back on, or to another mode, counts like adding one.
+  const nextMode = mode ?? record.providerMode;
   const reviving =
     record.status === "DISCONNECTED" &&
     (mode === PROVIDER_MODE.SIMULATOR || (data.status && data.status !== "DISCONNECTED"));
-  if (reviving) await assertWithinPlan(organizationId, "whatsappNumbers");
+  const switching = record.status !== "DISCONNECTED" && nextMode !== record.providerMode;
+  if (reviving || switching) await assertRoomForNumber(organizationId, nextMode);
 
   const secretData = {};
   for (const key of ["accessToken", "appSecret", "webhookVerifyToken"]) {

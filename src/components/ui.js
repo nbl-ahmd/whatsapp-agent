@@ -39,11 +39,12 @@ export function StatusBadge({ tone = "zinc", className, children }) {
 const PRIORITY = {
   1: { tone: "red", label: "Urgent" },
   2: { tone: "amber", label: "Waiting" },
-  3: { tone: "indigo", label: "AI" },
   4: { tone: "zinc", label: "Closed" },
 };
 
 export function PriorityBadge({ level, showDot = true, className }) {
+  // The mode badge next to it already says that the AI has this chat.
+  if (level === 3) return null;
   const meta = PRIORITY[level] ?? PRIORITY[4];
   return (
     <StatusBadge tone={meta.tone} className={className}>

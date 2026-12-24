@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronsUpDown,
   CircleHelp,
@@ -90,6 +90,7 @@ export default function AppShell({ children }) {
   const [channels, setChannels] = useState(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const tourWanted = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -267,7 +268,7 @@ export default function AppShell({ children }) {
         <SidebarRail />
       </Sidebar>
 
-      <SidebarInset id="desk">
+      <SidebarInset id="desk" className="min-w-0">
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-sm md:px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 h-5" />
@@ -298,8 +299,22 @@ export default function AppShell({ children }) {
                   <CircleHelp />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem onSelect={() => setTourOpen(true)}>
+              <DropdownMenuContent
+                align="end"
+                className="w-52"
+                // An open menu holds the focus, so the tour starts once it has closed.
+                onCloseAutoFocus={(event) => {
+                  if (!tourWanted.current) return;
+                  tourWanted.current = false;
+                  event.preventDefault();
+                  setTourOpen(true);
+                }}
+              >
+                <DropdownMenuItem
+                  onSelect={() => {
+                    tourWanted.current = true;
+                  }}
+                >
                   <Compass />
                   Take the tour
                 </DropdownMenuItem>

@@ -237,7 +237,7 @@ export default function AutomationsPage() {
       setNotice(draft.id ? "Saved." : "Created. Turn it on when you are ready.");
       list.reload();
     } catch (caught) {
-      setError(caught?.message ?? "Could not save the workflow");
+      setError(caught?.message ?? "Could not save the rule");
     } finally {
       setPending(false);
     }
@@ -314,7 +314,7 @@ export default function AutomationsPage() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
         <SectionCard
-          title="Workflows"
+          title="Your rules"
           description={`${automations.length} ${automations.length === 1 ? "rule" : "rules"}`}
         >
           {list.loading && automations.length === 0 ? (
@@ -381,7 +381,7 @@ export default function AutomationsPage() {
 
         <div className="space-y-5">
           <SectionCard
-            title={draft.id ? "Edit workflow" : "New workflow"}
+            title={draft.id ? "Edit rule" : "New rule"}
             description="Conditions must all match before the actions run in order"
             action={
               draft.id ? (
@@ -659,7 +659,7 @@ export default function AutomationsPage() {
                 <div>
                   <Label htmlFor="automation-active">Active</Label>
                   <p className="text-xs text-muted-foreground">
-                    Inactive workflows are still validated and testable, but never run.
+                    While this is off you can test the rule, but it never runs.
                   </p>
                 </div>
                 <Switch
@@ -693,7 +693,7 @@ export default function AutomationsPage() {
                 <span className="ml-auto" />
                 <Button type="submit" disabled={pending || !draft.name.trim()}>
                   {pending ? <Loader2 className="animate-spin" /> : null}
-                  {draft.id ? "Save changes" : "Create workflow"}
+                  {draft.id ? "Save changes" : "Create rule"}
                 </Button>
               </div>
             </form>
@@ -795,7 +795,7 @@ export default function AutomationsPage() {
             <SectionCard title="Recent runs" contentClassName="px-0">
               {runs.length === 0 ? (
                 <p className="px-4 text-sm text-muted-foreground">
-                  No runs recorded for this workflow.
+                  This rule has not run yet.
                 </p>
               ) : (
                 <Table>
