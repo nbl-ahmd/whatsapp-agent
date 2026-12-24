@@ -590,18 +590,25 @@ export async function listApprovedTemplates({ organizationId, wabaId = null, pho
   };
 }
 
-/** Webhook health for the WhatsApp page. */export async function getWebhookStatus({ organizationId }) {
+/** Webhook health for the WhatsApp page. */
+export async function getWebhookStatus({ organizationId }) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const [lastEvent, events24h, failed24h] = await Promise.all([
+  const [lastLiveMessage, lastEvent, events24h, failed24h] = await Promise.all([
+    // Practice numbers do not prove that Meta can reach this server.
+    prisma.message.findFirst({
+      where: { organizationId, direction: "inbound", phoneNumber: { providerMode: PROVIDER_MODE.META } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    }),
     prisma.webhookEvent.findFirst({
-      where: { organizationId },
+      where: { organizationId, source: "whatsapp" },
       orderBy: { receivedAt: "desc" },
       select: { id: true, eventType: true, status: true, receivedAt: true, error: true },
     }),
-    prisma.webhookEvent.count({ where: { organizationId, receivedAt: { gte: since } } }),
+    prisma.webhookEvent.count({ where: { organizationId, source: "whatsapp", receivedAt: { gte: since } } }),
     prisma.webhookEvent.count({
-      where: { organizationId, receivedAt: { gte: since }, status: "failed" },
+      where: { organizationId, source: "whatsapp", receivedAt: { gte: since }, status: "failed" },
     }),
   ]);
 
@@ -621,6 +628,7 @@ export async function listApprovedTemplates({ organizationId, wabaId = null, pho
     callbackPath: "/api/webhooks/whatsapp",
     graphApiVersion: meta.graphApiVersion,
     lastEvent,
+    lastLiveMessageAt: lastLiveMessage?.createdAt ?? null,
     events24h,
     failed24h,
     allSimulator: numbers.length > 0 && numbers.every((row) => row.providerMode === PROVIDER_MODE.SIMULATOR),

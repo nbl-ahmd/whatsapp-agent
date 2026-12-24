@@ -76,10 +76,10 @@ export function AuthProvider({ children }) {
     return result;
   }, []);
 
-  const register = useCallback(async ({ organizationName, name, email, password }) => {
+  const register = useCallback(async ({ organizationName, name, email, password, wantsManaged }) => {
     const result = await api.post(
       "/api/auth/register",
-      { organizationName, name, email, password },
+      { organizationName, name, email, password, wantsManaged },
       { auth: false },
     );
     writeSession({ token: result.token, user: result.user, organization: result.organization });

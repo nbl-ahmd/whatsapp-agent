@@ -19,14 +19,13 @@ import {
   Headset,
   Inbox,
   MailOpen,
-  Plug,
-  Webhook,
   Workflow,
 } from "lucide-react";
 import { useResource } from "@/lib/useResource";
 import { acuityOf, formatShortAge, rankConversations } from "@/lib/acuity";
-import { formatRelative, formatTime, personName, titleCase } from "@/lib/format";
+import { formatTime, personName, titleCase } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
+import { GetStarted } from "@/components/onboarding/GetStarted";
 import {
   EmptyState,
   ErrorAlert,
@@ -40,6 +39,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ChartContainer,
   ChartTooltip,
@@ -64,6 +64,7 @@ export default function DashboardPage() {
   const dashboard = useResource("/api/dashboard");
   const conversationsRes = useResource("/api/conversations?limit=100", { refreshMs: 30000 });
   const webhook = useResource("/api/whatsapp/webhook-status");
+  const channels = useResource("/api/channels");
 
   const data = dashboard.data;
   const conversations = useMemo(
@@ -105,32 +106,24 @@ export default function DashboardPage() {
   });
 
   const greeting = new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening";
-  const numbers = data?.phoneNumbers ?? [];
 
   return (
     <div className="space-y-5">
       <PageHeader
         title={`Good ${greeting}, ${user?.name?.split(" ")[0] ?? "operator"}`}
-        description={`${today} · Here is how the desk is doing right now.`}
+        description={today}
         actions={
-          <>
-            <Button asChild variant="outline">
-              <Link href="/whatsapp">
-                <Plug />
-                Connection
-              </Link>
-            </Button>
-            <Button asChild>
-              <Link href="/inbox">
-                Open inbox
-                <ArrowUpRight />
-              </Link>
-            </Button>
-          </>
+          <Button asChild>
+            <Link href="/inbox">
+              Open inbox
+              <ArrowUpRight />
+            </Link>
+          </Button>
         }
       />
 
       <ErrorAlert error={dashboard.error} />
+      <GetStarted />
 
       {!data ? (
         <LoadingGrid />
@@ -152,18 +145,18 @@ export default function DashboardPage() {
               hint="Unanswered inbound"
             />
             <StatCard
-              label="Handoffs today"
+              label="Passed to a person today"
               value={data.handoffsToday}
               icon={Headset}
               tone={data.handoffsToday > 0 ? "red" : "zinc"}
-              hint="Moved to a person"
+              hint="By the AI or a rule"
             />
             <StatCard
               label="Active automations"
               value={data.automations.active}
               icon={Workflow}
               tone="violet"
-              hint="Running event rules"
+              hint="Replies and rules switched on"
             />
           </div>
 
@@ -218,7 +211,7 @@ export default function DashboardPage() {
               </div>
             </SectionCard>
 
-            <SectionCard title="Mode mix" description="Who is answering">
+            <SectionCard title="Who is answering">
               {modeMix.length === 0 ? (
                 <EmptyState title="No conversations yet" />
               ) : (
@@ -257,8 +250,8 @@ export default function DashboardPage() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             <SectionCard
-              title="Queue right now"
-              description="Ranked by who needs a person"
+              title="Latest chats"
+              description="Those who need a person come first"
               className="lg:col-span-2"
               action={
                 <Button asChild variant="ghost" size="sm">
@@ -274,7 +267,7 @@ export default function DashboardPage() {
                 <EmptyState
                   icon={Inbox}
                   title="No conversations yet"
-                  description="Send a WhatsApp message to the connected number to see it appear here."
+                  description="Messages from your customers appear here."
                 />
               ) : (
                 <ul className="-mx-2 divide-y">
@@ -310,95 +303,32 @@ export default function DashboardPage() {
             </SectionCard>
 
             <div className="space-y-4">
-              <SectionCard title="Delivery pipeline" description="Webhook health">
-                {webhook.data ? (
-                  <dl className="space-y-2.5 text-sm">
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Events (24 h)</dt>
-                      <dd className="font-medium tabular-nums">{webhook.data.events24h}</dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Failed (24 h)</dt>
-                      <dd>
-                        {webhook.data.failed24h ? (
-                          <StatusBadge tone="red">{webhook.data.failed24h} failed</StatusBadge>
-                        ) : (
-                          <StatusBadge tone="green">
-                            <CircleCheck className="size-3" />
-                            None
-                          </StatusBadge>
-                        )}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Last event</dt>
-                      <dd className="font-medium">
-                        {webhook.data.lastEvent
-                          ? formatRelative(webhook.data.lastEvent.receivedAt)
-                          : "none yet"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Verify token</dt>
-                      <dd>
-                        <ConfigBadge ok={webhook.data.verifyTokenConfigured} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">App secret</dt>
-                      <dd>
-                        <ConfigBadge ok={webhook.data.appSecretConfigured} />
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Graph API</dt>
-                      <dd className="font-mono text-xs">{webhook.data.graphApiVersion}</dd>
-                    </div>
-                  </dl>
+              <SectionCard title="Channels">
+                {!channels.data ? (
+                  <Skeleton className="h-20 w-full" />
                 ) : (
-                  <div className="space-y-2">
-                    <div className="h-3 w-32 animate-pulse rounded bg-muted" />
-                    <div className="h-3 w-40 animate-pulse rounded bg-muted" />
-                  </div>
-                )}
-              </SectionCard>
-
-              <SectionCard title="Numbers" description="Connected channels">
-                {numbers.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No number connected.{" "}
-                    <Link href="/whatsapp" className="font-medium text-primary hover:underline">
-                      Add one
-                    </Link>
-                    .
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {numbers.map((number) => (
-                      <li key={number.id} className="flex items-center gap-3">
-                        <span className="grid size-9 place-items-center rounded-lg bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/20">
-                          <Webhook className="size-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{number.displayPhoneNumber}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {number.verifiedName ?? "unnamed"}
-                          </p>
-                        </div>
-                        <StatusBadge tone={number.providerMode === "simulator" ? "amber" : "green"}>
-                          {number.providerMode}
-                        </StatusBadge>
-                      </li>
+                  <ul className="space-y-4">
+                    {[
+                      ["whatsapp", "WhatsApp"],
+                      ["instagram", "Instagram"],
+                    ].map(([key, name]) => (
+                      <ChannelRow key={key} href={`/${key}`} name={name} state={channels.data[key]} />
                     ))}
                   </ul>
                 )}
+                {webhook.data?.failed24h ? (
+                  <p className="mt-4 border-t pt-3 text-sm">
+                    <Link href="/logs" className="font-medium text-rose-700 hover:underline dark:text-rose-300">
+                      {webhook.data.failed24h} incoming events failed today
+                    </Link>
+                  </p>
+                ) : null}
               </SectionCard>
             </div>
           </div>
 
           <SectionCard
-            title="Recent automation runs"
-            description="What the rules did lately"
+            title="Recent automatic actions"
             action={
               <Button asChild variant="ghost" size="sm">
                 <Link href="/logs">
@@ -458,16 +388,32 @@ export default function DashboardPage() {
   );
 }
 
-function ConfigBadge({ ok }) {
-  return ok ? (
-    <StatusBadge tone="green">
-      <CircleCheck className="size-3" />
-      Set
-    </StatusBadge>
-  ) : (
-    <StatusBadge tone="amber">
-      <CircleAlert className="size-3" />
-      Missing
-    </StatusBadge>
+/** One line per channel: is it connected, and what is answering. */
+function ChannelRow({ href, name, state }) {
+  const running = [
+    state.switches.ai && "AI replies",
+    state.switches.automations && state.activeRules > 0 && "Auto-replies",
+    state.switches.comments && state.activeCommentRules > 0 && "Comment to DM",
+  ].filter(Boolean);
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        className={`mt-1.5 size-2 shrink-0 rounded-full ${
+          state.live ? "bg-emerald-500" : state.connected ? "bg-amber-500" : "bg-zinc-300"
+        }`}
+      />
+      <div className="min-w-0 flex-1">
+        <Link href={state.connected ? href : `${href}/connection`} className="text-sm font-medium hover:underline">
+          {name}
+        </Link>
+        <p className="text-sm text-muted-foreground">
+          {!state.connected
+            ? "Not connected"
+            : running.length
+              ? `On: ${running.join(", ")}`
+              : "Nothing automatic is on"}
+        </p>
+      </div>
+    </li>
   );
 }

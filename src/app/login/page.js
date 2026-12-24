@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageCircle, ShieldCheck, Workflow, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { ACUITY_LIST } from "@/lib/acuity";
-import { PriorityBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,9 +15,22 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
  */
 
 const PROMISES = [
-  { icon: Sparkles, title: "AI first", body: "Answers inbound messages and acts through tools." },
-  { icon: Workflow, title: "Automations", body: "Event-driven rules fire before the AI replies." },
-  { icon: ShieldCheck, title: "Human takeover", body: "Any conversation can move to a person." },
+  { icon: Sparkles, title: "AI replies", body: "Answers from what you teach it about your business." },
+  { icon: Workflow, title: "Auto-replies", body: "Fixed answers, welcome messages and comment to DM." },
+  { icon: ShieldCheck, title: "You stay in charge", body: "Take over any chat, or switch anything off." },
+];
+
+const ACCOUNT_TYPES = [
+  {
+    value: "byok",
+    title: "With my own keys",
+    body: "You have, or will create, a Meta developer app and an AI key. Ready today.",
+  },
+  {
+    value: "managed",
+    title: "Managed for me",
+    body: "We handle Meta and the AI. Not open yet: you join the waiting list and can use your own keys until then.",
+  },
 ];
 
 export default function LoginPage() {
@@ -33,6 +44,7 @@ export default function LoginPage() {
     password: "",
     name: "",
     organizationName: "",
+    accountType: "byok",
   });
 
   useEffect(() => {
@@ -53,6 +65,7 @@ export default function LoginPage() {
           name: form.name,
           email: form.email,
           password: form.password,
+          wantsManaged: form.accountType === "managed",
         });
       } else {
         await signIn(form.email, form.password);
@@ -78,24 +91,17 @@ export default function LoginPage() {
           </span>
           <div className="leading-tight">
             <p className="text-sm font-semibold">WhatsApp Agent</p>
-            <p className="text-xs text-white/60">Operator desk</p>
+            <p className="text-xs text-white/60">WhatsApp and Instagram, answered</p>
           </div>
         </div>
 
         <div className="relative max-w-md">
           <h2 className="text-4xl font-semibold tracking-tight">
-            The queue, sorted by who needs a person.
+            Answer every customer on WhatsApp and Instagram.
           </h2>
           <p className="mt-3 text-sm text-white/70">
-            Every conversation carries a priority. The badge is the promise: how long that
-            customer has been waiting, and whether anyone has answered.
+            One inbox for both. The AI and your auto-replies handle the routine, and pass the rest to you.
           </p>
-
-          <div className="mt-6 flex flex-wrap gap-2">
-            {ACUITY_LIST.map((meta) => (
-              <PriorityBadge key={meta.level} level={meta.level} />
-            ))}
-          </div>
 
           <div className="mt-8 space-y-3">
             {PROMISES.map((item) => (
@@ -104,16 +110,15 @@ export default function LoginPage() {
                   <item.icon className="size-4" />
                 </span>
                 <p className="text-sm text-white/70">
-                  <span className="font-medium text-white">{item.title}</span> — {item.body}
+                  <span className="block font-medium text-white">{item.title}</span>
+                  {item.body}
                 </p>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="relative text-xs text-white/50">
-          Meta tokens stay on the server · one organization per desk · open source
-        </p>
+        <p className="relative text-xs text-white/60">Your keys are stored encrypted and never shown again.</p>
       </section>
 
       <section className="grid place-items-center bg-background p-6">
@@ -128,12 +133,12 @@ export default function LoginPage() {
 
             <div>
               <h1 className="text-xl font-semibold tracking-tight">
-                {mode === "signin" ? "Welcome back" : "Create your desk"}
+                {mode === "signin" ? "Welcome back" : "Create your account"}
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 {mode === "signin"
-                  ? "Sign in to your organization's desk."
-                  : "You become the owner. Connect a WhatsApp number afterwards."}
+                  ? "Sign in to your account."
+                  : "Try everything with a practice number before you connect a real one."}
               </p>
             </div>
 
@@ -152,7 +157,7 @@ export default function LoginPage() {
               {mode === "register" ? (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="organizationName">Organization</Label>
+                    <Label htmlFor="organizationName">Business name</Label>
                     <Input
                       id="organizationName"
                       value={form.organizationName}
@@ -171,6 +176,28 @@ export default function LoginPage() {
                       required
                     />
                   </div>
+                  <fieldset className="space-y-2">
+                    <legend className="mb-1.5 text-sm font-medium">How do you want to connect?</legend>
+                    {ACCOUNT_TYPES.map((type) => (
+                      <label
+                        key={type.value}
+                        className="flex cursor-pointer gap-3 rounded-lg border p-3 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+                      >
+                        <input
+                          type="radio"
+                          name="accountType"
+                          value={type.value}
+                          checked={form.accountType === type.value}
+                          onChange={update("accountType")}
+                          className="mt-0.5 accent-primary outline-none"
+                        />
+                        <span className="text-sm">
+                          <span className="block font-medium">{type.title}</span>
+                          <span className="text-muted-foreground">{type.body}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
                 </>
               ) : null}
 
@@ -211,13 +238,10 @@ export default function LoginPage() {
 
               <Button type="submit" className="w-full" disabled={pending}>
                 {pending ? <Loader2 className="size-4 animate-spin" /> : null}
-                {mode === "signin" ? "Sign in" : "Create organization"}
+                {mode === "signin" ? "Sign in" : "Create account"}
               </Button>
             </form>
 
-            <p className="text-center text-xs text-muted-foreground">
-              Sessions are scoped to one organization. Every query is tenant-isolated.
-            </p>
           </CardContent>
         </Card>
       </section>

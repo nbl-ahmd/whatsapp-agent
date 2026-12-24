@@ -1,0 +1,247 @@
+"use client";
+
+import { useState } from "react";
+import { ExternalLink, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { formatRelative } from "@/lib/format";
+import { useResource } from "@/lib/useResource";
+import { useAuth } from "@/components/AuthProvider";
+import { CopyField } from "@/components/CopyField";
+import { SecretField } from "@/components/SecretField";
+import { SetupStep } from "@/components/SetupStep";
+import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const STATUS = {
+  connected: { tone: "green", label: "Connected" },
+  reconnect_required: { tone: "amber", label: "Connect again" },
+  disconnected: { tone: "zinc", label: "Disconnected" },
+};
+
+const randomToken = () => crypto.randomUUID().replaceAll("-", "");
+
+/** Connect an Instagram Business or Creator account, through your own Meta app if you bring one. */
+export function InstagramConnection() {
+  const { isAdmin } = useAuth();
+  const accounts = useResource("/api/instagram/accounts");
+  const settings = useResource("/api/settings");
+  const [app, setApp] = useState({});
+  const [newToken, setNewToken] = useState("");
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+
+  if (accounts.error || settings.error) return <ErrorAlert error={accounts.error ?? settings.error} />;
+  if (!accounts.data || !settings.data) return <LoadingRows rows={4} />;
+
+  const { instagram, accountType } = settings.data;
+  const managed = accountType === "managed";
+  const { configured, redirectUri, callbackUrl } = accounts.data;
+  const list = accounts.data.accounts;
+  const connected = list.some((account) => account.status === "connected");
+  const spin = (name) => (busy === name ? <Loader2 className="animate-spin" /> : null);
+
+  async function run(name, task) {
+    setBusy(name);
+    setError(null);
+    try {
+      await task();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const connect = () =>
+    run("connect", async () => {
+      const { url } = await api.post("/api/instagram/connect", {});
+      window.location.assign(url);
+    });
+
+  const saveApp = (event) => {
+    event.preventDefault();
+    run("app", async () => {
+      // A blank field means "keep it"; sending it would erase the value.
+      const filled = Object.entries(app).filter(([, value]) => value.trim());
+      await api.patch("/api/settings", { instagram: Object.fromEntries(filled) });
+      setApp({});
+      toast.success("App details saved");
+      settings.reload();
+      accounts.reload();
+    });
+  };
+
+  const makeToken = () =>
+    run("token", async () => {
+      const token = randomToken();
+      await api.patch("/api/settings", { instagram: { verifyToken: token } });
+      setNewToken(token);
+      settings.reload();
+    });
+
+  const disconnect = (account) => {
+    if (!window.confirm(`Disconnect @${account.username}? Messages and comments stop arriving here. Your chats stay.`)) return;
+    run(account.id, async () => {
+      await api.del(`/api/instagram/accounts/${account.id}`);
+      toast.success("Account disconnected");
+      accounts.reload();
+    });
+  };
+
+  const connectButton = (
+    <Button disabled={!isAdmin || busy !== null || !configured} onClick={connect}>
+      {spin("connect")}
+      {list.length ? "Connect again or add another" : "Connect Instagram"}
+    </Button>
+  );
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <ErrorAlert error={error} />
+      {isAdmin ? null : (
+        <p className="text-sm text-muted-foreground">Only owners and admins can change the connection.</p>
+      )}
+
+      {list.length > 0 ? (
+        <SectionCard title="Your accounts" contentClassName="px-0" className="pb-0">
+          <ul className="-mt-4 divide-y">
+            {list.map((account) => (
+              <li key={account.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">@{account.username}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {account.lastEventAt
+                      ? `Last activity ${formatRelative(account.lastEventAt)}`
+                      : "No messages received yet"}
+                  </span>
+                </span>
+                <StatusBadge tone={STATUS[account.status]?.tone}>
+                  {STATUS[account.status]?.label ?? account.status}
+                </StatusBadge>
+                {isAdmin && account.status !== "disconnected" ? (
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => disconnect(account)}>
+                    {spin(account.id)}
+                    Disconnect
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {managed ? <div className="border-t px-4 py-3">{connectButton}</div> : null}
+        </SectionCard>
+      ) : null}
+
+      {managed && list.length === 0 ? (
+        <SectionCard
+          title="Connect your account"
+          description="Instagram will ask you to approve access. You need a Business or Creator account."
+        >
+          {connectButton}
+        </SectionCard>
+      ) : null}
+
+      {managed ? null : (
+        <SectionCard
+          title="Connect with your own Meta app"
+          description="You need a free Meta developer account and an Instagram Business or Creator account."
+          contentClassName="px-0"
+          className="pb-0"
+        >
+          <div className="-mt-4">
+            <SetupStep number={1} title="Set up your Meta app" done={Boolean(configured && instagram.stored.verifyToken)}>
+              <p className="text-sm text-muted-foreground">
+                At{" "}
+                <a
+                  href="https://developers.facebook.com/apps"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  Meta for Developers <ExternalLink className="size-3" />
+                </a>
+                , create a business app and add Instagram and Facebook Login for Business. Then paste these into it.
+              </p>
+              <CopyField label="Redirect address" value={redirectUri} hint="Facebook Login for Business → Settings → Valid OAuth Redirect URIs" />
+              <CopyField label="Callback URL" value={callbackUrl} hint="Webhooks → Instagram. Switch on the messages and comments fields." />
+              {newToken ? (
+                <CopyField label="Verify token" value={newToken} hint="Copy it now. It is saved here but not shown again." />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!isAdmin || busy !== null}
+                    onClick={() => {
+                      const replace =
+                        !instagram.stored.verifyToken ||
+                        window.confirm("Make a new verify token? You will need to paste it into Meta again.");
+                      if (replace) makeToken();
+                    }}
+                  >
+                    {spin("token")}
+                    {instagram.stored.verifyToken ? "Make a new verify token" : "Make a verify token"}
+                  </Button>
+                  {instagram.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
+                </div>
+              )}
+            </SetupStep>
+
+            <SetupStep number={2} title="Paste your app's details" done={configured}>
+              <form className="space-y-4" onSubmit={saveApp}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {[
+                    ["appId", "App ID", "App settings → Basic"],
+                    ["configId", "Configuration ID", "Facebook Login for Business → Configurations"],
+                  ].map(([key, label, hint]) => (
+                    <div key={key} className="space-y-1.5">
+                      <Label htmlFor={`ig-${key}`}>{label}</Label>
+                      <Input
+                        id={`ig-${key}`}
+                        inputMode="numeric"
+                        value={app[key] ?? instagram[key]}
+                        onChange={(event) => setApp({ ...app, [key]: event.target.value })}
+                        disabled={!isAdmin}
+                      />
+                      <p className="text-xs text-muted-foreground">{hint}</p>
+                    </div>
+                  ))}
+                </div>
+                <SecretField
+                  id="ig-secret"
+                  label="App secret"
+                  stored={instagram.stored.appSecret}
+                  value={app.appSecret}
+                  onChange={(appSecret) => setApp({ ...app, appSecret })}
+                  disabled={!isAdmin}
+                  hint="App settings → Basic"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!isAdmin || busy !== null || !Object.values(app).some((value) => value.trim())}
+                >
+                  {spin("app")}
+                  Save app details
+                </Button>
+              </form>
+            </SetupStep>
+
+            <SetupStep number={3} title="Connect your account" done={connected}>
+              <p className="text-sm text-muted-foreground">
+                Instagram asks you to approve access, then brings you back here. While your Meta app is in
+                development, only people added to the app can connect.
+              </p>
+              {connectButton}
+              {configured ? null : (
+                <p className="text-xs text-muted-foreground">Finish step 2 first.</p>
+              )}
+            </SetupStep>
+          </div>
+        </SectionCard>
+      )}
+    </div>
+  );
+}

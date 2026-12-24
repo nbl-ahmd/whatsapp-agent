@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { ErrorAlert, PageHeader } from "@/components/ui";
+import { ErrorAlert } from "@/components/ui";
+import { Button } from "@/components/ui/button";
 
 /** Instagram sends the browser back here after the owner approves access. */
 export default function InstagramCallbackPage() {
@@ -42,11 +43,15 @@ export default function InstagramCallbackPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Instagram" description={message} />
+      <p role="status" className="text-sm">
+        {message}
+      </p>
       <ErrorAlert error={error} />
-      <Link className="text-sm underline" href="/settings">
-        Back to settings
-      </Link>
+      <Button asChild size="sm">
+        <Link href={error ? "/instagram/connection" : "/instagram"}>
+          {error ? "Back to connection" : "Choose what runs automatically"}
+        </Link>
+      </Button>
     </div>
   );
 }

@@ -63,6 +63,21 @@ const TRIGGERS = [
   "COMMENT_RECEIVED",
 ];
 
+/** What the server calls an event, and what a person would. */
+const TRIGGER_LABELS = {
+  MESSAGE_RECEIVED: "A message arrives",
+  CONVERSATION_STARTED: "Someone writes for the first time",
+  HUMAN_HANDOFF: "A chat is passed to a person",
+  FLOW_COMPLETED: "A WhatsApp form is completed",
+  ORDER_CREATED: "An order is created",
+  ORDER_UPDATED: "An order is updated",
+  MESSAGE_SENT: "A message is sent",
+  MESSAGE_STATUS: "A message is delivered or read",
+  COMMENT_RECEIVED: "Someone comments on Instagram",
+};
+
+const CHANNEL_LABELS = { all: "All channels", whatsapp: "WhatsApp only", instagram: "Instagram only" };
+
 const ACTION_FIELDS = {
   send_message: [{ key: "text", label: "Text", type: "textarea" }],
   send_template: [
@@ -81,12 +96,13 @@ const ACTION_FIELDS = {
     { key: "value", label: "Value" },
   ],
   webhook: [{ key: "url", label: "URL", type: "url" }],
-  delay: [{ key: "seconds", label: "Seconds", type: "number" }],
+  delay: [{ key: "seconds", label: "Seconds (1 to 5)", type: "number" }],
   ai_agent: [{ key: "agentId", label: "Agent id (optional)" }],
   handoff_human: [],
 };
 
 const CONDITION_FIELDS = {
+  contains_any: [{ key: "value", label: "Words, separated by commas" }],
   contains: [{ key: "value", label: "Text" }],
   equals: [{ key: "value", label: "Text" }],
   starts_with: [{ key: "value", label: "Text" }],
@@ -102,8 +118,9 @@ const BLANK = {
   id: null,
   name: "",
   description: "",
+  channel: "all",
   trigger: "MESSAGE_RECEIVED",
-  conditions: [{ type: "contains", value: "" }],
+  conditions: [{ type: "contains_any", value: "" }],
   actions: [{ type: "send_message", text: "" }],
   isActive: false,
 };
@@ -142,6 +159,7 @@ export default function AutomationsPage() {
       id: automation.id,
       name: automation.name,
       description: automation.description ?? "",
+      channel: automation.channel ?? "all",
       trigger: automation.trigger,
       conditions: automation.conditions?.length ? automation.conditions : [],
       actions: automation.actions?.length ? automation.actions : [{ type: "send_message", text: "" }],
@@ -181,6 +199,7 @@ export default function AutomationsPage() {
     () => ({
       name: draft.name,
       description: draft.description || undefined,
+      channel: draft.channel === "all" ? null : draft.channel,
       trigger: draft.trigger,
       conditions: draft.conditions
         .filter((condition) => Object.values(condition).some((value) => value !== ""))
@@ -242,7 +261,7 @@ export default function AutomationsPage() {
   }
 
   async function remove() {
-    if (!draft.id) return;
+    if (!draft.id || !window.confirm(`Delete “${draft.name}”? This cannot be undone.`)) return;
     setPending(true);
     try {
       await api.del(`/api/automations/${draft.id}`);
@@ -265,9 +284,6 @@ export default function AutomationsPage() {
         conversationId: testConversation || undefined,
       });
       setTestResult(result);
-      list.reload();
-      const refreshed = await api.get(`/api/automations/${draft.id}/runs?limit=8`);
-      setRunCache({ id: draft.id, runs: refreshed.runs ?? [] });
     } catch (caught) {
       setError(caught?.message ?? "The test run failed");
     } finally {
@@ -278,13 +294,13 @@ export default function AutomationsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Automations"
-        description="Event-driven workflows. A matching automation runs before the AI answers the same message."
+        title="Advanced rules"
+        description="For tags, forms and several steps. Simple replies are easier on the WhatsApp and Instagram pages."
         actions={
           <>
             <Button variant="outline" onClick={newAutomation}>
               <Plus />
-              New automation
+              New rule
             </Button>
             <Button variant="ghost" onClick={list.reload}>
               <RefreshCw />
@@ -328,7 +344,7 @@ export default function AutomationsPage() {
                             </StatusBadge>
                           </div>
                           <p className="mt-0.5 text-xs text-muted-foreground">
-                            {titleCase(automation.trigger)} · {automation.conditions?.length ?? 0}{" "}
+                            {TRIGGER_LABELS[automation.trigger] ?? titleCase(automation.trigger)} · {automation.conditions?.length ?? 0}{" "}
                             conditions · {automation.actions?.length ?? 0} actions ·{" "}
                             {automation._count?.runs ?? 0} runs
                           </p>
@@ -388,7 +404,7 @@ export default function AutomationsPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="automation-trigger">Trigger</Label>
+                  <Label htmlFor="automation-trigger">When</Label>
                   <Select
                     value={draft.trigger}
                     onValueChange={(value) =>
@@ -411,7 +427,7 @@ export default function AutomationsPage() {
                     <SelectContent>
                       {TRIGGERS.map((trigger) => (
                         <SelectItem key={trigger} value={trigger}>
-                          {titleCase(trigger)}
+                          {TRIGGER_LABELS[trigger]}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -422,9 +438,30 @@ export default function AutomationsPage() {
               {draft.trigger === "COMMENT_RECEIVED" ? (
                 <p className="text-xs text-muted-foreground">
                   Instagram: sends one direct message to someone whose comment matches. Use one
-                  Contains condition for your keyword, or none to answer every comment.
+                  condition for your words, or none to answer every comment.
                 </p>
               ) : null}
+
+              {draft.trigger === "COMMENT_RECEIVED" ? null : (
+                <div className="space-y-1.5">
+                  <Label htmlFor="automation-channel">Where</Label>
+                  <Select
+                    value={draft.channel}
+                    onValueChange={(channel) => setDraft({ ...draft, channel })}
+                  >
+                    <SelectTrigger id="automation-channel" className="w-full sm:w-60">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(CHANNEL_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="automation-description">Description</Label>
@@ -446,7 +483,7 @@ export default function AutomationsPage() {
                     onClick={() =>
                       setDraft((current) => ({
                         ...current,
-                        conditions: [...current.conditions, { type: "contains", value: "" }],
+                        conditions: [...current.conditions, { type: "contains_any", value: "" }],
                       }))
                     }
                   >
@@ -457,7 +494,7 @@ export default function AutomationsPage() {
 
                 {draft.conditions.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    No conditions: the automation runs on every event of its trigger.
+                    No conditions: this runs every time.
                   </p>
                 ) : null}
 
@@ -663,7 +700,7 @@ export default function AutomationsPage() {
           </SectionCard>
 
           {draft.id ? (
-            <SectionCard title="Test run" description="Runs the conditions against a real thread">
+            <SectionCard title="Test" description="Checks the saved rule against a chat's latest message. Nothing is sent.">
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="test-conversation">Conversation</Label>
@@ -676,7 +713,7 @@ export default function AutomationsPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">
-                        No conversation (conditions see no message)
+                        No chat (an empty message)
                       </SelectItem>
                       {(conversations.data?.conversations ?? []).map((conversation) => (
                         <SelectItem key={conversation.id} value={conversation.id}>
@@ -689,11 +726,6 @@ export default function AutomationsPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {!draft.isActive ? (
-                    <span className="text-xs text-muted-foreground">
-                      Inactive workflows still run in a test
-                    </span>
-                  ) : null}
                   <Button
                     type="button"
                     size="sm"
@@ -721,9 +753,11 @@ export default function AutomationsPage() {
                         <CircleAlert className="size-4" />
                       )}
                       <span className="font-semibold">
-                        {testResult.matched ? "Matched" : "Did not match"}
+                        {testResult.matched ? "Would run" : "Would not run"}
                       </span>
-                      {testResult.skipped ? <span>— {testResult.skipped}</span> : null}
+                      <span className="min-w-0 truncate">
+                        {testResult.text ? `“${testResult.text}”` : "No message text"}
+                      </span>
                     </div>
 
                     {Array.isArray(testResult.conditions) ? (
@@ -742,9 +776,14 @@ export default function AutomationsPage() {
                     ) : null}
 
                     {Array.isArray(testResult.actions) ? (
-                      <pre className="max-h-44 overflow-auto rounded-lg border bg-muted/50 p-3 text-[11px] leading-4">
-                        {JSON.stringify(testResult.actions, null, 2)}
-                      </pre>
+                      <ol className="space-y-1.5 rounded-lg border bg-muted/50 p-3 text-sm">
+                        {testResult.actions.map((action, index) => (
+                          <li key={index}>
+                            <span className="font-medium">{titleCase(action.type)}</span>
+                            {action.detail ? `: ${action.detail}` : ""}
+                          </li>
+                        ))}
+                      </ol>
                     ) : null}
                   </div>
                 ) : null}

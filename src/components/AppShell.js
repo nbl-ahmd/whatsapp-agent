@@ -4,18 +4,20 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Bell,
-  ChevronDown,
   ChevronsUpDown,
+  CircleHelp,
+  Compass,
   LogOut,
   MessageCircle,
   Search,
   Settings as SettingsIcon,
   UserRound,
 } from "lucide-react";
-import { NAV_GROUPS, NAV_ITEMS } from "@/config/navigation";
+import { NAV_GROUPS, NAV_ITEMS, SUB_PAGES } from "@/config/navigation";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
+import { Notifications, attentionItems } from "@/components/Notifications";
+import { Tour } from "@/components/onboarding/Tour";
 import { PersonAvatar } from "@/components/ui";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -67,6 +69,8 @@ const HEALTH_TONE = {
   idle: "bg-zinc-300",
 };
 
+const CHANNEL_NAMES = { whatsapp: "WhatsApp", instagram: "Instagram" };
+
 function initials(name = "") {
   return (
     name
@@ -83,14 +87,20 @@ export default function AppShell({ children }) {
   const router = useRouter();
   const { user, organization, signOut } = useAuth();
   const [overview, setOverview] = useState(null);
+  const [channels, setChannels] = useState(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     api
       .get("/api/dashboard")
       .then((data) => active && setOverview(data))
-      .catch(() => active && setOverview({ numbers: [] }));
+      .catch(() => active && setOverview({}));
+    api
+      .get("/api/channels")
+      .then((data) => active && setChannels(data))
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -107,22 +117,40 @@ export default function AppShell({ children }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // Show a new business around once. Anyone already set up is left alone.
+  const tourKey = user?.id ? `tour:${user.id}` : null;
+  useEffect(() => {
+    if (!tourKey || localStorage.getItem(tourKey)) return undefined;
+    let active = true;
+    api
+      .get("/api/organizations/onboarding")
+      .then(({ dismissed, steps }) => {
+        if (active && !dismissed && !steps.some((step) => step.done)) setTourOpen(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tourKey]);
+
+  const closeTour = () => {
+    if (tourKey) localStorage.setItem(tourKey, "seen");
+    setTourOpen(false);
+  };
+
   const isCurrent = (href) => pathname === href || pathname.startsWith(`${href}/`);
   const unread = overview?.conversations?.unread ?? 0;
 
-  const numbers = overview?.phoneNumbers ?? [];
   const health = (() => {
-    if (!overview) return { tone: "idle", text: "Checking number" };
-    if (numbers.length === 0) return { tone: "bad", text: "No number connected" };
-    const pending = numbers.filter(
-      (row) => row.status !== "CONNECTED" && row.status !== "ACTIVE",
-    ).length;
-    if (pending > 0) return { tone: "warn", text: `${pending} number pending` };
-    const simulator = numbers.filter((row) => row.providerMode === "simulator").length;
-    if (simulator === numbers.length) {
-      return { tone: "warn", text: `${numbers.length} number · simulator` };
+    if (!channels) return { tone: "idle", text: "Checking channels" };
+    const live = Object.entries(CHANNEL_NAMES).filter(([key]) => channels[key].live);
+    if (attentionItems(channels).some((item) => item.href.endsWith("/connection"))) {
+      return { tone: "bad", text: "Reconnect needed" };
     }
-    return { tone: "ok", text: `${numbers.length} number live` };
+    if (live.length) return { tone: "ok", text: `${live.map(([, name]) => name).join(" and ")} live` };
+    return channels.whatsapp.connected
+      ? { tone: "warn", text: "Practice number only" }
+      : { tone: "idle", text: "Nothing connected" };
   })();
 
   const go = (href) => {
@@ -177,7 +205,7 @@ export default function AppShell({ children }) {
                     return (
                       <SidebarMenuItem key={item.href}>
                         <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
-                          <Link href={item.href}>
+                          <Link href={item.href} data-tour={item.tour}>
                             <Icon />
                             <span>{item.label}</span>
                           </Link>
@@ -262,9 +290,21 @@ export default function AppShell({ children }) {
               {health.text}
             </span>
 
-            <Button variant="ghost" size="icon" aria-label="Notifications">
-              <Bell />
-            </Button>
+            <Notifications channels={channels} />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Help">
+                  <CircleHelp />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem onSelect={() => setTourOpen(true)}>
+                  <Compass />
+                  Take the tour
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -299,7 +339,7 @@ export default function AppShell({ children }) {
         <CommandList>
           <CommandEmpty>No matching page.</CommandEmpty>
           <CommandGroup heading="Pages">
-            {NAV_ITEMS.map((item) => {
+            {[...NAV_ITEMS, ...SUB_PAGES].map((item) => {
               const Icon = item.icon;
               return (
                 <CommandItem key={item.href} value={item.label} onSelect={() => go(item.href)}>
@@ -318,6 +358,8 @@ export default function AppShell({ children }) {
           </CommandGroup>
         </CommandList>
       </CommandDialog>
+
+      {tourOpen ? <Tour onClose={closeTour} /> : null}
     </SidebarProvider>
   );
 }

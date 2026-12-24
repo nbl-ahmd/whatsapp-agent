@@ -1,7 +1,7 @@
 import {
   BookOpen,
   Bot,
-  Image,
+  Camera,
   Inbox,
   LayoutDashboard,
   Megaphone,
@@ -14,28 +14,39 @@ import {
 } from "lucide-react";
 
 /**
- * Primary application navigation. Grouped for the sidebar: the day-to-day work
- * first, then the channel and the record of what happened.
+ * Primary navigation, grouped by what someone came to do: talk to customers,
+ * run a channel, decide what is automatic, or look after the account.
+ * `tour` marks the items the guided tour points at.
  */
 export const NAV_GROUPS = Object.freeze([
   {
-    label: "Workspace",
+    label: "Work",
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { label: "Inbox", href: "/inbox", icon: Inbox, badge: "unread" },
+      { label: "Inbox", href: "/inbox", icon: Inbox, badge: "unread", tour: "inbox" },
       { label: "Contacts", href: "/contacts", icon: Users },
-      { label: "Automations", href: "/automations", icon: Workflow },
       { label: "Campaigns", href: "/campaigns", icon: Megaphone },
-      { label: "Instagram", href: "/instagram", icon: Image },
-      { label: "AI agents", href: "/ai-agents", icon: Bot },
-      { label: "Knowledge", href: "/knowledge", icon: BookOpen },
-      { label: "Integrations", href: "/integrations", icon: Plug },
     ],
   },
   {
-    label: "Channel",
+    label: "Channels",
     items: [
-      { label: "WhatsApp", href: "/whatsapp", icon: MessageCircle },
+      { label: "WhatsApp", href: "/whatsapp", icon: MessageCircle, tour: "whatsapp" },
+      { label: "Instagram", href: "/instagram", icon: Camera, tour: "instagram" },
+    ],
+  },
+  {
+    label: "Automation",
+    items: [
+      { label: "AI agents", href: "/ai-agents", icon: Bot, tour: "ai-agents" },
+      { label: "Knowledge", href: "/knowledge", icon: BookOpen, tour: "knowledge" },
+      { label: "Advanced rules", href: "/automations", icon: Workflow },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      { label: "Integrations", href: "/integrations", icon: Plug },
       { label: "Logs", href: "/logs", icon: ScrollText },
       { label: "Settings", href: "/settings", icon: Settings },
     ],
@@ -43,3 +54,20 @@ export const NAV_GROUPS = Object.freeze([
 ]);
 
 export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items));
+
+/** Pages inside a section, so search can jump straight to them. */
+export const SUB_PAGES = Object.freeze([
+  { label: "Connect WhatsApp", href: "/whatsapp/connection", icon: MessageCircle },
+  { label: "WhatsApp auto-replies", href: "/whatsapp/replies", icon: MessageCircle },
+  { label: "WhatsApp templates", href: "/whatsapp/templates", icon: MessageCircle },
+  { label: "WhatsApp forms", href: "/whatsapp/forms", icon: MessageCircle },
+  { label: "Send a test message", href: "/whatsapp/test", icon: MessageCircle },
+  { label: "Connect Instagram", href: "/instagram/connection", icon: Camera },
+  { label: "Instagram DM auto-replies", href: "/instagram/replies", icon: Camera },
+  { label: "Instagram comment to DM", href: "/instagram/comments", icon: Camera },
+  { label: "Instagram posts and insights", href: "/instagram/posts", icon: Camera },
+  { label: "Team", href: "/settings/team", icon: Users },
+  { label: "AI provider and key", href: "/settings/ai", icon: Bot },
+  { label: "API keys for developers", href: "/settings/developers", icon: Settings },
+  { label: "Change password", href: "/settings/security", icon: Settings },
+]);

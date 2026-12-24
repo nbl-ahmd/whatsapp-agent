@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -72,6 +73,62 @@ function useMediaQuery(query) {
 const LEVELS = [1, 2, 3, 4];
 const LEVEL_LABEL = { 1: "Needs", 2: "Waiting", 3: "AI", 4: "Closed" };
 
+/** Say plainly whether the AI will answer this chat, and how to change that. */
+function WhoAnswers({ mode, channel, overview, busy, onMode }) {
+  const state = overview?.[channel];
+  const change = (label, next) => (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => onMode(next)}
+      className="ml-auto shrink-0 font-semibold underline underline-offset-2"
+    >
+      {label}
+    </button>
+  );
+  const fix = (label, href) => (
+    <Link href={href} className="ml-auto shrink-0 font-semibold underline underline-offset-2">
+      {label}
+    </Link>
+  );
+
+  let text = "The AI answers this chat. If you reply, it stops and you take over.";
+  let action = change("Take over", "human");
+  let quiet = true;
+  if (mode === "human") {
+    text = "The AI is quiet in this chat because a person has it.";
+    action = change("Let the AI answer again", "ai");
+  } else if (mode === "paused") {
+    text = "This chat is paused, so nobody answers automatically.";
+    action = change("Let the AI answer again", "ai");
+  } else if (state && !state.switches.ai) {
+    text = "AI replies are switched off for this channel.";
+    action = fix("Go to the switch", `/${channel}`);
+  } else if (overview && !overview.ai.ready) {
+    text = "The AI cannot answer yet: it has no key.";
+    action = fix("Add a key", "/settings/ai");
+  } else if (overview && !overview.ai.activeAgent) {
+    text = "No AI agent is active.";
+    action = fix("Choose an agent", "/ai-agents");
+  } else {
+    quiet = false;
+  }
+
+  return (
+    <div
+      className={`flex items-center gap-2 border-b px-4 py-2 text-xs font-medium ${
+        quiet
+          ? "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+          : "bg-indigo-50 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300"
+      }`}
+    >
+      {quiet ? <Headset className="size-3.5 shrink-0" /> : <Sparkles className="size-3.5 shrink-0" />}
+      <span className="min-w-0">{text}</span>
+      {action}
+    </div>
+  );
+}
+
 export default function InboxPage() {
   const { user } = useAuth();
   const narrow = useMediaQuery("(max-width: 767px)");
@@ -95,6 +152,7 @@ export default function InboxPage() {
   const stickToBottom = useRef(true);
 
   const list = useResource("/api/conversations?limit=60", { refreshMs: 15000 });
+  const channels = useResource("/api/channels", { refreshMs: 60000 });
   const conversations = useMemo(() => list.data?.conversations ?? [], [list.data]);
   const ranked = useMemo(() => rankConversations(conversations), [conversations]);
   const counts = useMemo(() => countByAcuity(conversations), [conversations]);
@@ -530,20 +588,13 @@ export default function InboxPage() {
                 </div>
 
                 <div className="border-t bg-card">
-                  {selected.mode !== "human" ? (
-                    <div className="flex items-center gap-2 border-b bg-amber-50 px-4 py-2 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                      <Sparkles className="size-3.5" />
-                      The AI is handling this thread. Replying takes it over.
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => act(`/api/conversations/${selected.id}/mode`, { mode: "human" })}
-                        className="ml-auto font-semibold underline underline-offset-2"
-                      >
-                        Take over
-                      </button>
-                    </div>
-                  ) : null}
+                  <WhoAnswers
+                    mode={selected.mode}
+                    channel={selected.channel}
+                    overview={channels.data}
+                    busy={busy}
+                    onMode={(mode) => act(`/api/conversations/${selected.id}/mode`, { mode })}
+                  />
 
                   <form onSubmit={sendReply} className="space-y-2 p-3">
                     {attachment ? (

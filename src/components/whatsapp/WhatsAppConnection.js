@@ -1,0 +1,463 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { CheckCircle2, CircleAlert, ExternalLink, Info, Loader2, MessageCircle, XCircle } from "lucide-react";
+import { toast } from "sonner";
+import { API_URL, api } from "@/lib/api";
+import { formatRelative } from "@/lib/format";
+import { useResource } from "@/lib/useResource";
+import { useAuth } from "@/components/AuthProvider";
+import { CopyField } from "@/components/CopyField";
+import { SecretField } from "@/components/SecretField";
+import { SetupStep } from "@/components/SetupStep";
+import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+/**
+ * Put a WhatsApp number on the air, one step at a time. Each step's tick is read
+ * from the server, so it reflects what works rather than what was clicked.
+ * Secrets are write-only: the browser never gets them back.
+ */
+
+const CHECK_ICON = {
+  ok: <CheckCircle2 className="size-4 text-emerald-600" />,
+  warning: <CircleAlert className="size-4 text-amber-600" />,
+  error: <XCircle className="size-4 text-rose-600" />,
+};
+
+function CheckList({ checks }) {
+  return (
+    <ul className="divide-y rounded-lg border">
+      {checks.map((entry) => (
+        <li key={entry.id} className="flex items-start gap-2 px-3 py-2 text-sm">
+          <span className="mt-0.5" role="img" aria-label={entry.status}>
+            {CHECK_ICON[entry.status] ?? <Info className="size-4 text-muted-foreground" />}
+          </span>
+          <span className="min-w-0">
+            <span className="font-medium">{entry.label}</span>
+            {entry.detail ? <span className="block text-muted-foreground">{entry.detail}</span> : null}
+            {entry.fix ? <span className="block">{entry.fix}</span> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const randomToken = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+export function WhatsAppConnection() {
+  const { isAdmin } = useAuth();
+  const settings = useResource("/api/settings");
+  const numbers = useResource("/api/whatsapp/numbers");
+  // Keeps asking, so the last step ticks itself when the first message lands.
+  const webhook = useResource("/api/whatsapp/webhook-status", { refreshMs: 6_000 });
+
+  const [keys, setKeys] = useState({});
+  const [newToken, setNewToken] = useState("");
+  const [wabaId, setWabaId] = useState("");
+  const [found, setFound] = useState(null);
+  const [checks, setChecks] = useState(null);
+  const [version, setVersion] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+
+  if (settings.error) return <ErrorAlert error={settings.error} />;
+  if (!settings.data || !numbers.data) return <LoadingRows rows={4} />;
+
+  const { meta, accountType } = settings.data;
+  const managed = accountType === "managed";
+  const list = numbers.data.phoneNumbers;
+  const live = list.filter((number) => number.providerMode !== "simulator");
+  const first = live[0] ?? null;
+  const callbackUrl = webhook.data?.callbackUrl ?? `${API_URL}/api/webhooks/whatsapp`;
+  const hasKeys = meta.accessTokenConfigured && meta.appSecretConfigured;
+  const canSaveKeys = Object.values(keys).some((value) => value?.trim());
+
+  async function run(name, task) {
+    setBusy(name);
+    setError(null);
+    try {
+      await task();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const saveMeta = (values, message) =>
+    run("keys", async () => {
+      await api.patch("/api/settings", { meta: values });
+      setKeys({});
+      toast.success(message);
+      settings.reload();
+      webhook.reload();
+    });
+
+  const generateToken = () =>
+    run("token", async () => {
+      const token = randomToken();
+      await api.patch("/api/settings", { meta: { verifyToken: token } });
+      setNewToken(token);
+      settings.reload();
+    });
+
+  const find = (event) => {
+    event.preventDefault();
+    run("find", async () => {
+      const result = await api.post("/api/whatsapp/meta/discover", { wabaId: wabaId.trim() });
+      setFound(result);
+      if (result.phoneNumbers.length === 0) {
+        throw new Error("Meta returned no numbers for that account ID. Check it on the API Setup page.");
+      }
+    });
+  };
+
+  const connect = (number) =>
+    run(`connect:${number.phoneNumberId}`, async () => {
+      await api.post("/api/whatsapp/meta/connect", {
+        wabaId: found.waba?.id ?? wabaId.trim(),
+        phoneNumberId: number.phoneNumberId,
+      });
+      toast.success(`${number.displayPhoneNumber ?? "Number"} connected`);
+      setFound(null);
+      numbers.reload();
+      webhook.reload();
+    });
+
+  const subscribe = () =>
+    run("subscribe", async () => {
+      const result = await api.post("/api/whatsapp/webhook/subscribe", { phoneNumberId: first?.id });
+      if (!result.ok) throw new Error("Meta did not confirm. Run the connection check below.");
+      toast.success("Meta will now send messages here");
+    });
+
+  const check = () =>
+    run("check", async () => {
+      setChecks(null);
+      const [report, handshake] = await Promise.all([
+        api.post("/api/whatsapp/diagnostics", { phoneNumberId: first?.id }),
+        api.post("/api/whatsapp/webhook-test"),
+      ]);
+      const seen = new Set(report.checks.map((entry) => entry.id));
+      setChecks([...report.checks, ...handshake.checks.filter((entry) => !seen.has(entry.id))]);
+    });
+
+  const addPractice = () =>
+    run("practice", async () => {
+      await api.post("/api/whatsapp/accounts", {
+        name: "Practice number",
+        phoneNumberId: `sim_${crypto.randomUUID()}`,
+        displayPhoneNumber: "+10000000000",
+        providerMode: "simulator",
+      });
+      toast.success("Practice number added");
+      numbers.reload();
+    });
+
+  const remove = (number) => {
+    if (!window.confirm(`Disconnect ${number.displayPhoneNumber}? It stops sending and receiving. Your chats stay here.`)) return;
+    run(`remove:${number.id}`, async () => {
+      await api.del(`/api/whatsapp/numbers/${number.id}`);
+      toast.success("Number disconnected");
+      numbers.reload();
+    });
+  };
+
+  const spin = (name) => (busy === name ? <Loader2 className="animate-spin" /> : null);
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <ErrorAlert error={error} />
+      {isAdmin ? null : (
+        <p className="text-sm text-muted-foreground">Only owners and admins can change the connection.</p>
+      )}
+
+      {list.length > 0 ? (
+        <SectionCard title="Your numbers" contentClassName="px-0" className="pb-0">
+          <ul className="-mt-4 divide-y">
+            {list.map((number) => (
+              <li key={number.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{number.displayPhoneNumber}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {number.providerMode === "simulator"
+                      ? "Practice number: nothing is sent to WhatsApp"
+                      : (number.verifiedName ?? "No display name yet")}
+                  </p>
+                </div>
+                {number.providerMode === "simulator" ? (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/whatsapp/test">Try it</Link>
+                  </Button>
+                ) : (
+                  <StatusBadge tone={number.status === "CONNECTED" ? "green" : "amber"}>
+                    {number.status === "CONNECTED" ? "Connected" : number.status.toLowerCase()}
+                  </StatusBadge>
+                )}
+                {isAdmin ? (
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => remove(number)}>
+                    {spin(`remove:${number.id}`)}
+                    Disconnect
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
+          <p className="min-w-0 flex-1 text-sm">
+            <span className="font-medium">Just looking?</span>{" "}
+            <span className="text-muted-foreground">
+              Add a practice number and try everything without a Meta account.
+            </span>
+          </p>
+          <Button variant="outline" size="sm" disabled={!isAdmin || busy !== null} onClick={addPractice}>
+            {spin("practice")}
+            Add practice number
+          </Button>
+        </div>
+      )}
+
+      <SectionCard
+        title="Connect a real number"
+        description="About ten minutes. You need a free Meta developer account."
+        contentClassName="px-0"
+        className="pb-0"
+      >
+        <div className="-mt-4">
+          {managed ? null : (
+            <SetupStep number={1} title="Create your Meta app and paste its keys" done={hasKeys}>
+              <ol className="list-decimal space-y-1.5 pl-4 text-sm text-muted-foreground">
+                <li>
+                  Go to{" "}
+                  <a
+                    href="https://developers.facebook.com/apps"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    Meta for Developers <ExternalLink className="size-3" />
+                  </a>
+                  , create an app and add WhatsApp to it.
+                </li>
+                <li>Open WhatsApp → API Setup. Copy the access token.</li>
+                <li>Open App settings → Basic. Copy the app secret.</li>
+              </ol>
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  // A blank field means "keep it"; sending it would erase the key.
+                  const filled = Object.entries(keys).filter(([, value]) => value.trim());
+                  saveMeta(Object.fromEntries(filled), "Keys saved");
+                }}
+              >
+                <SecretField
+                  id="wa-token"
+                  label="Access token"
+                  stored={meta.stored.accessToken}
+                  value={keys.accessToken}
+                  onChange={(accessToken) => setKeys({ ...keys, accessToken })}
+                  onClear={() => window.confirm("Remove the saved access token?") && saveMeta({ accessToken: "" }, "Removed")}
+                  disabled={!isAdmin}
+                  hint="The one on API Setup lasts about a day. For everyday use, create a permanent one for a system user in Meta Business Settings."
+                />
+                <SecretField
+                  id="wa-secret"
+                  label="App secret"
+                  stored={meta.stored.appSecret}
+                  value={keys.appSecret}
+                  onChange={(appSecret) => setKeys({ ...keys, appSecret })}
+                  onClear={() => window.confirm("Remove the saved app secret?") && saveMeta({ appSecret: "" }, "Removed")}
+                  disabled={!isAdmin}
+                  hint="Proves that incoming messages really come from Meta. They are refused without it."
+                />
+                <Button type="submit" size="sm" disabled={!isAdmin || busy !== null || !canSaveKeys}>
+                  {spin("keys")}
+                  Save keys
+                </Button>
+              </form>
+            </SetupStep>
+          )}
+
+          <SetupStep number={managed ? 1 : 2} title="Choose your number" done={live.length > 0}>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={find}>
+              <div className="min-w-60 flex-1 space-y-1.5">
+                <Label htmlFor="waba-id">WhatsApp Business Account ID</Label>
+                <Input
+                  id="waba-id"
+                  inputMode="numeric"
+                  required
+                  value={wabaId}
+                  onChange={(event) => setWabaId(event.target.value)}
+                  placeholder="On the API Setup page"
+                  disabled={!isAdmin}
+                />
+              </div>
+              <Button type="submit" disabled={!isAdmin || busy !== null || !meta.accessTokenConfigured}>
+                {spin("find")}
+                Find numbers
+              </Button>
+            </form>
+            {meta.accessTokenConfigured ? null : (
+              <p className="text-xs text-muted-foreground">Save your access token in step 1 first.</p>
+            )}
+            {found?.phoneNumbers.length ? (
+              <ul className="divide-y rounded-lg border">
+                {found.phoneNumbers.map((number) => (
+                  <li key={number.phoneNumberId} className="flex items-center gap-3 px-3 py-2.5">
+                    <MessageCircle className="size-4 text-emerald-600" />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="block font-medium">{number.displayPhoneNumber ?? number.phoneNumberId}</span>
+                      <span className="text-xs text-muted-foreground">{number.verifiedName}</span>
+                    </span>
+                    <Button size="sm" disabled={busy !== null} onClick={() => connect(number)}>
+                      {spin(`connect:${number.phoneNumberId}`)}
+                      {(found.connectedPhoneNumberIds ?? []).includes(number.phoneNumberId) ? "Reconnect" : "Connect"}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </SetupStep>
+
+          <SetupStep
+            number={managed ? 2 : 3}
+            title="Let Meta send messages here"
+            done={Boolean(webhook.data?.lastLiveMessageAt)}
+          >
+            {managed ? null : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  In your Meta app, open WhatsApp → Configuration → Edit and paste these two values.
+                </p>
+                <CopyField label="Callback URL" value={callbackUrl} />
+                {newToken ? (
+                  <CopyField
+                    label="Verify token"
+                    value={newToken}
+                    hint="Copy it now. It is saved here but not shown again."
+                  />
+                ) : (
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-medium">Verify token</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!isAdmin || busy !== null}
+                        onClick={() => {
+                          const replace =
+                            !meta.stored.verifyToken ||
+                            window.confirm("Make a new verify token? You will need to paste it into Meta again.");
+                          if (replace) generateToken();
+                        }}
+                      >
+                        {spin("token")}
+                        {meta.stored.verifyToken ? "Make a new one" : "Make a verify token"}
+                      </Button>
+                      {meta.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
+                    </div>
+                  </div>
+                )}
+                <p className="text-sm text-muted-foreground">
+                  Press Verify and save in Meta, then switch on the{" "}
+                  <span className="font-medium text-foreground">messages</span> field.
+                </p>
+              </>
+            )}
+            <Button size="sm" disabled={!isAdmin || busy !== null || !first} onClick={subscribe}>
+              {spin("subscribe")}
+              Turn on incoming messages
+            </Button>
+          </SetupStep>
+
+          <SetupStep
+            number={managed ? 3 : 4}
+            title="Send your number a WhatsApp message"
+            done={Boolean(webhook.data?.lastLiveMessageAt)}
+          >
+            <p className="text-sm text-muted-foreground">
+              With a Meta test number, first add your own phone as a recipient on the API Setup page. Then
+              message the test number from your phone.
+            </p>
+            <p className="flex items-center gap-2 text-sm">
+              {webhook.data?.lastLiveMessageAt ? (
+                <>
+                  <CheckCircle2 className="size-4 text-emerald-600" />
+                  Last message {formatRelative(webhook.data.lastLiveMessageAt)}
+                </>
+              ) : (
+                <>
+                  <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                  Waiting for the first message. This updates by itself.
+                </>
+              )}
+            </p>
+          </SetupStep>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Something not working?"
+        description="Checks your keys, number and incoming messages, and says what to fix."
+        action={
+          <Button size="sm" variant="outline" disabled={!isAdmin || busy !== null} onClick={check}>
+            {spin("check")}
+            Check connection
+          </Button>
+        }
+      >
+        {checks ? <CheckList checks={checks} /> : null}
+        {webhook.data ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Last 24 hours: {webhook.data.events24h} received, {webhook.data.failed24h} failed.{" "}
+            <Link href="/logs" className="font-medium text-primary hover:underline">
+              Open logs
+            </Link>
+          </p>
+        ) : null}
+      </SectionCard>
+
+      <details className="rounded-xl border bg-card px-4 py-3">
+        <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+        <div className="mt-4 space-y-4">
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveMeta({ graphApiVersion: version }, "Version saved");
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="graph-version">Meta API version</Label>
+              <Input
+                id="graph-version"
+                className="w-32"
+                value={version ?? meta.graphApiVersion}
+                onChange={(event) => setVersion(event.target.value)}
+                disabled={!isAdmin}
+              />
+            </div>
+            <Button type="submit" variant="outline" disabled={!isAdmin || busy !== null || version === null}>
+              Save
+            </Button>
+          </form>
+          {list.length > 0 ? (
+            <Button variant="outline" size="sm" disabled={!isAdmin || busy !== null} onClick={addPractice}>
+              {spin("practice")}
+              Add a practice number
+            </Button>
+          ) : null}
+        </div>
+      </details>
+    </div>
+  );
+}

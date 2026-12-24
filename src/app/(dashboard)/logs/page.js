@@ -29,9 +29,9 @@ import {
  */
 
 const TABS = [
-  { id: "events", label: "Webhook events" },
-  { id: "runs", label: "Automation runs" },
-  { id: "audit", label: "Audit" },
+  { id: "events", label: "Incoming" },
+  { id: "runs", label: "Automations" },
+  { id: "audit", label: "Who changed what" },
 ];
 
 const STATUS_TONE = {
@@ -45,12 +45,19 @@ const STATUS_TONE = {
   skipped: "zinc",
 };
 
-function EventPayload({ payload }) {
+/** Entries without a person were made by the AI, a rule or the server. */
+function actorOf(log) {
+  if (log.user?.name) return log.user.name;
+  if (log.action.startsWith("ai.") || log.metadata?.source === "ai") return "AI agent";
+  return "System";
+}
+
+function EventPayload({ payload, label = "Details" }) {
   if (!payload) return <span className="text-xs text-muted-foreground">—</span>;
   return (
     <details className="group">
       <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-        Payload
+        {label}
       </summary>
       <pre className="mt-2 max-h-64 overflow-auto rounded-lg border bg-muted/50 p-3 text-[11px] leading-4">
         {JSON.stringify(payload, null, 2)}
@@ -71,7 +78,7 @@ export default function LogsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Logs"
-        description="Every inbound event is stored before it is processed, so a failure here is evidence, not a guess."
+        description="What arrived, what ran because of it, and who changed what."
         actions={
           <Button variant="outline" onClick={resource.reload}>
             <RefreshCw />
@@ -85,7 +92,7 @@ export default function LogsPage() {
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <p>
             <span className="font-semibold">
-              {events.data.failedToday} webhook events failed in the last 24 hours.
+              {events.data.failedToday} incoming events failed in the last 24 hours.
             </span>{" "}
             Open the event to read the stored error.
           </p>
@@ -106,7 +113,7 @@ export default function LogsPage() {
 
       {tab === "events" ? (
         <SectionCard
-          title="Webhook events"
+          title="Incoming events"
           description={`${events.data?.events?.length ?? 0} events shown`}
           contentClassName="px-0"
         >
@@ -118,8 +125,8 @@ export default function LogsPage() {
             <div className="px-4">
               <EmptyState
                 icon={ScrollText}
-                title="No webhook events yet"
-                description="Meta posts here once the callback URL is configured and a message is received."
+                title="Nothing received yet"
+                description="Messages and delivery updates from Meta appear here."
               />
             </div>
           ) : (
@@ -143,7 +150,7 @@ export default function LogsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-normal">
-                      <div className="text-sm">{titleCase(event.eventType ?? "unknown")}</div>
+                      <div className="text-sm">{titleCase(event.eventType ?? "other")}</div>
                       <div className="text-xs text-muted-foreground">{event.source}</div>
                     </TableCell>
                     <TableCell>
@@ -236,7 +243,7 @@ export default function LogsPage() {
 
       {tab === "audit" ? (
         <SectionCard
-          title="Audit trail"
+          title="Who changed what"
           description={`${audit.data?.logs?.length ?? 0} entries shown`}
           contentClassName="px-0"
         >
@@ -264,7 +271,7 @@ export default function LogsPage() {
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                       {formatDateTime(log.createdAt)}
                     </TableCell>
-                    <TableCell className="text-sm">{log.user?.name ?? "system"}</TableCell>
+                    <TableCell className="text-sm">{actorOf(log)}</TableCell>
                     <TableCell>
                       <StatusBadge tone="zinc" className="font-mono">
                         {log.action}
@@ -273,6 +280,9 @@ export default function LogsPage() {
                         <p className="mt-1 max-w-md whitespace-normal text-xs text-rose-700 dark:text-rose-300">
                           {log.metadata.error}
                         </p>
+                      ) : null}
+                      {log.metadata && Object.keys(log.metadata).length > 0 ? (
+                        <EventPayload label="Details" payload={log.metadata} />
                       ) : null}
                     </TableCell>
                     <TableCell className="text-right text-xs text-muted-foreground">
