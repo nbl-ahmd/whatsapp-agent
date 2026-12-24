@@ -43,7 +43,7 @@ function AccountType({ onboarding, isAdmin, reload }) {
     {
       name: "Managed",
       current: managed,
-      body: "We handle Meta and the AI for you. Connect your number and start, with one bill.",
+      body: "We handle the Meta app and the AI for you. You connect your number and start. Meta still charges you for messages.",
     },
   ];
 
