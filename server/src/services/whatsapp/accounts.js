@@ -206,7 +206,7 @@ async function resolveConnectionToken({ organizationId, accessToken }) {
   const token = supplied || meta.accessToken;
   if (!token) {
     throw new ValidationError(
-      "No Meta access token. Paste one here or save it in Settings → API credentials.",
+      "No Meta access token. Paste one here or save it in WhatsApp → Connection.",
     );
   }
   return { token, supplied, meta };
@@ -510,7 +510,7 @@ export async function verifyPhoneNumber({ organizationId, id, req = null }) {
   const accessToken = await resolveAccessTokenForAccount(record.whatsappAccount);
   if (!accessToken) {
     throw new ValidationError(
-      "No access token stored. Paste one here or in Settings → API credentials.",
+      "No access token stored. Paste one here or in WhatsApp → Connection.",
     );
   }
 

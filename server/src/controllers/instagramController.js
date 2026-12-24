@@ -1,6 +1,4 @@
-import { env } from "../config/env.js";
 import { UnauthorizedError, ValidationError } from "../lib/errors.js";
-import { logger } from "../lib/logger.js";
 import { asString } from "../lib/validate.js";
 import {
   completeConnection,
@@ -12,7 +10,8 @@ import {
 } from "../services/instagram/accounts.js";
 import { cancelPost, listPosts, schedulePost } from "../services/instagram/posts.js";
 import { getReport } from "../services/instagram/report.js";
-import { handleInstagramWebhook, verifyInstagramSignature } from "../services/instagram/webhook.js";
+import { handleInstagramWebhook } from "../services/instagram/webhook.js";
+import { listInstagramVerifyTokens } from "../services/settings/index.js";
 import { verifyChallenge } from "../services/webhooks/verify.js";
 import { created, ok } from "../utils/http.js";
 
@@ -20,14 +19,15 @@ const actor = (req) => ({ organizationId: req.auth.organizationId, userId: req.a
 
 export async function index(req, res) {
   return ok(res, {
-    configured: isConfigured(),
+    configured: await isConfigured({ organizationId: req.auth.organizationId }),
     redirectUri: redirectUri(),
+    callbackUrl: `${req.protocol}://${req.get("host")}/api/webhooks/instagram`,
     accounts: await listAccounts({ organizationId: req.auth.organizationId }),
   });
 }
 
 export async function connect(req, res) {
-  return ok(res, { url: startConnection(actor(req)) });
+  return ok(res, { url: await startConnection(actor(req)) });
 }
 
 export async function complete(req, res) {
@@ -71,21 +71,18 @@ export async function verifyWebhook(req, res) {
     mode: req.query["hub.mode"],
     token: req.query["hub.verify_token"],
     challenge: req.query["hub.challenge"],
-    expectedToken: env.instagram.verifyToken,
+    expectedTokens: await listInstagramVerifyTokens(),
   });
   if (!result.ok) throw new ValidationError("Webhook verification failed");
   return res.status(200).send(String(result.challenge));
 }
 
 export async function receiveWebhook(req, res) {
-  const rawBody = req.rawBody?.toString("utf8") ?? "";
-  const signedWith = verifyInstagramSignature(rawBody, req.get("x-hub-signature-256"));
-  // Unsigned events are accepted only on a development machine with no secret.
-  const { appSecret, altSecret } = env.instagram;
-  const open = !env.isProduction && !appSecret && !altSecret && !env.meta.appSecret;
-  if (!signedWith && !open) throw new UnauthorizedError("Invalid webhook signature");
-
-  logger.info("Instagram webhook received", { signedWith });
-  await handleInstagramWebhook({ payload: req.body });
+  const { accepted } = await handleInstagramWebhook({
+    payload: req.body,
+    rawBody: req.rawBody?.toString("utf8") ?? "",
+    signature: req.get("x-hub-signature-256"),
+  });
+  if (!accepted) throw new UnauthorizedError("Invalid webhook signature");
   return res.sendStatus(200);
 }

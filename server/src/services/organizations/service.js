@@ -10,7 +10,7 @@ export const descriptor = Object.freeze({
 });
 
 const DEFAULT_SYSTEM_PROMPT = [
-  "You are the WhatsApp assistant for {{organization}}.",
+  "You are the messaging assistant for {{organization}}.",
   "Answer in the customer's language, keep replies short and friendly, and never invent order, stock or pricing details.",
   "Use the tools you have to look up or change the customer's record.",
   "If the customer asks for a human, is upset, or you are unsure, call handoff_to_human.",
@@ -30,8 +30,10 @@ export async function bootstrapOrganizationDefaults({ organizationId }) {
       data: {
         organizationId,
         name: "Support assistant",
-        description: "First responder for every inbound WhatsApp message.",
+        description: "First responder for every inbound message.",
         systemPrompt: DEFAULT_SYSTEM_PROMPT,
+        // Blank follows the organization's own model, whichever provider it uses.
+        model: "",
         temperature: 0.3,
         isActive: true,
         tools: { connect: tools.map((tool) => ({ id: tool.id })) },
@@ -96,6 +98,25 @@ export async function getOrganization({ organizationId }) {
 
   if (!organization) throw new NotFoundError("Organization not found");
   return organization;
+}
+
+/**
+ * Join the list for a managed account. This only records the wish: the operator
+ * decides, because a managed account runs on the platform's own keys.
+ */
+export async function requestManagedAccount({ organizationId, req = null }) {
+  const { count } = await prisma.organization.updateMany({
+    where: { id: organizationId, managedRequestedAt: null },
+    data: { managedRequestedAt: new Date() },
+  });
+  if (!count) return;
+  await recordAudit({
+    organizationId,
+    action: "organization.managed_requested",
+    entityType: "Organization",
+    entityId: organizationId,
+    req,
+  });
 }
 
 export async function updateOrganization({ organizationId, data, req = null }) {

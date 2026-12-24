@@ -18,6 +18,15 @@ export function evaluateCondition(condition, context) {
     case AUTOMATION_CONDITION.CONTAINS:
       return { passed: Boolean(value) && text.includes(value), detail: `message contains "${value}"` };
 
+    // Comma-separated words, matched whole so "hi" does not fire on "this".
+    case AUTOMATION_CONDITION.CONTAINS_ANY: {
+      const words = value.split(",").map((word) => word.trim()).filter(Boolean);
+      const hit = words.find((word) =>
+        new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{M}\\p{N}])`, "u").test(text),
+      );
+      return { passed: Boolean(hit), detail: `message has one of: ${words.join(", ")}` };
+    }
+
     case AUTOMATION_CONDITION.EQUALS:
       return { passed: value.length > 0 && text === value, detail: `message equals "${value}"` };
 

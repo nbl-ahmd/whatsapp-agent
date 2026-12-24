@@ -88,6 +88,7 @@ export const AUTOMATION_ACTION = Object.freeze({
 
 export const AUTOMATION_CONDITION = Object.freeze({
   CONTAINS: "contains",
+  CONTAINS_ANY: "contains_any",
   EQUALS: "equals",
   STARTS_WITH: "starts_with",
   VARIABLE_EQUALS: "variable_equals",

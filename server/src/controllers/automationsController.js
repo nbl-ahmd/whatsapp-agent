@@ -34,6 +34,7 @@ export async function create(req, res) {
     organizationId: req.auth.organizationId,
     name: req.body?.name,
     description: req.body?.description,
+    channel: req.body?.channel,
     trigger: req.body?.trigger,
     conditions: req.body?.conditions,
     actions: req.body?.actions,
@@ -94,6 +95,7 @@ export async function test(req, res) {
     organizationId: req.auth.organizationId,
     automationId: req.params.id,
     conversationId: asString(req.body?.conversationId, "conversationId", { max: 64 }),
+    text: asString(req.body?.text, "text", { max: 1000 }),
   });
   return ok(res, result);
 }

@@ -57,7 +57,7 @@ export async function resolveMetaAccountContext({
   const accessToken = await resolveAccessTokenForAccount(account);
   if (!accessToken) {
     throw new ValidationError(
-      "No access token stored. Add one in Settings → API credentials.",
+      "No access token stored. Add one in WhatsApp → Connection.",
     );
   }
 

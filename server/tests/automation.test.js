@@ -48,7 +48,7 @@ test("validateWorkflow rejects unknown triggers, actions and missing fields", ()
 
   assert.throws(
     () => validateWorkflow({ trigger: "MESSAGE_RECEIVED", actions: [{ type: "delay", seconds: 5000 }] }),
-    /seconds must be between 1 and 3600/,
+    /seconds must be between 1 and 5/,
   );
 
   assert.throws(

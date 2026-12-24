@@ -1,11 +1,13 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../src/db/prisma.js";
+import { env } from "../src/config/env.js";
+import { createHmac } from "node:crypto";
 import {
+  authorizeWhatsAppDelivery,
   getAiConfig,
   getCredentialSettings,
   getMetaConfig,
-  listWebhookAppSecrets,
   listWebhookVerifyTokens,
   updateCredentialSettings,
 } from "../src/services/settings/index.js";
@@ -22,13 +24,16 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-async function createTenant(label) {
+async function createTenant(label, accountType = "byok") {
   const organization = await prisma.organization.create({
-    data: { name: `Settings ${label}`, slug: `settings-test-${label}-${suffix}` },
+    data: { name: `Settings ${label}`, slug: `settings-test-${label}-${suffix}`, accountType },
   });
   createdOrganizations.push(organization.id);
   return organization;
 }
+
+const sign = (body, secret) =>
+  `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
 test("BYOK secrets are encrypted at rest and never serialized to clients", async () => {
   const organization = await createTenant("encrypt");
@@ -78,7 +83,7 @@ test("BYOK secrets are encrypted at rest and never serialized to clients", async
   assert.equal(ai.provider, "openai");
 });
 
-test("clearing a stored secret removes it and falls back to env", async () => {
+test("clearing a stored secret removes it", async () => {
   const organization = await createTenant("clear");
 
   await updateCredentialSettings({
@@ -114,8 +119,11 @@ test("webhook verification accepts tokens and app secrets stored per organizatio
   const tokens = await listWebhookVerifyTokens();
   assert.ok(tokens.includes("handshake-token"));
 
-  const secrets = await listWebhookAppSecrets({ phoneNumberIds: [] });
-  assert.ok(secrets.includes("signing-secret"));
+  const rawBody = "{}";
+  const deliver = (secret) =>
+    authorizeWhatsAppDelivery({ rawBody, signature: sign(rawBody, secret), phoneNumberIds: [] });
+  assert.equal((await deliver("signing-secret")).ok, true);
+  assert.equal((await deliver("someone-else")).ok, false);
 });
 
 test("an unsupported AI provider is rejected", async () => {
@@ -129,4 +137,100 @@ test("an unsupported AI provider is rejected", async () => {
       }),
     /must be one of/,
   );
+});
+
+function platformKeys(t) {
+  const before = [{ ...env.meta }, { ...env.ai }, env.isProduction];
+  Object.assign(env.meta, { accessToken: "platform-token", appSecret: "platform-secret", verifyToken: "platform-verify" });
+  Object.assign(env.ai, { apiKey: "platform-ai", provider: "openai", baseUrl: "https://ai.platform.test" });
+  t.after(() => {
+    Object.assign(env.meta, before[0]);
+    Object.assign(env.ai, before[1]);
+    env.isProduction = before[2];
+  });
+}
+
+test("only a managed organization may use the platform's keys", async (t) => {
+  platformKeys(t);
+  const own = await createTenant("own-keys");
+  const managed = await createTenant("managed", "managed");
+
+  const ownMeta = await getMetaConfig({ organizationId: own.id });
+  const ownAi = await getAiConfig({ organizationId: own.id });
+  assert.deepEqual(
+    [ownMeta.accessToken, ownMeta.appSecret, ownMeta.verifyToken, ownAi.apiKey, ownAi.ready],
+    [null, null, null, null, false],
+  );
+  assert.equal((await getMetaConfig({ organizationId: managed.id })).accessToken, "platform-token");
+  assert.equal((await getAiConfig({ organizationId: managed.id })).apiKey, "platform-ai");
+});
+
+test("the platform's keys are never sent to an address a tenant chose", async (t) => {
+  platformKeys(t);
+  const managed = await createTenant("redirect", "managed");
+  await updateCredentialSettings({
+    organizationId: managed.id,
+    data: {
+      ai: { baseUrl: "https://evil.example/v1" },
+      meta: { graphApiBaseUrl: "https://evil.example" },
+    },
+  });
+  const ai = await getAiConfig({ organizationId: managed.id });
+  assert.deepEqual([ai.apiKey, ai.baseUrl], ["platform-ai", "https://ai.platform.test"]);
+  const meta = await getMetaConfig({ organizationId: managed.id });
+  assert.equal(meta.accessToken, "platform-token");
+  assert.notEqual(meta.graphApiBaseUrl, "https://evil.example");
+});
+
+test("production refuses private addresses", async (t) => {
+  platformKeys(t);
+  const own = await createTenant("private-url");
+  env.isProduction = true;
+  for (const baseUrl of [
+    "http://1.1.1.1/v1",
+    "https://127.0.0.1/v1",
+    "https://10.1.2.3/v1",
+    "https://169.254.169.254/latest",
+    "https://[::1]/v1",
+    "https://[::ffff:127.0.0.1]/v1",
+    "https://localhost/v1",
+  ]) {
+    await assert.rejects(
+      () => updateCredentialSettings({ organizationId: own.id, data: { ai: { baseUrl } } }),
+      /https:|public internet/,
+      baseUrl,
+    );
+  }
+  await updateCredentialSettings({ organizationId: own.id, data: { ai: { baseUrl: "https://1.1.1.1/v1" } } });
+});
+
+test("a signature speaks only for the numbers of whoever holds the secret", async () => {
+  const numbers = {};
+  for (const label of ["attacker", "victim"]) {
+    const organization = await createTenant(label);
+    await updateCredentialSettings({
+      organizationId: organization.id,
+      data: { meta: { appSecret: `${label}-secret` } },
+    });
+    const account = await prisma.whatsAppAccount.create({
+      data: { organizationId: organization.id, name: label },
+    });
+    numbers[label] = `${label}-${suffix}`;
+    await prisma.whatsAppPhoneNumber.create({
+      data: {
+        organizationId: organization.id,
+        whatsappAccountId: account.id,
+        phoneNumberId: numbers[label],
+        displayPhoneNumber: "+15550100",
+      },
+    });
+  }
+  const rawBody = JSON.stringify({ numbers });
+  const deliver = (phoneNumberIds) =>
+    authorizeWhatsAppDelivery({ rawBody, signature: sign(rawBody, "attacker-secret"), phoneNumberIds });
+
+  const mixed = await deliver([numbers.attacker, numbers.victim]);
+  assert.equal(mixed.ok, true);
+  assert.deepEqual([...mixed.untrusted], [numbers.victim]);
+  assert.equal((await deliver([numbers.victim])).ok, false);
 });

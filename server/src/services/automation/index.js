@@ -4,7 +4,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, NotFoundError } from "../../lib/errors.js";
 import { asBoolean, asString } from "../../lib/validate.js";
 import { runAutomationsForEvent, testAutomation } from "./engine.js";
-import { validateWorkflow } from "./schema.js";
+import { validateRuleChannel, validateWorkflow } from "./schema.js";
 
 export { evaluateConditions } from "./conditions.js";
 export { runAutomationsForEvent, testAutomation } from "./engine.js";
@@ -49,6 +49,7 @@ export async function createAutomation({
   organizationId,
   name,
   description,
+  channel,
   trigger,
   conditions,
   actions,
@@ -70,6 +71,7 @@ export async function createAutomation({
       organizationId,
       name: automationName,
       description: asString(description, "description", { max: 400 }),
+      channel: validateRuleChannel(channel, workflow.trigger),
       trigger: workflow.trigger,
       conditions: workflow.conditions,
       actions: workflow.actions,
@@ -121,6 +123,14 @@ export async function updateAutomation({
       name,
       description:
         data.description === undefined ? undefined : asString(data.description, "description", { max: 400 }),
+      ...(data.channel !== undefined || data.trigger !== undefined
+        ? {
+            channel: validateRuleChannel(
+              data.channel === undefined ? automation.channel : data.channel,
+              data.trigger ?? automation.trigger,
+            ),
+          }
+        : {}),
       ...(workflow ?? {}),
       isActive: asBoolean(data.isActive, "isActive"),
       version: workflow ? { increment: 1 } : undefined,

@@ -10,6 +10,9 @@ import { sendToConversation } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
 import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
+import { env } from "../../config/env.js";
+import { getChannelSwitches } from "../channels/index.js";
+import { PROVIDER_MODE } from "../messages/outbound.js";
 import { getAiConfig } from "../settings/index.js";
 import { listActiveCategories } from "../integrations/index.js";
 import { knowledgeFor } from "../knowledge/index.js";
@@ -113,6 +116,7 @@ export async function handOffMedical({
   contact,
   agent = null,
   replyKey = null,
+  silent = false,
 }) {
   await executeTool({
     name: "handoff_to_human",
@@ -125,6 +129,8 @@ export async function handOffMedical({
     },
     permissions: ["write"],
   });
+  // The owner switched automatic answers off, so only flag it for the team.
+  if (silent) return { skipped: "medical-handoff", handedOff: true };
   const { message } = await sendToConversation({
     organizationId,
     conversation,
@@ -144,6 +150,15 @@ export async function handOffMedical({
   return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
 }
 
+async function isSimulated(conversation) {
+  if (!conversation.phoneNumberId) return false;
+  const number = await prisma.whatsAppPhoneNumber.findUnique({
+    where: { id: conversation.phoneNumberId },
+    select: { providerMode: true },
+  });
+  return number?.providerMode === PROVIDER_MODE.SIMULATOR;
+}
+
 /**
  * Answer one inbound message with the organization's AI agent.
  *
@@ -156,8 +171,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   if (!conversation) return { skipped: "conversation-not-found" };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { skipped: "not-ai-mode" };
 
-  const agent = await getActiveAgent({ organizationId });
-  if (!agent) return { skipped: "no-active-agent" };
+  const [agent, switches] = await Promise.all([
+    getActiveAgent({ organizationId }),
+    getChannelSwitches({ organizationId, channel: conversation.channel }),
+  ]);
+  const off = !switches.ai ? "ai-off-for-channel" : !agent ? "no-active-agent" : null;
 
   const replyKey = triggerMessageId ? `ai:${triggerMessageId}` : null;
   if (replyKey) {
@@ -182,7 +200,19 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       message.direction === "inbound" && (index > lastReply || message.id === triggerMessageId),
   );
   if (unanswered.some((message) => isMedicalQuestion(message.text))) {
-    return handOffMedical({ organizationId, conversation, contact, agent, replyKey });
+    return handOffMedical({
+      organizationId,
+      conversation,
+      contact,
+      agent,
+      replyKey,
+      silent: Boolean(off),
+    });
+  }
+  if (off) return { skipped: off };
+  // The built-in stand-in is for trying things out; a customer must never see it.
+  if (!aiConfig.ready && env.isProduction && !(await isSimulated(conversation))) {
+    return { skipped: "ai-not-configured" };
   }
   // Don't pay for an answer the plan will not let us send.
   await assertWithinPlan(organizationId, "monthlyMessages");

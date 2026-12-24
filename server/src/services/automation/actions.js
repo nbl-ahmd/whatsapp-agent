@@ -1,5 +1,6 @@
 import { AUTOMATION_ACTION, CONVERSATION_MODE } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
+import { assertPublicUrl } from "../../lib/publicUrl.js";
 import {
   addContactTag,
   removeContactTag,
@@ -47,6 +48,12 @@ export function renderTemplate(text, context) {
 }
 
 async function callWebhook(action, context) {
+  try {
+    await assertPublicUrl(action.url, "webhook url");
+  } catch (error) {
+    return { url: action.url, ok: false, error: error.message };
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
 
@@ -63,6 +70,8 @@ async function callWebhook(action, context) {
         conversation: context.conversation ? { id: context.conversation.id } : null,
         data: action.body ?? {},
       }),
+      // A redirect could lead back inside the network the check just ruled out.
+      redirect: "manual",
       signal: controller.signal,
     });
 

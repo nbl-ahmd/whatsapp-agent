@@ -1,8 +1,7 @@
-import { env } from "../config/env.js";
 import { logger } from "../lib/logger.js";
-import { listWebhookAppSecrets, listWebhookVerifyTokens } from "../services/settings/index.js";
-import { handleWhatsAppWebhook } from "../services/webhooks/process.js";
-import { verifyChallenge, verifySignature } from "../services/webhooks/verify.js";
+import { authorizeWhatsAppDelivery, listWebhookVerifyTokens } from "../services/settings/index.js";
+import { handleWhatsAppWebhook, withoutNumbers } from "../services/webhooks/process.js";
+import { verifyChallenge } from "../services/webhooks/verify.js";
 
 /**
  * GET /api/webhooks/whatsapp - Meta verification handshake.
@@ -48,31 +47,25 @@ export function extractPhoneNumberIds(payload) {
 export async function receiveWebhook(req, res) {
   const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body ?? {});
   const signature = req.get("x-hub-signature-256") ?? null;
-  const payload = req.body;
+  let payload = req.body;
 
   if (!payload || typeof payload !== "object") {
     return res.status(400).json({ error: "invalid JSON body" });
   }
 
-  // Never trust an unsigned payload: extract only the phone number ids to pick
-  // which tenant secrets to test the signature against.
-  const secrets = await listWebhookAppSecrets({
+  // The payload only names the numbers; the signature decides which to believe.
+  const delivery = await authorizeWhatsAppDelivery({
+    rawBody,
+    signature,
     phoneNumberIds: extractPhoneNumberIds(payload),
   });
-
-  if (secrets.length > 0) {
-    if (!secrets.some((secret) => verifySignature(rawBody, signature, secret))) {
-      logger.warn("Rejected webhook with invalid signature");
-      return res.status(401).json({ error: "invalid signature" });
-    }
-  } else if (env.isProduction) {
-    logger.error("Rejected webhook: no WhatsApp app secret is configured");
-    return res.status(401).json({ error: "signature cannot be verified" });
-  } else {
-    logger.warn(
-      "No WhatsApp app secret configured; skipping webhook signature verification. " +
-        "Store one in Settings or set WHATSAPP_APP_SECRET.",
-    );
+  if (!delivery.ok) {
+    logger.warn("Rejected webhook", { reason: delivery.reason });
+    return res.status(401).json({ error: delivery.reason });
+  }
+  if (delivery.untrusted.size > 0) {
+    logger.warn("Dropped webhook changes for numbers this signature does not cover");
+    payload = withoutNumbers(payload, delivery.untrusted);
   }
 
   const headers = {

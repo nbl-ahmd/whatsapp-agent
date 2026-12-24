@@ -1,10 +1,10 @@
-import { EVENT_TYPE } from "../../lib/constants.js";
+import { CHANNEL, EVENT_TYPE } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
+import { getChannelSwitches } from "../channels/index.js";
 import { getConversation } from "../conversations/service.js";
-import { executeAction, organizationName } from "./actions.js";
+import { executeAction, organizationName, renderTemplate } from "./actions.js";
 import { evaluateConditions } from "./conditions.js";
-import { validateWorkflow } from "./schema.js";
 
 /**
  * Automation engine.
@@ -28,6 +28,23 @@ async function buildContext({ organizationId, event }) {
   return { organizationId, event, conversation, contact, organizationName: orgName, handoff: false };
 }
 
+/** The channel an event happened on, or null for events that have none. */
+async function channelOf({ organizationId, event }) {
+  if (event.comment) return CHANNEL.INSTAGRAM;
+  if (!event.conversationId) return null;
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: event.conversationId, organizationId },
+    select: { channel: true },
+  });
+  return conversation?.channel ?? null;
+}
+
+async function switchedOff({ organizationId, event, channel }) {
+  if (!channel) return false;
+  const switches = await getChannelSwitches({ organizationId, channel });
+  return event.type === EVENT_TYPE.COMMENT_RECEIVED ? !switches.comments : !switches.automations;
+}
+
 /**
  * Run every active workflow that listens for this event type.
  *
@@ -36,12 +53,19 @@ async function buildContext({ organizationId, event }) {
  * @param {{ type: string, text?: string, conversationId?: string|null, contactId?: string|null, messageId?: string|null, variables?: object, tags?: string[], intent?: string|null }} params.event
  */
 export async function runAutomationsForEvent({ organizationId, event }) {
+  const channel = await channelOf({ organizationId, event });
   const automations = await prisma.automation.findMany({
-    where: { organizationId, trigger: event.type, isActive: true },
+    where: {
+      organizationId,
+      trigger: event.type,
+      isActive: true,
+      // A rule without a channel runs on all of them.
+      ...(channel ? { OR: [{ channel: null }, { channel }] } : { channel: null }),
+    },
     orderBy: { createdAt: "asc" },
   });
 
-  if (automations.length === 0) return { ran: 0, handoff: false, messaged: false, runs: [] };
+  if (automations.length === 0 || (await switchedOff({ organizationId, event, channel }))) return { ran: 0, handoff: false, messaged: false, runs: [] };
 
   const context = await buildContext({ organizationId, event });
   const runs = [];
@@ -143,83 +167,60 @@ export async function runAutomationsForEvent({ organizationId, event }) {
   return { ran: runs.length, handoff: Boolean(context.handoff), messaged: Boolean(context.messaged), runs };
 }
 
+const textOf = (action, context) => {
+  if (action.text) return renderTemplate(action.text, context);
+  return action.name ?? action.tag ?? action.url ?? action.note ?? null;
+};
+
 /**
- * Manual test run for the Automations page. Uses the same code path as a live
- * event, so what an operator sees here is what production does.
+ * Dry run for the Automations page: which conditions match the latest message of
+ * a chat, and what would happen. Nothing is sent, changed or recorded, because
+ * the chat belongs to a real customer.
  */
-export async function testAutomation({ organizationId, automationId, conversationId = null }) {
+export async function testAutomation({ organizationId, automationId, conversationId = null, text = null }) {
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, organizationId },
   });
   if (!automation) return null;
-  if (automation.trigger === EVENT_TYPE.COMMENT_RECEIVED) {
-    return { skipped: true, reason: "Test this by commenting on a post from another account" };
-  }
 
   const conversation = conversationId
     ? await getConversation({ organizationId, conversationId })
-    : await prisma.conversation.findFirst({
-        where: { organizationId },
-        orderBy: { lastMessageAt: "desc" },
-      });
-
+    : null;
   const contact = conversation
     ? await prisma.contact.findFirst({ where: { id: conversation.contactId, organizationId } })
-    : await prisma.contact.findFirst({ where: { organizationId } });
+    : null;
+  const latest = conversation
+    ? await prisma.message.findFirst({
+        where: { organizationId, conversationId: conversation.id, direction: "inbound" },
+        orderBy: { timestamp: "desc" },
+      })
+    : null;
+  const message = text ?? latest?.text ?? "";
 
-  if (!conversation || !contact) {
-    return { skipped: true, reason: "No conversation or contact available to test with" };
-  }
-
-  const run = await prisma.automationRun.create({
-    data: {
-      organizationId,
-      automationId: automation.id,
-      conversationId: conversation.id,
-      contactId: contact.id,
-      eventType: automation.trigger,
-      status: "running",
-      triggerPayload: { test: true },
-      startedAt: new Date(),
-    },
-  });
-
+  const evaluation = evaluateConditions(
+    Array.isArray(automation.conditions) ? automation.conditions : [],
+    { text: message, variables: conversation?.variables ?? {}, tags: contact?.tags ?? [], intent: null },
+  );
   const context = {
     organizationId,
-    event: { type: automation.trigger, text: "test run", conversationId: conversation.id, contactId: contact.id },
+    event: { type: automation.trigger, text: message },
     conversation,
     contact,
     organizationName: await organizationName(organizationId),
-    handoff: false,
   };
 
-  const results = [];
-  for (const action of Array.isArray(automation.actions) ? automation.actions : []) {
-    try {
-      results.push(await executeAction(action, context));
-    } catch (error) {
-      results.push({ type: action.type, ok: false, error: error.message });
-      break;
-    }
-  }
-
-  const finished = await prisma.automationRun.update({
-    where: { id: run.id },
-    data: {
-      status: results.some((result) => !result.ok) ? "failed" : "success",
-      result: { test: true, actions: results },
-      finishedAt: new Date(),
-    },
-  });
-
   return {
-    run: finished,
-    conversation: { id: conversation.id, contact: contact.name ?? contact.waId },
-    actions: results,
-    validated: validateWorkflow({
-      trigger: automation.trigger,
-      conditions: automation.conditions,
-      actions: automation.actions,
-    }).trigger,
+    dryRun: true,
+    text: message,
+    matched: evaluation.passed,
+    conditions: evaluation.results.map(({ condition, passed, detail }) => ({
+      type: condition.type,
+      label: condition.label ?? detail,
+      passed,
+    })),
+    actions: (Array.isArray(automation.actions) ? automation.actions : []).map((action) => ({
+      type: action.type,
+      detail: textOf(action, context),
+    })),
   };
 }

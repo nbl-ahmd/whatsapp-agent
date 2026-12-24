@@ -1,6 +1,7 @@
 import { env } from "../../config/env.js";
 import { ExternalServiceError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { assertPublicUrl } from "../../lib/publicUrl.js";
 
 /**
  * Provider-neutral chat completion interface.
@@ -48,7 +49,9 @@ async function openAiCompletion({
   config,
 }) {
   const ai = config ?? envConfig();
-  if (!ai.apiKey) throw new ExternalServiceError("No AI API key configured. Add one in Settings → API credentials.");
+  if (!ai.apiKey) throw new ExternalServiceError("No AI API key configured. Add one in Settings → AI provider.");
+  // Checked on every call: a name can point somewhere else after it was saved.
+  if (ai.source?.baseUrl === "settings") await assertPublicUrl(ai.baseUrl, "AI base URL");
 
   const body = {
     model: model || ai.model,
@@ -66,6 +69,7 @@ async function openAiCompletion({
         authorization: `Bearer ${ai.apiKey}`,
       },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
 
@@ -175,7 +179,7 @@ async function mockCompletion({ messages, tools = [] }) {
       contactName ? `Hi ${contactName}!` : "Hi!",
       trimmed ? `You wrote: "${trimmed}".` : "",
       "This reply came from the built-in mock AI provider, so no model was called.",
-      "Add an API key in Settings → API credentials (or set AI_API_KEY) to use a real model.",
+      "Add an API key in Settings → AI provider to use a real model.",
     ]
       .filter(Boolean)
       .join(" "),

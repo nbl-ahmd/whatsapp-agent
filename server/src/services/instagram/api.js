@@ -22,10 +22,10 @@ async function call(url, { timeoutMs = 15_000, ...options } = {}) {
 }
 
 /** The permissions live in the configuration (`config_id`), not in this URL. */
-export function authorizeUrl({ redirectUri, state }) {
+export function authorizeUrl({ app, redirectUri, state }) {
   const query = new URLSearchParams({
-    client_id: env.instagram.appId,
-    config_id: env.instagram.configId,
+    client_id: app.appId,
+    config_id: app.configId,
     redirect_uri: redirectUri,
     response_type: "code",
     override_default_response_type: "true",
@@ -35,10 +35,10 @@ export function authorizeUrl({ redirectUri, state }) {
 }
 
 /** Authorization code -> the client business's system-user token. */
-export function exchangeCode({ code, redirectUri }) {
+export function exchangeCode({ app, code, redirectUri }) {
   const query = new URLSearchParams({
-    client_id: env.instagram.appId,
-    client_secret: env.instagram.appSecret,
+    client_id: app.appId,
+    client_secret: app.appSecret,
     redirect_uri: redirectUri,
     code,
   });

@@ -7,6 +7,7 @@ import { logger } from "../../lib/logger.js";
 import { upsertInstagramContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
 import { persistInboundMessage } from "../messages/service.js";
+import { instagramWebhookSecrets } from "../settings/index.js";
 import { verifySignature } from "../webhooks/verify.js";
 import { enqueueInboundEvent } from "../workers/index.js";
 import { getSender } from "./api.js";
@@ -17,18 +18,22 @@ import { getSender } from "./api.js";
  */
 
 /**
- * Meta's docs do not say which app secret signs Instagram deliveries, so either
- * of this app's two is accepted, and the log shows which one it was.
+ * May this delivery speak for this account? Only the account's own organization
+ * decides: another tenant's app secret never counts.
  */
-export function verifyInstagramSignature(rawBody, header) {
-  if (verifySignature(rawBody, header, env.instagram.appSecret)) return "instagram";
-  if (verifySignature(rawBody, header, env.instagram.altSecret)) return "meta";
-  if (verifySignature(rawBody, header, env.meta.appSecret)) return "meta";
-  logger.warn("Instagram signature did not match", {
-    instagramSecretSet: Boolean(env.instagram.appSecret),
-    metaSecretSet: Boolean(env.instagram.altSecret || env.meta.appSecret),
-  });
-  return null;
+async function isTrusted({ rawBody, signature, account }) {
+  const secrets = await instagramWebhookSecrets({ organizationId: account.organizationId });
+  // Unsigned events are accepted only on a development machine with no secret.
+  if (secrets.length === 0) return !env.isProduction;
+  return secrets.some((secret) => verifySignature(rawBody, signature, secret));
+}
+
+/** Label for the logs page. */
+function eventTypeOf(entry) {
+  if (entry.changes?.some((change) => change?.field === "comments")) return EVENT_TYPE.COMMENT_RECEIVED;
+  if (entry.messaging?.some((item) => item?.message && !item.message.is_echo)) return EVENT_TYPE.MESSAGE_RECEIVED;
+  if (entry.messaging?.some((item) => item?.message)) return EVENT_TYPE.MESSAGE_SENT;
+  return EVENT_TYPE.MESSAGE_STATUS;
 }
 
 /** A message someone sent us: not our own echo, a deletion or a read receipt. */
@@ -175,14 +180,18 @@ function processComment(account, { text, ...comment }) {
 }
 
 /** One `entry` is one account's events, so each is stored for its own owner. */
-async function processEntry(entry) {
+async function processEntry(entry, { rawBody, signature }) {
   const account = await prisma.instagramAccount.findFirst({
     where: { igUserId: String(entry?.id), status: "connected" },
   });
   // Nothing is kept for accounts no organization has connected.
   if (!account) {
     logger.warn("Instagram event for an unknown account", { id: String(entry?.id) });
-    return;
+    return "unknown";
+  }
+  if (!(await isTrusted({ rawBody, signature, account }))) {
+    logger.warn("Instagram signature did not match the account's Meta app", { id: String(entry?.id) });
+    return "untrusted";
   }
 
   const externalEventId = createHash("sha256")
@@ -193,6 +202,7 @@ async function processEntry(entry) {
     event = await prisma.webhookEvent.create({
       data: {
         source: "instagram",
+        eventType: eventTypeOf(entry),
         externalEventId,
         organizationId: account.organizationId,
         payload: { object: "instagram", entry: [entry] },
@@ -202,7 +212,7 @@ async function processEntry(entry) {
     if (!isUniqueConstraintError(error)) throw error;
     // A redelivery of an event that never finished is processed again.
     event = await prisma.webhookEvent.findUnique({ where: { externalEventId } });
-    if (!event || event.status === "processed" || event.status === "ignored") return;
+    if (!event || event.status === "processed" || event.status === "ignored") return "handled";
   }
 
   const incoming = (entry.messaging ?? []).filter((item) => isIncoming(item, account.igUserId));
@@ -221,8 +231,14 @@ async function processEntry(entry) {
     throw error;
   }
   await finish(incoming.length || comments.length ? "processed" : "ignored");
+  return "handled";
 }
 
-export async function handleInstagramWebhook({ payload }) {
-  for (const entry of payload?.entry ?? []) await processEntry(entry);
+/** @returns {Promise<{ accepted: boolean }>} false when no entry could be trusted */
+export async function handleInstagramWebhook({ payload, rawBody, signature }) {
+  const outcomes = [];
+  for (const entry of payload?.entry ?? []) {
+    outcomes.push(await processEntry(entry, { rawBody, signature }));
+  }
+  return { accepted: !outcomes.length || outcomes.some((outcome) => outcome !== "untrusted") };
 }

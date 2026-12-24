@@ -43,10 +43,11 @@ export async function callGraphApi(path, options = {}) {
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
 
-  const accessToken = options.accessToken ?? env.meta.accessToken;
+  // No fallback here: the caller decides whose token may be used.
+  const { accessToken } = options;
   if (!accessToken) {
     throw new ExternalServiceError(
-      "No WhatsApp access token available. Set WHATSAPP_ACCESS_TOKEN or store an account token.",
+      "No WhatsApp access token available. Add one on the WhatsApp page, under Connection.",
     );
   }
 

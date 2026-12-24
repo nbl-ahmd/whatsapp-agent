@@ -11,7 +11,7 @@ const { runAgentForConversation } = await import("../src/services/ai/agent.js");
 test("the model cannot run a tool the agent was not given", async (t) => {
   const slug = `tools-${Math.random().toString(36).slice(2, 8)}`;
   const { id: organizationId } = await prisma.organization.create({
-    data: { name: "Tools", slug },
+    data: { name: "Tools", slug, accountType: "managed" },
   });
   t.after(async () => {
     await prisma.organization.delete({ where: { id: organizationId } });

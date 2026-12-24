@@ -160,7 +160,7 @@ export async function testWebhookHandshake({ organizationId, callbackUrl }) {
         "Webhook verify token",
         "error",
         "No verify token is stored.",
-        "Add one in Settings → API credentials and paste the same value into Meta → WhatsApp → Configuration.",
+        "Add one in WhatsApp → Connection and paste the same value into Meta → WhatsApp → Configuration.",
       ),
     );
     return { ok: false, checks };
@@ -250,7 +250,7 @@ export async function runWhatsAppDiagnostics({
       meta.accessToken ? `Configured (source: ${meta.source.accessToken}).` : "No token stored.",
       meta.accessToken
         ? null
-        : "Paste a Meta access token in Settings → API credentials (or in the connect form).",
+        : "Paste a Meta access token in WhatsApp → Connection (or in the connect form).",
     ),
   );
   checks.push(
@@ -263,7 +263,7 @@ export async function runWhatsAppDiagnostics({
         : "No app secret stored; inbound webhooks are accepted without signature verification.",
       meta.appSecret
         ? null
-        : "Copy App secret from Meta → App settings → Basic and save it in Settings → API credentials.",
+        : "Copy App secret from Meta → App settings → Basic and save it in WhatsApp → Connection.",
     ),
   );
   checks.push(
@@ -276,7 +276,7 @@ export async function runWhatsAppDiagnostics({
         : "No verify token stored.",
       meta.verifyToken
         ? null
-        : "Pick any value, save it in Settings → API credentials, and paste the same value into Meta.",
+        : "Pick any value, save it in WhatsApp → Connection, and paste the same value into Meta.",
     ),
   );
 
@@ -331,7 +331,7 @@ export async function runWhatsAppDiagnostics({
           "Meta access",
           "error",
           "The number has no token and the organization has no fallback token.",
-          "Save an access token in Settings → API credentials.",
+          "Save an access token in WhatsApp → Connection.",
         ),
       );
     } else {

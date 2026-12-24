@@ -4,18 +4,30 @@ import { recordAudit } from "../../lib/audit.js";
 import { decryptSecret, encryptSecret, isEncrypted } from "../../lib/crypto.js";
 import { ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { asEnum, asString } from "../../lib/validate.js";
+import { verifySignature } from "../webhooks/verify.js";
 
 /**
  * Organization-level BYOK settings.
  *
  * Secrets are encrypted with the server ENCRYPTION_KEY and are never returned
  * to a client: the API only reports whether a value is stored and where the
- * effective value came from ("settings", "env" or "none"). Environment
- * variables remain the fallback, so local `.env` setups keep working.
+ * effective value came from ("settings", "env" or "none").
+ *
+ * Environment variables hold the platform's own keys. Only a "managed"
+ * organization may use them: anyone can sign up, so falling back for everyone
+ * would run strangers on the operator's Meta token and AI account.
  */
 
+export const ACCOUNT_TYPE = Object.freeze({ BYOK: "byok", MANAGED: "managed" });
+
 export const AI_PROVIDERS = Object.freeze(["mock", "openai"]);
+
+const DEFAULT_GRAPH_URL = "https://graph.facebook.com";
+const DEFAULT_AI_URL = "https://api.openai.com/v1";
+const DEFAULT_AI_MODEL = "gpt-4o-mini";
+const NO_KEYS = Object.freeze({});
 
 const META_SECRET_FIELDS = ["metaAppSecret", "metaVerifyToken", "metaAccessToken"];
 
@@ -35,7 +47,8 @@ function source(stored, fallback) {
   return fallback ? "env" : "none";
 }
 
-function buildMetaConfig(row) {
+function buildMetaConfig(row, managed) {
+  const platform = managed ? env.meta : NO_KEYS;
   const storedSecret = row?.metaAppSecret ? safeDecrypt(row.metaAppSecret, "metaAppSecret") : null;
   const storedVerify = row?.metaVerifyToken
     ? safeDecrypt(row.metaVerifyToken, "metaVerifyToken")
@@ -45,15 +58,19 @@ function buildMetaConfig(row) {
     : null;
 
   return {
-    appSecret: storedSecret || env.meta.appSecret || null,
-    verifyToken: storedVerify || env.meta.verifyToken || null,
-    accessToken: storedToken || env.meta.accessToken || null,
+    appSecret: storedSecret || platform.appSecret || null,
+    verifyToken: storedVerify || platform.verifyToken || null,
+    accessToken: storedToken || platform.accessToken || null,
     graphApiVersion: row?.metaGraphApiVersion || env.meta.graphApiVersion,
-    graphApiBaseUrl: row?.metaGraphApiBaseUrl || env.meta.graphApiBaseUrl,
+    // The platform's token only ever goes to the platform's address.
+    graphApiBaseUrl:
+      (storedToken && !env.isProduction && row?.metaGraphApiBaseUrl) ||
+      env.meta.graphApiBaseUrl ||
+      DEFAULT_GRAPH_URL,
     source: {
-      appSecret: source(storedSecret, env.meta.appSecret),
-      verifyToken: source(storedVerify, env.meta.verifyToken),
-      accessToken: source(storedToken, env.meta.accessToken),
+      appSecret: source(storedSecret, platform.appSecret),
+      verifyToken: source(storedVerify, platform.verifyToken),
+      accessToken: source(storedToken, platform.accessToken),
       graphApiVersion: row?.metaGraphApiVersion ? "settings" : "env",
       graphApiBaseUrl: row?.metaGraphApiBaseUrl ? "settings" : "env",
     },
@@ -65,19 +82,24 @@ function buildMetaConfig(row) {
   };
 }
 
-function buildAiConfig(row) {
+function buildAiConfig(row, managed) {
+  const platform = managed ? env.ai : NO_KEYS;
   const storedKey = row?.aiApiKey ? safeDecrypt(row.aiApiKey, "aiApiKey") : null;
-  const apiKey = storedKey || env.ai.apiKey || null;
-  const provider = row?.aiProvider || env.ai.provider || (apiKey ? "openai" : "mock");
+  const apiKey = storedKey || platform.apiKey || null;
+  const provider = row?.aiProvider || platform.provider || (apiKey ? "openai" : "mock");
+  // The platform's key only ever goes to the platform's address.
+  const usesPlatformKey = !storedKey && Boolean(apiKey);
 
   return {
     provider,
     apiKey,
-    baseUrl: row?.aiBaseUrl || env.ai.baseUrl,
-    model: row?.aiModel || env.ai.model,
+    /** False means a real customer must not get an AI reply yet. */
+    ready: provider === "openai" && Boolean(apiKey),
+    baseUrl: usesPlatformKey ? env.ai.baseUrl : row?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL,
+    model: row?.aiModel || platform.model || DEFAULT_AI_MODEL,
     source: {
       provider: row?.aiProvider ? "settings" : "env",
-      apiKey: source(storedKey, env.ai.apiKey),
+      apiKey: source(storedKey, platform.apiKey),
       baseUrl: row?.aiBaseUrl ? "settings" : "env",
       model: row?.aiModel ? "settings" : "env",
     },
@@ -90,27 +112,72 @@ function buildAiConfig(row) {
   };
 }
 
+function buildInstagramConfig(row, managed) {
+  const own = {
+    appId: row?.instagramAppId || null,
+    appSecret: row?.instagramAppSecret ? safeDecrypt(row.instagramAppSecret, "instagramAppSecret") : null,
+    configId: row?.instagramConfigId || null,
+  };
+  const hasOwn = Boolean(own.appId && own.appSecret && own.configId);
+  const { appId, appSecret, configId } = managed ? env.instagram : NO_KEYS;
+  // All three belong to one Meta app, so they are never mixed.
+  const app = hasOwn ? own : { appId, appSecret, configId };
+  return {
+    ...app,
+    configured: Boolean(app.appId && app.appSecret && app.configId),
+    source: hasOwn ? "settings" : app.appId ? "env" : "none",
+  };
+}
+
 async function getRow(organizationId) {
-  return prisma.organizationSettings.findUnique({ where: { organizationId } });
+  const organization = await prisma.organization.findUnique({
+    where: { id: organizationId },
+    select: { accountType: true, credentialSettings: true },
+  });
+  return {
+    row: organization?.credentialSettings ?? null,
+    managed: organization?.accountType === ACCOUNT_TYPE.MANAGED,
+  };
 }
 
-/** Effective Meta configuration (settings first, env fallback). */
+/** Effective Meta configuration: the organization's own, or the platform's when managed. */
 export async function getMetaConfig({ organizationId }) {
-  return buildMetaConfig(await getRow(organizationId));
+  const { row, managed } = await getRow(organizationId);
+  return buildMetaConfig(row, managed);
 }
 
-/** Effective AI configuration (settings first, env fallback). */
+/** Effective AI configuration: the organization's own, or the platform's when managed. */
 export async function getAiConfig({ organizationId }) {
-  return buildAiConfig(await getRow(organizationId));
+  const { row, managed } = await getRow(organizationId);
+  return buildAiConfig(row, managed);
+}
+
+/** The Meta app this organization connects Instagram through. */
+export async function getInstagramConfig({ organizationId }) {
+  const { row, managed } = await getRow(organizationId);
+  return buildInstagramConfig(row, managed);
 }
 
 /** Safe representation for the Settings page: flags and non-secrets only. */
 export async function getCredentialSettings({ organizationId }) {
-  const row = await getRow(organizationId);
-  const meta = buildMetaConfig(row);
-  const ai = buildAiConfig(row);
+  const { row, managed } = await getRow(organizationId);
+  const meta = buildMetaConfig(row, managed);
+  const ai = buildAiConfig(row, managed);
+  const instagram = buildInstagramConfig(row, managed);
 
   return {
+    accountType: managed ? ACCOUNT_TYPE.MANAGED : ACCOUNT_TYPE.BYOK,
+    instagram: {
+      configured: instagram.configured,
+      source: instagram.source,
+      // App and configuration ids are public: they appear in the login URL.
+      appId: row?.instagramAppId ?? "",
+      configId: row?.instagramConfigId ?? "",
+      stored: {
+        appSecret: Boolean(row?.instagramAppSecret),
+        verifyToken: Boolean(row?.instagramVerifyToken),
+      },
+    },
     meta: {
       appSecretConfigured: Boolean(meta.appSecret),
       verifyTokenConfigured: Boolean(meta.verifyToken),
@@ -122,6 +189,7 @@ export async function getCredentialSettings({ organizationId }) {
     },
     ai: {
       provider: ai.provider,
+      ready: ai.ready,
       apiKeyConfigured: Boolean(ai.apiKey),
       baseUrl: ai.baseUrl,
       model: ai.model,
@@ -130,7 +198,7 @@ export async function getCredentialSettings({ organizationId }) {
     },
     server: {
       encryptionKeyConfigured: Boolean(env.encryptionKey),
-      envFallbackInUse: Boolean(env.meta.accessToken || env.meta.verifyToken || env.meta.appSecret || env.ai.apiKey),
+      envFallbackInUse: managed,
     },
   };
 }
@@ -165,9 +233,10 @@ function httpUrl(value, field) {
 
 /**
  * Update BYOK settings. Secrets are tri-state: omitted keeps the stored value,
- * an empty string clears it (falling back to env), any value replaces it.
+ * an empty string clears it, any value replaces it.
  */
 export async function updateCredentialSettings({ organizationId, data = {}, req = null }) {
+  const instagram = data?.instagram ?? {};
   const meta = data?.meta ?? {};
   const ai = data?.ai ?? {};
 
@@ -178,6 +247,11 @@ export async function updateCredentialSettings({ organizationId, data = {}, req 
     metaGraphApiVersion: plainValue(meta.graphApiVersion, "meta.graphApiVersion", { max: 20 }),
     metaGraphApiBaseUrl: httpUrl(meta.graphApiBaseUrl, "meta.graphApiBaseUrl"),
 
+    instagramAppId: plainValue(instagram.appId, "instagram.appId", { max: 64 }),
+    instagramAppSecret: secretValue(instagram.appSecret, "instagram.appSecret"),
+    instagramConfigId: plainValue(instagram.configId, "instagram.configId", { max: 64 }),
+    instagramVerifyToken: secretValue(instagram.verifyToken, "instagram.verifyToken"),
+
     aiProvider:
       ai.provider === undefined
         ? undefined
@@ -186,6 +260,8 @@ export async function updateCredentialSettings({ organizationId, data = {}, req 
     aiBaseUrl: httpUrl(ai.baseUrl, "ai.baseUrl"),
     aiModel: plainValue(ai.model, "ai.model", { max: 120 }),
   };
+
+  if (values.aiBaseUrl) await assertPublicUrl(values.aiBaseUrl, "ai.baseUrl");
 
   const update = Object.fromEntries(
     Object.entries(values).filter(([, value]) => value !== undefined),
@@ -250,48 +326,84 @@ export async function listWebhookVerifyTokens() {
 }
 
 /**
- * App secrets that could have signed an inbound payload. When the payload names
- * phone number ids we only load those tenants; otherwise we fall back to every
- * organization secret. The signature still has to match one of them before the
- * payload is trusted.
+ * Decide which phone numbers named in a delivery its signature may speak for.
+ *
+ * Each number is checked against its own organization's app secret only. Pooling
+ * them would let one tenant sign a payload that also names another's number.
+ *
+ * @returns {Promise<{ ok: boolean, reason?: string, untrusted: Set<string> }>}
  */
-export async function listWebhookAppSecrets({ phoneNumberIds = [] } = {}) {
-  const secrets = new Set();
-  if (env.meta.appSecret) secrets.add(env.meta.appSecret);
-
+export async function authorizeWhatsAppDelivery({ rawBody, signature, phoneNumberIds = [] }) {
+  const matches = (secret) => Boolean(secret) && verifySignature(rawBody, signature, secret);
   const ids = [...new Set(phoneNumberIds.filter(Boolean))];
   const numbers = ids.length
     ? await prisma.whatsAppPhoneNumber.findMany({
         where: { phoneNumberId: { in: ids } },
         select: {
-          organizationId: true,
+          phoneNumberId: true,
           whatsappAccount: { select: { appSecret: true } },
+          organization: { select: { accountType: true, credentialSettings: true } },
         },
       })
     : [];
 
-  for (const number of numbers) {
-    const value = number.whatsappAccount?.appSecret
-      ? safeDecrypt(number.whatsappAccount.appSecret, "appSecret")
-      : null;
-    if (value) secrets.add(value);
+  if (numbers.length === 0) {
+    // Nobody's number: it will be ignored, but still only accept it if signed.
+    const stored = await prisma.organizationSettings.findMany({
+      where: { metaAppSecret: { not: null } },
+      select: { metaAppSecret: true },
+    });
+    const secrets = [env.meta.appSecret, ...stored.map((row) => safeDecrypt(row.metaAppSecret, "metaAppSecret"))].filter(Boolean);
+    if (secrets.length === 0 && !env.isProduction) return { ok: true, untrusted: new Set() };
+    return secrets.some(matches)
+      ? { ok: true, untrusted: new Set() }
+      : { ok: false, reason: "invalid signature", untrusted: new Set(ids) };
   }
 
-  const organizationIds = [...new Set(numbers.map((row) => row.organizationId))];
-  const settingsRows = await prisma.organizationSettings.findMany({
-    where: {
-      ...(organizationIds.length ? { organizationId: { in: organizationIds } } : {}),
-      metaAppSecret: { not: null },
-    },
-    select: { metaAppSecret: true },
+  const untrusted = new Set();
+  let anySecret = false;
+  for (const { phoneNumberId, whatsappAccount, organization } of numbers) {
+    const { appSecret } = buildMetaConfig(
+      organization.credentialSettings,
+      organization.accountType === ACCOUNT_TYPE.MANAGED,
+    );
+    const secrets = [
+      whatsappAccount?.appSecret ? safeDecrypt(whatsappAccount.appSecret, "appSecret") : null,
+      appSecret,
+    ].filter(Boolean);
+    if (secrets.length) anySecret = true;
+    // A development machine without any secret still accepts unsigned events.
+    const open = secrets.length === 0 && !env.isProduction;
+    if (!open && !secrets.some(matches)) untrusted.add(phoneNumberId);
+  }
+
+  if (untrusted.size < numbers.length) return { ok: true, untrusted };
+  return {
+    ok: false,
+    reason: anySecret ? "invalid signature" : "signature cannot be verified",
+    untrusted,
+  };
+}
+
+/** App secrets allowed to sign Instagram deliveries for one organization. */
+export async function instagramWebhookSecrets({ organizationId }) {
+  const { row, managed } = await getRow(organizationId);
+  const own = row?.instagramAppSecret ? safeDecrypt(row.instagramAppSecret, "instagramAppSecret") : null;
+  // Meta does not document which of an app's secrets signs these, so take each.
+  const platform = managed ? [env.instagram.appSecret, env.instagram.altSecret, env.meta.appSecret] : [];
+  return [own, ...platform].filter(Boolean);
+}
+
+/** Every verify token the Instagram handshake should accept. */
+export async function listInstagramVerifyTokens() {
+  const rows = await prisma.organizationSettings.findMany({
+    where: { instagramVerifyToken: { not: null } },
+    select: { instagramVerifyToken: true },
   });
-
-  for (const row of settingsRows) {
-    const value = safeDecrypt(row.metaAppSecret, "metaAppSecret");
-    if (value) secrets.add(value);
-  }
-
-  return [...secrets];
+  return [
+    env.instagram.verifyToken,
+    ...rows.map((row) => safeDecrypt(row.instagramVerifyToken, "instagramVerifyToken")),
+  ].filter(Boolean);
 }
 
 export function metaSecretFields() {

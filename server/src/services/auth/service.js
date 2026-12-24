@@ -51,7 +51,17 @@ function normalizeEmail(value) {
   return email.toLowerCase();
 }
 
-export async function registerOrganization({ organizationName, name, email, password, req = null }) {
+/** The parts of an organization the browser may hold on to. */
+const publicOrganization = ({ id, name, slug, plan, accountType }) => ({ id, name, slug, plan, accountType });
+
+export async function registerOrganization({
+  organizationName,
+  name,
+  email,
+  password,
+  wantsManaged = false,
+  req = null,
+}) {
   const orgName = asString(organizationName, "organizationName", { required: true, max: 120 });
   const userName = asString(name, "name", { required: true, max: 120 });
   const normalizedEmail = normalizeEmail(email);
@@ -67,6 +77,8 @@ export async function registerOrganization({ organizationName, name, email, pass
       name: orgName,
       slug,
       plan: "trial",
+      // A wish only: every new account starts on its own keys.
+      managedRequestedAt: wantsManaged === true ? new Date() : null,
       users: {
         create: {
           email: normalizedEmail,
@@ -93,7 +105,7 @@ export async function registerOrganization({ organizationName, name, email, pass
   return {
     token: createToken({ userId: user.id, organizationId: organization.id, role: user.role }),
     user,
-    organization: { id: organization.id, name: organization.name, slug: organization.slug, plan: organization.plan },
+    organization: publicOrganization(organization),
   };
 }
 
@@ -125,12 +137,7 @@ export async function login({ email, password, req = null }) {
       role: user.role,
     }),
     user: { ...pickUser(user), lastLoginAt: new Date() },
-    organization: {
-      id: user.organization.id,
-      name: user.organization.name,
-      slug: user.organization.slug,
-      plan: user.organization.plan,
-    },
+    organization: publicOrganization(user.organization),
   };
 }
 
@@ -156,12 +163,7 @@ export async function getSession({ userId, organizationId }) {
 
   return {
     user: pickUser(user),
-    organization: {
-      id: user.organization.id,
-      name: user.organization.name,
-      slug: user.organization.slug,
-      plan: user.organization.plan,
-    },
+    organization: publicOrganization(user.organization),
   };
 }
 

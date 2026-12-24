@@ -11,7 +11,7 @@ const { createApp } = await import("../src/app.js");
 const ig = await import("../src/services/instagram/accounts.js");
 const { createToken, verifyToken } = await import("../src/lib/tokens.js");
 const { sendToConversation } = await import("../src/services/messages/outbound.js");
-const { handleInstagramWebhook } = await import("../src/services/instagram/webhook.js");
+const webhook = await import("../src/services/instagram/webhook.js");
 const { encryptSecret } = await import("../src/lib/crypto.js");
 const { schedulePost, publishPost, cancelPost } = await import("../src/services/instagram/posts.js");
 const { getReport } = await import("../src/services/instagram/report.js");
@@ -26,8 +26,17 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-const organization = (suffix) =>
-  prisma.organization.create({ data: { name: "IG", slug: `${slug}-${suffix}` } });
+const organization = (suffix, accountType = "managed") =>
+  prisma.organization.create({ data: { name: "IG", slug: `${slug}-${suffix}`, accountType } });
+
+const sign = (body, secret = "ig-secret") =>
+  `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+
+/** Deliver a payload signed the way Meta signs it. */
+const handleInstagramWebhook = ({ payload, secret }) => {
+  const rawBody = JSON.stringify(payload);
+  return webhook.handleInstagramWebhook({ payload, rawBody, signature: sign(rawBody, secret) });
+};
 
 function mockMeta(t, accounts) {
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -41,7 +50,8 @@ function mockMeta(t, accounts) {
   });
 }
 
-const stateFor = (actor) => new URL(ig.startConnection(actor)).searchParams.get("state");
+const stateFor = async (actor) =>
+  new URL(await ig.startConnection(actor)).searchParams.get("state");
 const finish = (actor, state) => ig.completeConnection({ ...actor, code: "c#_", state });
 
 test("accounts connect only for whoever started, and to one organization", async (t) => {
@@ -50,7 +60,7 @@ test("accounts connect only for whoever started, and to one organization", async
   const first = await organization("a");
   const second = await organization("b");
   const who = { organizationId: first.id, userId: "u1" };
-  const state = stateFor(who);
+  const state = await stateFor(who);
 
   await assert.rejects(finish({ organizationId: second.id, userId: "u1" }, state), /expired/);
   await assert.rejects(finish(who, `${state}x`), /expired/);
@@ -83,11 +93,11 @@ test("accounts connect only for whoever started, and to one organization", async
   // Another organization sharing this account among others gets nothing.
   shared.unshift({ id: `${igUserId}2`, username: "extra" });
   const other = { organizationId: second.id, userId: "u2" };
-  await assert.rejects(finish(other, stateFor(other)), /another organization/);
+  await assert.rejects(finish(other, await stateFor(other)), /another organization/);
   assert.equal(await prisma.instagramAccount.count({ where: { organizationId: second.id } }), 0);
 
   shared.length = 0;
-  await assert.rejects(finish(other, stateFor(other)), /No Instagram account/);
+  await assert.rejects(finish(other, await stateFor(other)), /No Instagram account/);
 });
 
 async function connected(suffix, igId) {
@@ -137,7 +147,7 @@ test("signed DMs reach each owner once; echoes are ignored", async (t) => {
     });
 
   assert.equal((await post("sha256=00")).status, 401);
-  const signature = `sha256=${createHmac("sha256", "ig-secret").update(body).digest("hex")}`;
+  const signature = sign(body);
   assert.equal((await post(signature)).status, 200);
   assert.equal((await post(signature)).status, 200);
 
@@ -394,4 +404,45 @@ test("the report keeps working when one of Meta's calls is refused", async (t) =
   assert.equal(report.media[0].likes, 3);
   assert.deepEqual(report.insights, { reach: 9 });
   assert.deepEqual(report.errors, ["Instagram: no permission"]);
+});
+
+test("each business signs with its own Meta app, and only for its own account", async () => {
+  const { updateCredentialSettings, getInstagramConfig } = await import(
+    "../src/services/settings/index.js"
+  );
+  const [mineId, theirsId] = [`${igUserId}91`, `${igUserId}92`];
+  const mine = await organization("own-app", "byok");
+  const theirs = await organization("other-app", "byok");
+  for (const [org, igId, appSecret] of [
+    [mine, mineId, "my-secret"],
+    [theirs, theirsId, "their-secret"],
+  ]) {
+    // The platform's app is not offered to a business on its own keys.
+    assert.equal((await getInstagramConfig({ organizationId: org.id })).configured, false);
+    await updateCredentialSettings({
+      organizationId: org.id,
+      data: { instagram: { appId: "1", configId: "2", appSecret } },
+    });
+    assert.equal((await getInstagramConfig({ organizationId: org.id })).source, "settings");
+    await prisma.instagramAccount.create({
+      data: { organizationId: org.id, igUserId: igId, username: igId, accessToken: encryptSecret("t") },
+    });
+  }
+
+  const count = (org) => prisma.webhookEvent.count({ where: { organizationId: org.id } });
+  const entry = (igId, n) => dm(igId, { mid: `${slug}-own-${igId}-${n}`, text: "hi" });
+
+  // Signed by "mine", but also naming the other business's account.
+  const mixed = { entry: [entry(mineId, 1), entry(theirsId, 1)] };
+  assert.deepEqual(await handleInstagramWebhook({ payload: mixed, secret: "my-secret" }), { accepted: true });
+  assert.equal(await count(mine), 1);
+  assert.equal(await count(theirs), 0);
+
+  const forged = { entry: [entry(theirsId, 2)] };
+  for (const secret of ["my-secret", "ig-secret"]) {
+    assert.deepEqual(await handleInstagramWebhook({ payload: forged, secret }), { accepted: false });
+  }
+  assert.equal(await count(theirs), 0);
+  const [event] = await prisma.webhookEvent.findMany({ where: { organizationId: mine.id } });
+  assert.equal(event.eventType, "MESSAGE_RECEIVED");
 });

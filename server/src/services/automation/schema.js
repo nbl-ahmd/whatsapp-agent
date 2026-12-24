@@ -1,4 +1,4 @@
-import { AUTOMATION_ACTION, AUTOMATION_CONDITION, EVENT_TYPE } from "../../lib/constants.js";
+import { AUTOMATION_ACTION, AUTOMATION_CONDITION, CHANNEL, EVENT_TYPE } from "../../lib/constants.js";
 import { ValidationError } from "../../lib/errors.js";
 
 /**
@@ -10,6 +10,9 @@ import { ValidationError } from "../../lib/errors.js";
 const TRIGGERS = Object.values(EVENT_TYPE);
 const CONDITION_TYPES = Object.values(AUTOMATION_CONDITION);
 const ACTION_TYPES = Object.values(AUTOMATION_ACTION);
+
+// Longer waits would be skipped by the engine, so refuse them up front.
+const MAX_DELAY_SECONDS = 5;
 
 const ACTION_REQUIREMENTS = {
   [AUTOMATION_ACTION.SEND_MESSAGE]: ["text"],
@@ -27,6 +30,7 @@ const ACTION_REQUIREMENTS = {
 
 const CONDITION_REQUIREMENTS = {
   [AUTOMATION_CONDITION.CONTAINS]: ["value"],
+  [AUTOMATION_CONDITION.CONTAINS_ANY]: ["value"],
   [AUTOMATION_CONDITION.EQUALS]: ["value"],
   [AUTOMATION_CONDITION.STARTS_WITH]: ["value"],
   [AUTOMATION_CONDITION.VARIABLE_EQUALS]: ["key", "value"],
@@ -36,6 +40,7 @@ const CONDITION_REQUIREMENTS = {
 
 const DEFAULT_LABEL = {
   [AUTOMATION_CONDITION.CONTAINS]: "message contains",
+  [AUTOMATION_CONDITION.CONTAINS_ANY]: "message has one of",
   [AUTOMATION_CONDITION.EQUALS]: "message equals",
   [AUTOMATION_CONDITION.STARTS_WITH]: "message starts with",
   [AUTOMATION_CONDITION.VARIABLE_EQUALS]: "variable equals",
@@ -116,8 +121,8 @@ export function validateActions(actions) {
 
     if (action.type === AUTOMATION_ACTION.DELAY) {
       const seconds = Number(action.seconds);
-      if (!Number.isFinite(seconds) || seconds < 1 || seconds > 3600) {
-        throw new ValidationError(`actions[${index}].seconds must be between 1 and 3600`);
+      if (!Number.isFinite(seconds) || seconds < 1 || seconds > MAX_DELAY_SECONDS) {
+        throw new ValidationError(`actions[${index}].seconds must be between 1 and ${MAX_DELAY_SECONDS}`);
       }
     }
 
@@ -141,6 +146,7 @@ export function validateActions(actions) {
 // A comment has no contact or conversation yet, so only its text can be tested.
 const TEXT_CONDITIONS = [
   AUTOMATION_CONDITION.CONTAINS,
+  AUTOMATION_CONDITION.CONTAINS_ANY,
   AUTOMATION_CONDITION.EQUALS,
   AUTOMATION_CONDITION.STARTS_WITH,
 ];
@@ -155,6 +161,16 @@ function validateCommentWorkflow({ conditions, actions }) {
   if (conditions.some((condition) => !TEXT_CONDITIONS.includes(condition.type))) {
     throw new ValidationError("A comment rule can only check the comment's text");
   }
+}
+
+/** Null means every channel. Comments exist only on Instagram, forms only on WhatsApp. */
+export function validateRuleChannel(channel, trigger) {
+  if (trigger === EVENT_TYPE.COMMENT_RECEIVED) return CHANNEL.INSTAGRAM;
+  if (channel === undefined || channel === null || channel === "") return null;
+  if (!Object.values(CHANNEL).includes(channel)) {
+    throw new ValidationError(`channel must be one of: ${Object.values(CHANNEL).join(", ")}`);
+  }
+  return channel;
 }
 
 /** Validate and normalize a whole workflow definition. */

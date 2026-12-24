@@ -11,6 +11,10 @@ router.use(asyncHandler(requireAuth));
 router.get("/", asyncHandler(organizations.show));
 router.patch("/", requireRole(...ADMIN_ROLES), asyncHandler(organizations.update));
 
+router.get("/onboarding", asyncHandler(organizations.onboarding));
+router.patch("/onboarding", requireRole(...ADMIN_ROLES), asyncHandler(organizations.updateOnboarding));
+router.post("/managed-request", requireRole(...ADMIN_ROLES), asyncHandler(organizations.requestManaged));
+
 router.get("/users", asyncHandler(users.index));
 router.post("/users", requireRole(...ADMIN_ROLES), asyncHandler(users.create));
 router.patch("/users/:id", requireRole(...ADMIN_ROLES), asyncHandler(users.update));

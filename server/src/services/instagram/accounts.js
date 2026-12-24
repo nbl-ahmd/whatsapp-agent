@@ -7,6 +7,7 @@ import { encryptSecret } from "../../lib/crypto.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { keyedHash } from "../../lib/tokens.js";
+import { getInstagramConfig } from "../settings/index.js";
 import * as instagram from "./api.js";
 
 const STATE_TTL_MS = 10 * 60_000;
@@ -20,10 +21,9 @@ const PUBLIC_FIELDS = {
   createdAt: true,
 };
 
-export const isConfigured = () => {
-  const { appId, appSecret, configId } = env.instagram;
-  return Boolean(appId && appSecret && configId);
-};
+/** Whether this organization has a Meta app to connect Instagram through. */
+export const isConfigured = async ({ organizationId }) =>
+  (await getInstagramConfig({ organizationId })).configured;
 
 export const redirectUri = () =>
   `${env.frontendUrl.split(",")[0].trim().replace(/\/$/, "")}/instagram/callback`;
@@ -56,9 +56,17 @@ function checkState(state, { organizationId, userId }) {
   }
 }
 
-export function startConnection({ organizationId, userId }) {
-  if (!isConfigured()) throw new ValidationError("Instagram is not set up on this server yet");
+async function requireApp(organizationId) {
+  const app = await getInstagramConfig({ organizationId });
+  if (!app.configured) {
+    throw new ValidationError("Add your Meta app's details on the Instagram page, under Connection, first");
+  }
+  return app;
+}
+
+export async function startConnection({ organizationId, userId }) {
   return instagram.authorizeUrl({
+    app: await requireApp(organizationId),
     redirectUri: redirectUri(),
     state: createState({ organizationId, userId }),
   });
@@ -67,6 +75,7 @@ export function startConnection({ organizationId, userId }) {
 export async function completeConnection({ organizationId, userId, code, state, req = null }) {
   checkState(state, { organizationId, userId });
   const token = await instagram.exchangeCode({
+    app: await requireApp(organizationId),
     // A "#_" can be appended to the redirect; it is not part of the code.
     code: String(code ?? "").replace(/#_$/, ""),
     redirectUri: redirectUri(),

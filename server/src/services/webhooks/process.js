@@ -122,7 +122,8 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
   return { duplicate: false, processed, errors };
 }
 
-function withoutNumbers(payload, phoneNumberIds) {
+/** The same payload without the changes that belong to these numbers. */
+export function withoutNumbers(payload, phoneNumberIds) {
   return {
     ...payload,
     entry: (payload.entry ?? []).map((entry) => ({
