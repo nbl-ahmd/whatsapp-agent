@@ -171,6 +171,84 @@ export function WhatsAppConnection() {
 
   const spin = (name) => (busy === name ? <Loader2 className="animate-spin" /> : null);
 
+  const keysForm = (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        // A blank field means "keep it"; sending it would erase the key.
+        const filled = Object.entries(keys).filter(([, value]) => value.trim());
+        saveMeta(Object.fromEntries(filled), "Keys saved");
+      }}
+    >
+      <SecretField
+        id="wa-token"
+        label="Access token"
+        stored={meta.stored.accessToken}
+        value={keys.accessToken}
+        onChange={(accessToken) => setKeys({ ...keys, accessToken })}
+        onClear={() => window.confirm("Remove the saved access token?") && saveMeta({ accessToken: "" }, "Removed")}
+        disabled={!isAdmin}
+        hint="The one on API Setup lasts about a day. For everyday use, create a permanent one for a system user in Meta Business Settings."
+      />
+      <SecretField
+        id="wa-secret"
+        label="App secret"
+        stored={meta.stored.appSecret}
+        value={keys.appSecret}
+        onChange={(appSecret) => setKeys({ ...keys, appSecret })}
+        onClear={() => window.confirm("Remove the saved app secret?") && saveMeta({ appSecret: "" }, "Removed")}
+        disabled={!isAdmin}
+        hint="Proves that incoming messages really come from Meta. They are refused without it."
+      />
+      <Button type="submit" size="sm" disabled={!isAdmin || busy !== null || !canSaveKeys}>
+        {spin("keys")}
+        Save keys
+      </Button>
+    </form>
+  );
+
+  const webhookFields = (
+    <>
+      <p className="text-sm text-muted-foreground">
+        In your Meta app, open WhatsApp → Configuration → Edit and paste these two values.
+      </p>
+      <CopyField label="Callback URL" value={callbackUrl} />
+      {newToken ? (
+        <CopyField
+          label="Verify token"
+          value={newToken}
+          hint="Copy it now. It is saved here but not shown again."
+        />
+      ) : (
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium">Verify token</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!isAdmin || busy !== null}
+              onClick={() => {
+                const replace =
+                  !meta.stored.verifyToken ||
+                  window.confirm("Make a new verify token? You will need to paste it into Meta again.");
+                if (replace) generateToken();
+              }}
+            >
+              {spin("token")}
+              {meta.stored.verifyToken ? "Make a new one" : "Make a verify token"}
+            </Button>
+            {meta.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
+          </div>
+        </div>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Press Verify and save in Meta, then switch on the{" "}
+        <span className="font-medium text-foreground">messages</span> field.
+      </p>
+    </>
+  );
+
   return (
     <div className="max-w-3xl space-y-5">
       <ErrorAlert error={error} />
@@ -250,40 +328,7 @@ export function WhatsAppConnection() {
                 <li>Open WhatsApp → API Setup. Copy the access token.</li>
                 <li>Open App settings → Basic. Copy the app secret.</li>
               </ol>
-              <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  // A blank field means "keep it"; sending it would erase the key.
-                  const filled = Object.entries(keys).filter(([, value]) => value.trim());
-                  saveMeta(Object.fromEntries(filled), "Keys saved");
-                }}
-              >
-                <SecretField
-                  id="wa-token"
-                  label="Access token"
-                  stored={meta.stored.accessToken}
-                  value={keys.accessToken}
-                  onChange={(accessToken) => setKeys({ ...keys, accessToken })}
-                  onClear={() => window.confirm("Remove the saved access token?") && saveMeta({ accessToken: "" }, "Removed")}
-                  disabled={!isAdmin}
-                  hint="The one on API Setup lasts about a day. For everyday use, create a permanent one for a system user in Meta Business Settings."
-                />
-                <SecretField
-                  id="wa-secret"
-                  label="App secret"
-                  stored={meta.stored.appSecret}
-                  value={keys.appSecret}
-                  onChange={(appSecret) => setKeys({ ...keys, appSecret })}
-                  onClear={() => window.confirm("Remove the saved app secret?") && saveMeta({ appSecret: "" }, "Removed")}
-                  disabled={!isAdmin}
-                  hint="Proves that incoming messages really come from Meta. They are refused without it."
-                />
-                <Button type="submit" size="sm" disabled={!isAdmin || busy !== null || !canSaveKeys}>
-                  {spin("keys")}
-                  Save keys
-                </Button>
-              </form>
+              {keysForm}
             </SetupStep>
           )}
 
@@ -307,7 +352,11 @@ export function WhatsAppConnection() {
               </Button>
             </form>
             {meta.accessTokenConfigured ? null : (
-              <p className="text-xs text-muted-foreground">Save your access token in step 1 first.</p>
+              <p className="text-xs text-muted-foreground">
+                {managed
+                  ? "No access token yet. Add one under Advanced, or ask us to set it up."
+                  : "Save your access token in step 1 first."}
+              </p>
             )}
             {found?.phoneNumbers.length ? (
               <ul className="divide-y rounded-lg border">
@@ -333,46 +382,7 @@ export function WhatsAppConnection() {
             title="Let Meta send messages here"
             done={Boolean(webhook.data?.lastLiveMessageAt)}
           >
-            {managed ? null : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  In your Meta app, open WhatsApp → Configuration → Edit and paste these two values.
-                </p>
-                <CopyField label="Callback URL" value={callbackUrl} />
-                {newToken ? (
-                  <CopyField
-                    label="Verify token"
-                    value={newToken}
-                    hint="Copy it now. It is saved here but not shown again."
-                  />
-                ) : (
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-medium">Verify token</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={!isAdmin || busy !== null}
-                        onClick={() => {
-                          const replace =
-                            !meta.stored.verifyToken ||
-                            window.confirm("Make a new verify token? You will need to paste it into Meta again.");
-                          if (replace) generateToken();
-                        }}
-                      >
-                        {spin("token")}
-                        {meta.stored.verifyToken ? "Make a new one" : "Make a verify token"}
-                      </Button>
-                      {meta.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
-                    </div>
-                  </div>
-                )}
-                <p className="text-sm text-muted-foreground">
-                  Press Verify and save in Meta, then switch on the{" "}
-                  <span className="font-medium text-foreground">messages</span> field.
-                </p>
-              </>
-            )}
+            {managed ? null : webhookFields}
             <Button size="sm" disabled={!isAdmin || busy !== null || !first} onClick={subscribe}>
               {spin("subscribe")}
               Turn on incoming messages
@@ -435,6 +445,15 @@ export function WhatsAppConnection() {
       <details className="rounded-xl border bg-card px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
         <div className="mt-4 space-y-4">
+          {managed ? (
+            <div className="space-y-4 border-b pb-5">
+              <p className="text-sm text-muted-foreground">
+                Only if this account uses its own Meta app. Otherwise leave these empty.
+              </p>
+              {keysForm}
+              {webhookFields}
+            </div>
+          ) : null}
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
@@ -456,7 +475,7 @@ export function WhatsAppConnection() {
               Save
             </Button>
           </form>
-          {list.length > 0 ? (
+          {list.length > 0 && list.length === live.length ? (
             <Button variant="outline" size="sm" disabled={!isAdmin || busy !== null} onClick={addPractice}>
               {spin("practice")}
               Add a practice number

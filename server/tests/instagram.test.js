@@ -237,7 +237,9 @@ test("a matching comment gets one private reply and becomes a conversation", asy
     organizationId: org.id,
     name: text,
     trigger: "COMMENT_RECEIVED",
-    conditions: [{ type: "contains", value: "price" }],
+    // What the Comment to DM tab saves.
+    channel: "instagram",
+    conditions: [{ type: "contains_any", value: "cost, price" }],
     actions: [{ type: "send_message", text }],
     isActive: true,
   });

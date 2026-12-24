@@ -21,7 +21,7 @@ A WhatsApp partner such as 360dialog is not a way around step 2.
 | --- | --- | --- |
 | WhatsApp, customer's own Meta app | Yes, now | Yes |
 | WhatsApp, managed by us | No | Yes, after verification and App Review |
-| Instagram DMs, customer's own app | Yes, for a small test. App must be Live | Yes |
+| Instagram DMs, customer's own app | Testing only: works for people with a role in the app. The public is unconfirmed | Yes, after App Review |
 | Instagram comment to DM for the public | No. Meta asks for Advanced Access | Yes, after App Review |
 | Taking payment | Possible through some providers, see below | Yes |
 
@@ -144,6 +144,9 @@ what they would pay before fixing a number.
 
 ## Not confirmed
 
+- Whether Instagram DMs from the general public arrive without App Review.
+  Meta requires the app to be Live and does not say more. Test it with a
+  person who has no role in the app
 - Whether Meta accepts one vendor running many customers' own apps
 - Meta's accepted documents for your country
 - Whether Paddle or Razorpay will accept you in your country
