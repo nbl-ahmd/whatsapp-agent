@@ -171,6 +171,37 @@ test("signed DMs reach each owner once; echoes are ignored", async (t) => {
   assert.ok(listed.lastEventAt);
 });
 
+test("shared posts, files and other businesses' buttons are stored, not failed", async (t) => {
+  const id = `${igUserId}93`;
+  const org = await connected("att", id);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ name: "Asha" }));
+  const send = (mid, attachment, sender) =>
+    dm(id, { mid: `${slug}-${mid}`, attachments: [attachment] }, sender);
+  const buttons = { type: "template", payload: { generic: { elements: [{ title: "Click below" }] } } };
+  const entry = [
+    send("share", { type: "share", payload: { url: "https://example.test/p" } }),
+    send("file", { type: "file", payload: { url: "https://example.test/f" } }),
+    send("buttons", buttons, "999"),
+  ];
+  await handleInstagramWebhook({ payload: { entry } });
+
+  const where = { organizationId: org.id };
+  const messages = await prisma.message.findMany({ where, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(
+    messages.map((m) => [m.type, m.text]),
+    [
+      ["unknown", null],
+      ["document", null],
+      ["template", "Click below"],
+    ],
+  );
+  assert.equal(await prisma.webhookEvent.count({ where: { ...where, status: "failed" } }), 0);
+  // Nothing answers another business's bot.
+  const jobs = await prisma.job.findMany({ where });
+  assert.ok(jobs.length > 0);
+  assert.ok(jobs.every((job) => job.payload.conversationId !== messages[2].conversationId));
+});
+
 test("replies go to Instagram once, and only inside 24 hours", async (t) => {
   const id = `${igUserId}6`;
   const org = await connected("f", id);

@@ -146,7 +146,8 @@ what they would pay before fixing a number.
 
 - Whether Instagram DMs from the general public arrive without App Review.
   Meta requires the app to be Live and does not say more. Test it with a
-  person who has no role in the app
+  person who has no role in the app. One hopeful sign: another business's
+  automated DM did reach our own live account
 - Whether Meta accepts one vendor running many customers' own apps
 - Meta's accepted documents for your country
 - Whether Paddle or Razorpay will accept you in your country

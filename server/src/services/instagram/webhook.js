@@ -49,20 +49,24 @@ function isIncoming(item, igUserId) {
   );
 }
 
-const MEDIA_TYPES = ["image", "video", "audio", "file"];
+/** Instagram's attachment names, as our stored message types. */
+const ATTACHMENT_TYPES = {
+  image: "image",
+  video: "video",
+  audio: "audio",
+  file: "document",
+  template: "template",
+};
 
 function normalize(item) {
   const { message } = item;
   const attachment = message.attachments?.[0];
-  const type = message.text
-    ? "text"
-    : MEDIA_TYPES.includes(attachment?.type)
-      ? attachment.type
-      : "unsupported";
+  const type = message.text ? "text" : (ATTACHMENT_TYPES[attachment?.type] ?? "unknown");
+  const card = attachment?.payload?.generic?.elements?.[0];
   return {
     externalMessageId: message.mid,
     type,
-    text: message.text ?? null,
+    text: message.text ?? card?.title ?? null,
     media: attachment?.payload?.url ? { link: attachment.payload.url } : null,
     timestamp: new Date(Number(item.timestamp) || Date.now()),
     raw: item,
@@ -84,13 +88,16 @@ async function processMessage(account, item) {
   const { organizationId } = account;
   const normalized = normalize(item);
   const instagramId = String(item.sender.id);
+  // Only another business's software sends buttons. Answering it would set two
+  // bots talking, so it is shown in the inbox and nothing replies.
+  const fromSoftware = normalized.type === "template";
 
   const earlier = await prisma.message.findUnique({
     where: { externalMessageId: normalized.externalMessageId },
   });
   if (earlier) {
     // Meta redelivered. Re-queue in case the first attempt died before queuing.
-    if (earlier.organizationId === organizationId && earlier.direction === "inbound") {
+    if (!fromSoftware && earlier.organizationId === organizationId && earlier.direction === "inbound") {
       await enqueueInboundEvent({
         organizationId,
         conversationId: earlier.conversationId,
@@ -127,16 +134,18 @@ async function processMessage(account, item) {
   });
   if (!persisted) return;
 
-  await enqueueInboundEvent({
-    organizationId,
-    conversationId: conversation.id,
-    contactId: contact.id,
-    messageId: persisted.id,
-    tags: contact.tags ?? [],
-    type: EVENT_TYPE.MESSAGE_RECEIVED,
-    text: normalized.text,
-    conversationCreated: created,
-  });
+  if (!fromSoftware) {
+    await enqueueInboundEvent({
+      organizationId,
+      conversationId: conversation.id,
+      contactId: contact.id,
+      messageId: persisted.id,
+      tags: contact.tags ?? [],
+      type: EVENT_TYPE.MESSAGE_RECEIVED,
+      text: normalized.text,
+      conversationCreated: created,
+    });
+  }
   await recordConversationActivity(conversation.id, {
     preview: normalized.text ?? `[${normalized.type}]`,
     at: normalized.timestamp,
