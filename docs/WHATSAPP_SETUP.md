@@ -71,18 +71,18 @@ Unlisted recipients fail with an error such as *recipient not in allowed list*.
 3. Paste:
    - **Access token** — the temporary token from step 2.
    - **App secret** — from App settings → Basic.
-   - **Webhook verify token** — make up a long random value (for example
-     `openssl rand -hex 24`). You will paste the same value into Meta later.
-4. Keep Graph API version `v21.0` unless your app needs another version.
-5. Press **Save credentials**.
+4. Press **Save keys**.
+5. In step 3 on that page, press **Make a verify token** and copy it. You will
+   paste it into Meta later.
 
-The stored values win over `server/.env`; the environment remains the fallback.
+The Graph API version is under **Advanced**. Only *managed* organizations fall
+back to the values in `server/.env`.
 
 ---
 
 ## 4. Connect the test number
 
-Stay on **Settings → WhatsApp**.
+Stay on **WhatsApp → Connection**.
 
 1. Paste the **WABA id** from step 2.
 2. Paste the access token again in the connect form (optional if you just saved
@@ -95,7 +95,7 @@ What this does:
 - stores the WABA id on the account,
 - reads the canonical display number and verified name from Meta (no typing),
 - stores the token at organization level (encrypted) if you pasted one,
-- adds the number to **Connected numbers**.
+- adds the number to **Your numbers**.
 
 For a second number under the same WABA, repeat step 4; the app reuses the same
 account instead of failing.
@@ -115,7 +115,7 @@ Your callback URL is:
 https://<your-api-domain>/api/webhooks/whatsapp
 ```
 
-The Settings page shows the exact URL it derives from the current request; use
+The Connection page shows the exact URL it derives from the current request; use
 the copy button.
 
 ### Local development
@@ -134,15 +134,15 @@ Use the generated HTTPS URL plus `/api/webhooks/whatsapp` as the callback URL.
 
 1. Go to **WhatsApp → Configuration → Webhook → Edit**.
 2. **Callback URL**: the URL above.
-3. **Verify token**: the same value saved in Settings.
+3. **Verify token**: the token you made on the Connection page.
 4. Press **Verify and save**. Meta calls `GET /api/webhooks/whatsapp`.
 5. Under **Webhook fields**, subscribe to **messages**.
-6. In this app, press **Subscribe app** on the Webhook card. This calls
+6. In this app, press **Turn on incoming messages**. This calls
    `POST /{WABA_ID}/subscribed_apps` so Meta delivers this WABA's events to your
    app.
-7. Press **Test handshake** and then **Run diagnostics**.
+7. Press **Check connection**.
 
-The diagnostics panel checks the token, app secret, phone number, WABA,
+It checks the token, app secret, phone number, WABA,
 template API, WABA subscription and the public handshake. It never prints the
 token.
 
@@ -155,17 +155,17 @@ token.
 From the recipient phone, message the Meta test number. Within a few seconds:
 
 - **Inbox** shows a new conversation,
-- **WhatsApp → Webhook → Events (24 h)** increments,
+- the count at the bottom of **WhatsApp → Connection** goes up,
 - the message row is stored with direction `inbound`.
 
-If nothing arrives, run **Settings → WhatsApp → Run diagnostics** and read the
+If nothing arrives, press **WhatsApp → Connection → Check connection** and read the
 HTTP logs. Common causes are covered in troubleshooting.
 
 ### Send
 
 There are three ways:
 
-1. **WhatsApp → Send a test message** — text, image, document or template.
+1. **WhatsApp → Try it** — text, image, document or template.
 2. **Inbox** — reply in the conversation (text or attachment).
 3. **Templates → Use** — pick an approved template and send it from the test
    sender.
@@ -174,13 +174,13 @@ For a brand-new test number, a normal text is accepted inside the 24-hour
 customer service window. Business-initiated messages outside that window must
 use an approved template.
 
-### Simulator mode
+### Practice number
 
-If you do not have Meta credentials yet, add a **simulator number** from
-Settings → WhatsApp → *Add a simulator number*. On the WhatsApp page you can
-then use **Simulate an inbound message**. It goes through the real webhook
+If you do not have Meta credentials yet, press **Add practice number**
+on **WhatsApp → Connection**. Then use **WhatsApp → Try it → Pretend to be a
+customer**. It goes through the real webhook
 pipeline (contact, conversation, message, automation, AI) without calling Meta.
-Simulator outbound messages are recorded locally only.
+Its outbound messages are recorded locally only.
 
 ---
 
@@ -221,7 +221,7 @@ The UI uses the same endpoints. To prove the server-to-server path:
 ```bash
 curl -X POST http://localhost:4000/api/whatsapp/messages \
   -H 'content-type: application/json' \
-  -H 'x-api-key: <key from Settings → API keys>' \
+  -H 'x-api-key: <key from Settings → Developers>' \
   -d '{
     "phoneNumberId": "<meta phone number id>",
     "to": "<recipient in E.164 digits>",
@@ -229,7 +229,7 @@ curl -X POST http://localhost:4000/api/whatsapp/messages \
   }'
 ```
 
-Create the key in Settings → API keys. It belongs to one organization and is
+Create the key in Settings → Developers. It belongs to one organization and is
 shown once. Add `"clientMessageId": "<your unique id>"` to make a retry safe.
 
 More endpoints:
@@ -254,14 +254,14 @@ message or an automation run.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| **Verify and save** fails with 403 | Verify token mismatch, wrong URL, or HTTP instead of HTTPS | Save the same verify token in Settings and Meta; use the backend public HTTPS URL |
+| **Verify and save** fails with 403 | Verify token mismatch, wrong URL, or HTTP instead of HTTPS | Use the same verify token on the Connection page and in Meta; use the backend public HTTPS URL |
 | Webhook returns 401 | App secret does not match the payload signature | Copy **App secret** from App settings → Basic and save it again |
-| Diagnostics says no app subscribed | WABA has no subscribed app | Press **Subscribe app**, or subscribe in Meta → Configuration |
+| Diagnostics says no app subscribed | WABA has no subscribed app | Press **Turn on incoming messages**, or subscribe in Meta → Configuration |
 | Events (24 h) stays 0 | Wrong WABA, `messages` field not subscribed, tunnel down, or webhook URL points at the frontend | Recheck steps 5 and the backend logs |
 | Send fails with code 190/401 | Temporary token expired | Generate a new token (or a System User token) and save it |
 | Send fails with 131030 | Recipient is not in the test list | Add the phone in API Setup → Manage phone number list |
 | Send fails outside 24 h | Business-initiated text is not allowed | Use an approved template |
-| Template list says “Add a WABA id” | Number was added manually without a WABA | Reconnect it from Settings → WhatsApp |
+| Template list says “Add a WABA id” | Number was added manually without a WABA | Reconnect it from WhatsApp → Connection |
 | Template create fails | Name/language/category/example invalid, or WABA/token mismatch | Fix the form; check diagnostics for WABA and template API |
 | Inbound media 404 | Meta media ids expire | Ask the sender to resend; the proxy cannot fetch expired media |
 

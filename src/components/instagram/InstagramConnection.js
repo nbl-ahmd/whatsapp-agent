@@ -231,8 +231,12 @@ export function InstagramConnection() {
 
             <SetupStep number={3} title="Connect your account" done={connected}>
               <p className="text-sm text-muted-foreground">
-                Instagram asks you to approve access, then brings you back here. While your Meta app is in
-                development, only people added to the app can connect.
+                Instagram asks you to approve access, then brings you back here. Connect an account that belongs
+                to someone with a role in your Meta app.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Set the app to Live in Meta, or messages do not arrive. For comments, Meta also asks for Advanced
+                Access, which needs its App Review. Start with direct messages.
               </p>
               {connectButton}
               {configured ? null : (

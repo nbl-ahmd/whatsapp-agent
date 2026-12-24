@@ -388,6 +388,12 @@ export function WhatsAppConnection() {
               With a Meta test number, first add your own phone as a recipient on the API Setup page. Then
               message the test number from your phone.
             </p>
+            {managed ? null : (
+              <p className="text-sm text-muted-foreground">
+                For a real number, add a payment method in WhatsApp Manager. Meta includes 1,000 replies a month
+                per number, then charges, and stops delivering replies if there is no payment method.
+              </p>
+            )}
             <p className="flex items-center gap-2 text-sm">
               {webhook.data?.lastLiveMessageAt ? (
                 <>

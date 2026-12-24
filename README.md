@@ -207,7 +207,7 @@ Short version, in **WhatsApp → Connection**:
 3. In Meta → WhatsApp → Configuration, set the callback URL to
    `https://api.yourdomain.com/api/webhooks/whatsapp`, use the same verify token,
    and subscribe to the `messages` field.
-4. Press **Subscribe app**, **Test handshake** and **Run diagnostics**.
+4. Press **Turn on incoming messages**, then **Check connection**.
 
 The webhook only works against the backend, never the Vercel frontend. Locally,
 expose port 4000 with a cloudflared/ngrok HTTPS tunnel.
