@@ -1,16 +1,15 @@
 /**
  * Hear the voices before customers do. Asks for a Google AI key without showing
- * or storing it, tries the backup voice, and saves samples to listen to.
+ * or storing it, and saves samples to listen to.
  *
  *   node server/scripts/voice-check.mjs
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readAloud, saidTheSame } from "../src/services/ai/live-speech.js";
 import { requestSpeech, voiceFor } from "../src/services/ai/speech.js";
 
-const FOLDER = join(homedir(), "Downloads", "voice-samples-2");
+const FOLDER = join(homedir(), "Downloads", "voice-samples");
 const LINES = {
   "malayalam-1": "ഹലോ, ഇങ്ങക്ക് എന്താ വേണ്ടേ? ഹെയർകട്ടിന് മുന്നൂറ് രൂപയാ, ഇങ്ങള് നാളെ വന്നോളീ.",
   "malayalam-2": "നാളെ രാവിലെ പത്ത് മണിക്ക് ഞമ്മള് തുറക്കും.",
@@ -91,18 +90,8 @@ async function sample(name, make) {
 for (const [name, text] of Object.entries(LINES)) {
   const { voice } = voiceFor(text);
   console.log(`\n${name} (${voice}): ${text}`);
-  await sample(`${name}-main`, () =>
+  await sample(name, () =>
     requestSpeech({ text, config: { apiKey }, model: "gemini-3.8-flash-tts", timeoutMs: 30_000 }),
-  );
-  await sample(`${name}-backup`, () =>
-    readAloud({
-      text,
-      apiKey,
-      model: "gemini-4-live",
-      voice,
-      timeoutMs: 20_000,
-      onHeard: (heard) => console.log(`  backup said: ${heard || "(not reported)"} | match: ${saidTheSame(text, heard) ? "yes" : "NO"}`),
-    }),
   );
 }
 console.log(`\nListen to them in ${FOLDER}`);

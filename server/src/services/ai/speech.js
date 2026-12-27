@@ -1,7 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { ExternalServiceError } from "../../lib/errors.js";
 import { encodeOggOpus } from "../../lib/oggOpus.js";
-import { readAloud } from "./live-speech.js";
 
 /**
  * Text to speech. Google only for now: its speech models work with the same key
@@ -11,10 +10,9 @@ import { readAloud } from "./live-speech.js";
 const GOOGLE_HOST = "generativelanguage.googleapis.com";
 const LITE = "gemini-3.8-flash-lite-tts";
 const FULL = "gemini-3.8-flash-tts";
-const LIVE = "gemini-4-live";
 
 /** Who to ask, in order. Google recommends the full model for regional speech. */
-const modelsFor = (text) => (/\p{Script=Malayalam}/u.test(text) ? [FULL, LITE, LIVE] : [LITE, FULL, LIVE]);
+const modelsFor = (text) => (/\p{Script=Malayalam}/u.test(text) ? [FULL, LITE] : [LITE, FULL]);
 /**
  * Chosen by ear with a Malayalam speaker. The Kozhikode voice sounds natural as
  * it is; the general one turns into an excited narrator unless it is calmed.
@@ -79,7 +77,7 @@ export async function requestSpeech({ text, config, model, timeoutMs }) {
 
 /**
  * Google's speech models are often briefly overloaded, so a busy one is not the
- * end: try the spare, then the backup voice, pause, and go round once more.
+ * end: try the spare, pause, and go round once more.
  *
  * @returns {Promise<Buffer>} An Ogg Opus file.
  */
@@ -93,11 +91,7 @@ export async function speak({ text, config }) {
       const timeoutMs = Math.min(ATTEMPT_MS, deadline - Date.now());
       if (timeoutMs <= 0) throw failure;
       try {
-        const pcm =
-          model === LIVE
-            ? await readAloud({ text, apiKey: config.apiKey, model, voice: voiceFor(text).voice, timeoutMs })
-            : await requestSpeech({ text, config, model, timeoutMs });
-        return await encodeOggOpus(pcm, SAMPLE_RATE);
+        return await encodeOggOpus(await requestSpeech({ text, config, model, timeoutMs }), SAMPLE_RATE);
       } catch (error) {
         failure = error;
         const status = error.details?.status;
