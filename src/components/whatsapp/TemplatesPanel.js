@@ -451,7 +451,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
           </div>
           <div className="relative w-full space-y-1.5 sm:w-56">
             <Label htmlFor="templates-search">Search</Label>
-            <Search className="pointer-events-none absolute bottom-2 left-2.5 size-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute bottom-2 left-2.5 mb-0! size-4 text-muted-foreground" />
             <Input
               id="templates-search"
               value={search}
