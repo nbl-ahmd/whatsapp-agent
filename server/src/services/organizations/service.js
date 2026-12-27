@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { NotFoundError } from "../../lib/errors.js";
+import { asTimezone } from "../../lib/timezone.js";
 import { ensureOrganizationTools } from "../tools/index.js";
 
 export const descriptor = Object.freeze({
@@ -123,12 +124,21 @@ export async function updateOrganization({ organizationId, data, req = null }) {
   const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
   if (!organization) throw new NotFoundError("Organization not found");
 
-  const updated = await prisma.organization.update({
-    where: { id: organizationId },
-    data: {
-      name: data.name === undefined ? undefined : data.name,
-      settings: data.settings === undefined ? undefined : data.settings,
-    },
+  const timezone = data.timezone === undefined ? undefined : asTimezone(data.timezone);
+  const updated = await prisma.$transaction(async (tx) => {
+    // Locked, because the channel switches live in the same settings.
+    await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+    const { settings } = await tx.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    return tx.organization.update({
+      where: { id: organizationId },
+      data: {
+        name: data.name,
+        settings: timezone === undefined ? undefined : { ...(settings ?? {}), timezone },
+      },
+    });
   });
 
   await recordAudit({
@@ -136,7 +146,7 @@ export async function updateOrganization({ organizationId, data, req = null }) {
     action: "organization.updated",
     entityType: "Organization",
     entityId: organizationId,
-    metadata: { fields: Object.keys(data) },
+    metadata: { fields: Object.keys(data).filter((key) => data[key] !== undefined) },
     req,
   });
 

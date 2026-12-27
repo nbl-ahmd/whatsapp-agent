@@ -14,6 +14,62 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 
+function TimeZone({ saved, isAdmin, reload }) {
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const value = draft ?? saved;
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch("/api/organizations", { timezone: value });
+      toast.success("Time zone saved");
+      reload();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SectionCard title="Time zone">
+      <form className="space-y-3" onSubmit={save}>
+        <ErrorAlert error={error} />
+        <Label htmlFor="org-timezone" className="sr-only">
+          Time zone
+        </Label>
+        <div className="flex gap-2">
+          <Input
+            id="org-timezone"
+            list="timezones"
+            value={value}
+            onChange={(event) => setDraft(event.target.value)}
+            disabled={!isAdmin}
+            required
+          />
+          <datalist id="timezones">
+            {Intl.supportedValuesOf("timeZone").map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+          {isAdmin ? (
+            <Button type="submit" disabled={busy || value === saved}>
+              Save
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Your AI uses this to know what &ldquo;today&rdquo; and &ldquo;tomorrow&rdquo; mean.
+        </p>
+      </form>
+    </SectionCard>
+  );
+}
+
 function AccountType({ onboarding, isAdmin, reload }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -170,6 +226,11 @@ export default function BusinessSettingsPage() {
           <p className="text-xs text-muted-foreground">Your AI and messages use this name with customers.</p>
         </form>
       </SectionCard>
+      <TimeZone
+        saved={organization.data.organization.settings?.timezone ?? "Asia/Kolkata"}
+        isAdmin={isAdmin}
+        reload={organization.reload}
+      />
       <AccountType onboarding={onboarding.data} isAdmin={isAdmin} reload={onboarding.reload} />
       <Usage usage={organization.data.usage} />
       <p className="text-sm text-muted-foreground">

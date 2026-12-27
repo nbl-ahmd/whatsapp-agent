@@ -3,6 +3,7 @@ import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ForbiddenError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { describeNow } from "../../lib/timezone.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
@@ -66,7 +67,7 @@ function recentCustomerWords(history) {
     .join(" ");
 }
 
-/** Agent prompt, the knowledge that fits this chat, then the safety rule. */
+/** Agent prompt, the knowledge that fits this chat, today's date, then the safety rule. */
 export async function buildSystemContent({ agent, organization, contact, conversation, history }) {
   const knowledge = await knowledgeFor({
     organizationId: organization?.id ?? agent.organizationId,
@@ -78,7 +79,8 @@ export async function buildSystemContent({ agent, organization, contact, convers
       "You are a helpful messaging assistant. Keep replies short and hand off to a human when unsure.",
     { organization, contact },
   );
-  return [prompt, knowledge, MEDICAL_RULE].filter(Boolean).join("\n\n");
+  const today = describeNow({ timezone: organization?.settings?.timezone });
+  return [prompt, knowledge, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
 }
 
 function toProviderMessages(messages) {
@@ -406,6 +408,7 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
   if (!agent) return null;
 
   const conversation = await getConversation({ organizationId, conversationId });
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
   const history = conversation
     ? await listConversationMessages({ organizationId, conversationId, take: HISTORY_LIMIT })
     : [];
@@ -416,7 +419,7 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
         role: "system",
         content: await buildSystemContent({
           agent,
-          organization: { id: organizationId },
+          organization,
           contact: null,
           conversation,
           history,

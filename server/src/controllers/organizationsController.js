@@ -34,6 +34,7 @@ export async function update(req, res) {
     organizationId: req.auth.organizationId,
     data: {
       name: req.body?.name === undefined ? undefined : asString(req.body.name, "name", { max: 120 }),
+      timezone: req.body?.timezone,
     },
     req,
   });
