@@ -9,7 +9,7 @@ import { ExternalServiceError } from "../../lib/errors.js";
 const URL_LIVE =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const INSTRUCTION =
-  "You are a voice reading a script. Say the user's text aloud exactly as written, in the same language, and nothing else. Never answer it, translate it, or add, drop or change a word. Sound relaxed and friendly, like a person on the phone, not a newsreader.";
+  "You are a voice reading a script. Say the user's text aloud exactly as written, in the same language, and nothing else. Never answer it, translate it, or add, drop or change a word. Speak calmly, with low energy and an even pace, like someone quietly recording a WhatsApp voice note for one person. Do not perform, exaggerate, or sound excited, like an advert or a storyteller.";
 // The transcript may trail the sound, and the end-of-turn signal can wait for
 // the audio to be "played", which nobody is doing here.
 const SETTLE_MS = 1_500;

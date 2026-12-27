@@ -423,6 +423,7 @@ test("the Live model reads the reply when both speech models are busy", async (t
   assert.ok(!live[0].url.includes("ai-key"));
   const { setup: opening } = live[0].sent[0];
   assert.equal(opening.model, "models/gemini-4-live");
+  assert.equal(opening.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Kore");
   assert.equal(live[0].sent[1].clientContent.turns[0].parts[0].text, "We are open until 5.");
 });
 
@@ -478,6 +479,18 @@ test("the backup voice may be spelled differently, but must say the same words",
   }
 });
 
+test("the backup keeps the Kozhikode voice for Malayalam", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const live = fakeLive(t, speaks());
+  const calls = fakeNetwork(t, { heard: "Hello", reply: "നാളെ വന്നോളീ", speechStatus: 503 });
+  await processInboundEvent(chat.event);
+  const { speechConfig } = live[0].sent[0].setup.generationConfig;
+  assert.equal(speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "ml-in-podcaster-1");
+  assert.equal(speechConfig.languageCode, "ml");
+  assert.equal(calls.sent[0].type, "audio");
+});
+
 test("Malayalam is written the way people in Kozhikode speak, and read by the fuller model", async (t) => {
   const chat = await setup(t);
   await speakReplies(chat);
@@ -486,6 +499,7 @@ test("Malayalam is written the way people in Kozhikode speak, and read by the fu
   await processInboundEvent(chat.event);
   assert.match(calls.chat[0].messages[0].content, /Kozhikode/);
   assert.equal(calls.speech[0].model, "gemini-3.8-flash-tts");
+  assert.equal(calls.speech[0].generation_config.speech_config[0].voice, "ml-in-podcaster-1");
   assert.equal(calls.speech[0].input[0].content[0].text, reply);
   assert.equal(calls.sent[0].type, "audio");
 });

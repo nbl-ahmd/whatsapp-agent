@@ -8,11 +8,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readAloud, saidTheSame } from "../src/services/ai/live-speech.js";
-import { requestSpeech } from "../src/services/ai/speech.js";
+import { requestSpeech, voiceFor } from "../src/services/ai/speech.js";
 
-const FOLDER = join(homedir(), "Downloads", "voice-samples");
-const MALAYALAM = "ഹലോ, ഇങ്ങക്ക് എന്താ വേണ്ടേ? ഹെയർകട്ടിന് മുന്നൂറ് രൂപയാ, ഇങ്ങള് നാളെ വന്നോളീ.";
-const LINES = [MALAYALAM, "നാളെ രാവിലെ പത്ത് മണിക്ക് ഞമ്മള് തുറക്കും.", "Yes, we are open until 5 pm tomorrow."];
+const FOLDER = join(homedir(), "Downloads", "voice-samples-2");
+const LINES = {
+  "malayalam-1": "ഹലോ, ഇങ്ങക്ക് എന്താ വേണ്ടേ? ഹെയർകട്ടിന് മുന്നൂറ് രൂപയാ, ഇങ്ങള് നാളെ വന്നോളീ.",
+  "malayalam-2": "നാളെ രാവിലെ പത്ത് മണിക്ക് ഞമ്മള് തുറക്കും.",
+  english: "Yes, we are open until 5 pm tomorrow. What time would you like to come in?",
+};
 
 function askSecret(question) {
   return new Promise((resolve) => {
@@ -85,36 +88,21 @@ async function sample(name, make) {
   }
 }
 
-console.log("\nBackup voice (gemini-4-live):");
-for (const [index, text] of LINES.entries()) {
-  await sample(`backup-${index + 1}`, () =>
+for (const [name, text] of Object.entries(LINES)) {
+  const { voice } = voiceFor(text);
+  console.log(`\n${name} (${voice}): ${text}`);
+  await sample(`${name}-main`, () =>
+    requestSpeech({ text, config: { apiKey }, model: "gemini-3.8-flash-tts", timeoutMs: 30_000 }),
+  );
+  await sample(`${name}-backup`, () =>
     readAloud({
       text,
       apiKey,
       model: "gemini-4-live",
-      voice: "Kore",
+      voice,
       timeoutMs: 20_000,
-      onHeard: (heard) => {
-        console.log(`  text:  ${text}\n  heard: ${heard}\n  words match: ${saidTheSame(text, heard) ? "yes" : "NO"}`);
-      },
+      onHeard: (heard) => console.log(`  backup said: ${heard || "(not reported)"} | match: ${saidTheSame(text, heard) ? "yes" : "NO"}`),
     }),
   );
-}
-
-console.log("\nMain voice, Malayalam:");
-const speak = (voice) =>
-  requestSpeech({ text: MALAYALAM, config: { apiKey }, model: "gemini-3.8-flash-tts", voice, timeoutMs: 30_000 });
-await sample("main-Kore", () => speak("Kore"));
-
-const response = await fetch(
-  "https://generativelanguage.googleapis.com/v1beta/voices?language_code=ml-IN&page_size=100",
-  { headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(15_000) },
-);
-const { voices = [] } = await response.json().catch(() => ({}));
-console.log(`\nMalayalam voices Google offers: ${voices.length}${response.ok ? "" : ` (request failed: ${response.status})`}`);
-const chatty = voices.filter((voice) => voice.contexts?.includes("Conversational"));
-for (const voice of (chatty.length ? chatty : voices).slice(0, 4)) {
-  console.log(`  ${voice.id} | ${voice.display_name} | ${voice.gender ?? ""} | ${voice.description ?? ""}`);
-  await sample(`main-${String(voice.display_name ?? voice.id).replace(/[^\w-]+/g, "_")}`, () => speak(voice.id));
 }
 console.log(`\nListen to them in ${FOLDER}`);

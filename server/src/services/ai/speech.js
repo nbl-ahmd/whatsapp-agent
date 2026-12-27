@@ -15,8 +15,20 @@ const LIVE = "gemini-4-live";
 
 /** Who to ask, in order. Google recommends the full model for regional speech. */
 const modelsFor = (text) => (/\p{Script=Malayalam}/u.test(text) ? [FULL, LITE, LIVE] : [LITE, FULL, LIVE]);
-const VOICE = "Kore";
-const STYLE = "casual, warm and friendly, like chatting on the phone, not a newsreader";
+/**
+ * Chosen by ear with a Malayalam speaker. The Kozhikode voice sounds natural as
+ * it is; the general one turns into an excited narrator unless it is calmed.
+ */
+const MALAYALAM_VOICE = {
+  voice: "ml-in-podcaster-1",
+  style: "casual, warm and friendly, like chatting on the phone, not a newsreader",
+};
+const GENERAL_VOICE = {
+  voice: "Kore",
+  style: "calm, low energy, relaxed and quiet, like a private voice note to one person",
+};
+
+export const voiceFor = (text) => (/\p{Script=Malayalam}/u.test(text) ? MALAYALAM_VOICE : GENERAL_VOICE);
 const SAMPLE_RATE = 24_000;
 const ROUNDS = 2;
 const PAUSE_MS = 2_000;
@@ -29,7 +41,8 @@ export function canSpeak(config) {
 }
 
 /** One request to a speech model. @returns {Promise<Buffer>} 16-bit mono PCM at 24 kHz. */
-export async function requestSpeech({ text, config, model, voice = VOICE, timeoutMs }) {
+export async function requestSpeech({ text, config, model, timeoutMs }) {
+  const { voice, style } = voiceFor(text);
   const response = await fetch(`https://${GOOGLE_HOST}/v1beta/interactions`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
@@ -39,7 +52,7 @@ export async function requestSpeech({ text, config, model, voice = VOICE, timeou
         {
           type: "user_input",
           content: [
-            { type: "text", text, annotations: [{ type: "speech_metadata", style: STYLE }] },
+            { type: "text", text, annotations: [{ type: "speech_metadata", style }] },
           ],
         },
       ],
@@ -82,7 +95,7 @@ export async function speak({ text, config }) {
       try {
         const pcm =
           model === LIVE
-            ? await readAloud({ text, apiKey: config.apiKey, model, voice: VOICE, timeoutMs })
+            ? await readAloud({ text, apiKey: config.apiKey, model, voice: voiceFor(text).voice, timeoutMs })
             : await requestSpeech({ text, config, model, timeoutMs });
         return await encodeOggOpus(pcm, SAMPLE_RATE);
       } catch (error) {
