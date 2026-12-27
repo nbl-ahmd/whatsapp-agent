@@ -15,8 +15,14 @@ const MAX_CHARACTERS = 400;
 // WhatsApp shows a download arrow instead of a play button above this.
 const MAX_BYTES = 512 * 1024;
 
-export const SPOKEN_STYLE =
-  "The customer sent a voice message and your reply will be spoken aloud. Answer in one to three short sentences, in the language they spoke. Use no lists, links, symbols or emojis, and do not call offer_choices.";
+export const SPOKEN_STYLE = `The customer sent a voice message and your reply will be spoken aloud. Answer in one to three short sentences, in the language they spoke. Use no lists, links, symbols or emojis, and do not call offer_choices.
+Write the way a friendly person talks on the phone, not the way a newsreader or a notice sounds.
+If they spoke Malayalam:
+- Write in Malayalam script, in the everyday spoken Malayalam of Kozhikode. Never use formal, written or news Malayalam.
+- Use natural Malabar forms where they fit, such as ഇങ്ങള് for നിങ്ങൾ, ഞമ്മള് for നമ്മൾ, ണ്ട് for ഉണ്ട്, and വന്നോളീ for വരൂ. Keep it light, warm and respectful. Do not force slang into every word or use rude slang.
+- Keep the English words people really say, such as booking, time, haircut and price, written in Malayalam script.
+- Write every number, price, date and time as Malayalam words, because digits are often read out wrong. Never change the amount.
+Example of the tone: "ഞായറാഴ്ച ഞമ്മള് തുറക്കുന്ന്ണ്ട്. രാവിലെ പത്ത് മണി തൊട്ട് വൈന്നേരം അഞ്ച് മണി വരെ ഇണ്ടാവും, ഇങ്ങള് വന്നോളീ." It shows tone only: take the facts from the business's own information.`;
 
 /** Will this reply be spoken? Decided before the AI writes, so it can write for the ear. */
 export function willSpeak({ conversation, trigger, switches, config }) {

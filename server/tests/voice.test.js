@@ -1,6 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { encodeOggOpus } from "../src/lib/oggOpus.js";
+import { readAloud, saidTheSame } from "../src/services/ai/live-speech.js";
 import { speakable } from "../src/services/ai/voice-reply.js";
 import { updateChannelSwitches } from "../src/services/channels/index.js";
 import { encryptSecret } from "../src/lib/crypto.js";
@@ -81,6 +82,44 @@ async function setup(t, { baseUrl = GOOGLE, channel = "whatsapp", link = null, m
   };
   return { organizationId, contact, conversation, message, event };
 }
+
+/** Stand in for Google's Live connection. `script` answers the text it is given. */
+function fakeLive(t, script) {
+  const calls = [];
+  const original = globalThis.WebSocket;
+  t.after(() => {
+    globalThis.WebSocket = original;
+  });
+  globalThis.WebSocket = class {
+    constructor(url, options) {
+      this.call = { url, headers: options?.headers, sent: [] };
+      calls.push(this.call);
+      setImmediate(() => this.onopen());
+    }
+    say(message) {
+      const bytes = new TextEncoder().encode(JSON.stringify(message));
+      setImmediate(() => this.onmessage({ data: bytes.buffer }));
+    }
+    send(raw) {
+      const message = JSON.parse(raw);
+      this.call.sent.push(message);
+      if (message.setup) this.say({ setupComplete: {} });
+      else script(this, message.clientContent.turns[0].parts[0].text);
+    }
+    close() {}
+  };
+  return calls;
+}
+
+/** Say `words` the way the Live service does, in several messages. */
+const speaks = (words) => (socket, text) => {
+  const said = words ?? text;
+  const data = Buffer.alloc(24_000).toString("base64");
+  socket.say({ serverContent: { modelTurn: { parts: [{ inlineData: { data } }] } } });
+  socket.say({ serverContent: { outputTranscription: { text: said.slice(0, 5) } } });
+  socket.say({ serverContent: { modelTurn: { parts: [{ inlineData: { data } }] }, outputTranscription: { text: said.slice(5) } } });
+  socket.say({ serverContent: { turnComplete: true } });
+};
 
 /** Stand in for Meta and the AI provider. `heard` is what the recording says. */
 function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", speechStatus = 200, onSpeak, sendAudio }) {
@@ -253,6 +292,7 @@ test("with voice replies on, a voice message gets a voice message back", async (
 });
 
 test("replies stay written when speech is off, fails, or would not make sense", async (t) => {
+  fakeLive(t, (socket) => socket.onclose({ code: 1011, reason: "busy" }));
   const cases = [
     { on: false, network: {}, speech: 0 },
     { on: true, network: { speechStatus: 429 }, speech: 2 },
@@ -279,6 +319,7 @@ test("a busy speech model is retried and the spare one used", async (t) => {
     [[503, 503], [lite, spare, lite]],
     [[429, 503], [lite, spare, spare]],
   ]) {
+    fakeLive(t, (socket) => socket.onclose({ code: 1011, reason: "busy" }));
     const chat = await setup(t);
     await speakReplies(chat);
     const calls = fakeNetwork(t, { heard: "Hello", speechStatus });
@@ -366,4 +407,66 @@ test("the voice file is well-formed Ogg Opus with the right length", async () =>
   assert.equal(pages[0].flags, 2);
   assert.equal(pages.at(-1).flags, 4);
   assert.equal(pages.at(-1).granule, (24_000 * 3 + 137) * 2 + 312);
+});
+
+test("the Live model reads the reply when both speech models are busy", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const live = fakeLive(t, speaks());
+  const calls = fakeNetwork(t, { heard: "Hello", speechStatus: 503 });
+  await processInboundEvent(chat.event);
+  assert.equal(calls.speech.length, 2);
+  assert.deepEqual(calls.sent.map((sent) => sent.type), ["audio"]);
+
+  assert.equal(live.length, 1);
+  assert.equal(live[0].headers["x-goog-api-key"], "ai-key");
+  assert.ok(!live[0].url.includes("ai-key"));
+  const { setup: opening } = live[0].sent[0];
+  assert.equal(opening.model, "models/gemini-4-live");
+  assert.equal(live[0].sent[1].clientContent.turns[0].parts[0].text, "We are open until 5.");
+});
+
+test("a backup voice that changes the words is never sent", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  fakeLive(t, speaks("We are open until 6."));
+  const calls = fakeNetwork(t, { heard: "Hello", speechStatus: 503 });
+  await processInboundEvent(chat.event);
+  assert.deepEqual(calls.sent.map((sent) => sent.type), ["text"]);
+});
+
+test("the backup voice does not wait for playback, and gives up on silence", async (t) => {
+  const read = (timeoutMs) =>
+    readAloud({ text: "നമസ്കാരം", apiKey: "k", model: "gemini-4-live", voice: "Kore", timeoutMs });
+  const live = fakeLive(t, (socket, text) => {
+    const data = Buffer.alloc(480).toString("base64");
+    socket.say({ serverContent: { modelTurn: { parts: [{ inlineData: { data } }] } } });
+    socket.say({ serverContent: { generationComplete: true } });
+    socket.say({ serverContent: { outputTranscription: { text } } });
+  });
+  assert.equal((await read(5_000)).length, 480);
+  assert.equal(live[0].sent[0].setup.generationConfig.speechConfig.languageCode, "ml");
+
+  fakeLive(t, () => {});
+  await assert.rejects(read(50), /too long/);
+});
+
+test("spelling may drift in what the backup voice said, but not words or figures", () => {
+  assert.ok(saidTheSame("We're open, until 5.", "were open until 5"));
+  assert.ok(saidTheSame("ഇങ്ങള് നാളെ രാവിലെ വന്നോളീ", "ഇങ്ങൾ നാളെ രാവിലെ വന്നോളീ."));
+  assert.ok(!saidTheSame("A haircut is 300 rupees", "A haircut is 800 rupees"));
+  assert.ok(!saidTheSame("Are you open on Sunday?", "Yes, we are open every day of the week!"));
+  assert.ok(!saidTheSame("Hello", ""));
+});
+
+test("Malayalam is written the way people in Kozhikode speak, and read by the fuller model", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const reply = "ഇങ്ങള് നാളെ വന്നോളീ";
+  const calls = fakeNetwork(t, { heard: "നാളെ തുറക്കുമോ?", reply });
+  await processInboundEvent(chat.event);
+  assert.match(calls.chat[0].messages[0].content, /Kozhikode/);
+  assert.equal(calls.speech[0].model, "gemini-3.8-flash-tts");
+  assert.equal(calls.speech[0].input[0].content[0].text, reply);
+  assert.equal(calls.sent[0].type, "audio");
 });
