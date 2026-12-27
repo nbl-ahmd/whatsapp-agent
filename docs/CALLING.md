@@ -71,7 +71,7 @@ Needs a local PostgreSQL with the migrations applied. Nothing is sent to Meta or
 cd media && npm ci && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_agent npm test
 ```
 
-The end-to-end test sends a signed `calls` webhook to the real API, connects a real WebRTC caller, and checks that each side hears the other's tone. Without `DATABASE_URL` that test is skipped. Sound was also checked in a Linux container, on ARM; most small servers are x64.
+The end-to-end test sends a signed `calls` webhook to the real API, connects a real WebRTC caller, and checks that each side hears the other's tone. Without `DATABASE_URL` that test is skipped. The WebRTC side was also checked in Linux containers, on x64 and ARM.
 
 ## Go live
 
