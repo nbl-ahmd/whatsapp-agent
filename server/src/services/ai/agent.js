@@ -31,6 +31,7 @@ export const descriptor = Object.freeze({
 const HISTORY_LIMIT = 12;
 // Checking, booking and showing something takes several tool calls in a row.
 const MAX_STEPS = 6;
+const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
 
 /** The organization's active agent, or null when the team turned AI off. */
 export async function getActiveAgent({ organizationId }) {
@@ -356,6 +357,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   if (!finalText && toolCalls.length && !spokeByTool && !handedOff) {
     throw new Error("The AI used its tools but wrote no answer");
   }
+
+  // Never leave someone wondering whether they were heard.
+  if (!finalText && handedOff && !spokeByTool) finalText = HANDOFF_REPLY;
 
   // Buttons the AI asked for need a written message. Speaking takes a while, so
   // it happens before the check below.

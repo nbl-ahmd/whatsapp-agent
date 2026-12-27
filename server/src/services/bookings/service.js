@@ -19,6 +19,7 @@ const HOLDING = ["requested", "confirmed"];
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_AHEAD_DAYS = 366;
 const MAX_NIGHTS = 30;
+const REPEAT_MS = 10 * 60_000;
 
 function asDate(value, field) {
   const text = asString(value, field, { required: true, max: 10 });
@@ -28,6 +29,12 @@ function asDate(value, field) {
   }
   return text;
 }
+
+/** With its weekday, because the AI is unreliable at working that out. */
+const spoken = (date) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    .format(new Date(`${date}T12:00:00Z`))
+    .replace(",", "");
 
 const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
@@ -123,6 +130,7 @@ async function availabilityOf({ organizationId, settings, zone, service, args, n
   const common = {
     service: service.name,
     date: wanted.date,
+    day: spoken(wanted.date),
     guests: wanted.guests,
     total: money(wanted.total, settings.currency),
   };
@@ -131,7 +139,7 @@ async function availabilityOf({ organizationId, settings, zone, service, args, n
     return {
       ...common,
       nights: wanted.nights,
-      checkOut: addDays(wanted.date, wanted.nights),
+      checkOut: spoken(addDays(wanted.date, wanted.nights)),
       units: wanted.units,
       available: left >= wanted.units,
       left,
@@ -205,7 +213,8 @@ export async function createBooking({
       left = await freeForSlot(tx, { organizationId, service, startAt });
     }
 
-    // A second "yes" must not book the same thing again.
+    // A second "yes" must not book the same thing again. Asking for another one
+    // later is a real wish.
     const same = await tx.booking.findFirst({
       where: {
         organizationId,
@@ -216,6 +225,7 @@ export async function createBooking({
         units: wanted.units,
         guests: wanted.guests,
         status: { in: HOLDING },
+        createdAt: { gt: new Date(Date.now() - REPEAT_MS) },
       },
     });
     if (same) return { booking: same, existing: true };

@@ -55,7 +55,9 @@ const ENGLISH = new RegExp(
 );
 
 // Malayalam script: medicine, tablet, fever, pain, cough, doctor, illness.
-const MALAYALAM = /മരുന്ന|ഗുളിക|പനി|വേദന|ചുമ|ഡോക്ടർ|രോഗ/;
+// Words join up in Malayalam, so these match inside longer ones, except where
+// they only look alike: company (കമ്പനി), casually (ചുമ്മാ), in charge (ചുമതല).
+const MALAYALAM = /മരുന്ന|ഗുളിക|(?<!കമ്)പനി|വേദന|ചുമ(?!്മ|തല)|ഡോക്ടർ|രോഗ/;
 
 export const isMedicalQuestion = (text) => ENGLISH.test(text ?? "") || MALAYALAM.test(text ?? "");
 

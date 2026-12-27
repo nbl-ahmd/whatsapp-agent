@@ -116,6 +116,8 @@ test("the server works out rooms, nights and price", async (t) => {
   assert.equal(results[0].units, 2);
   assert.equal(results[0].available, true);
   assert.match(results[0].total, /20,000/);
+  const weekday = new Date(`${day(5)}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+  assert.ok(results[0].day.startsWith(weekday));
 });
 
 test("a stay is refused only when one of its own nights is full", async (t) => {
@@ -155,6 +157,11 @@ test("a retry or a second yes does not book twice", async (t) => {
   assert.equal(retry.booking.id, first.booking.id);
   assert.equal(again.booking.id, first.booking.id);
   assert.equal(again.existing, true);
+
+  // Later, the same request means another room.
+  await prisma.booking.update({ where: { id: first.booking.id }, data: { createdAt: new Date(Date.now() - DAY) } });
+  const another = await createBooking({ organizationId, contactId: contact.id, args, idempotencyKey: "c" });
+  assert.notEqual(another.booking.id, first.booking.id);
 });
 
 test("set times: wrong times, past dates and too many people are refused", async (t) => {
@@ -308,6 +315,32 @@ test("an AI that keeps calling tools is made to answer, and silence goes to a pe
     /wrote no answer/,
   );
   assert.deepEqual(choices, ["auto", "auto", "auto", "auto", "auto", "none"]);
+});
+
+test("a hand-off the AI leaves without words still tells the customer", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, []);
+  const message = await say({ text: "a wedding for 80 people" });
+  let turn = 0;
+  t.mock.method(globalThis, "fetch", async () => ((turn += 1) === 1 ? call("handoff_to_human") : words("")));
+  const result = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.equal(result.replied, true);
+  assert.match(result.text, /passed this to our team/);
+});
+
+test("the booking form is sent when one is set up", async (t) => {
+  const { organizationId, contact, conversation } = await setUp(t, { ...SETTINGS, formId: "123" });
+  await executeTool({
+    name: "send_booking_form",
+    context: { organizationId, contactId: contact.id, conversationId: conversation.id, replyKey: "ai:1" },
+    permissions: ["write"],
+  });
+  const sent = await prisma.message.findFirst({ where: { organizationId } });
+  assert.equal(sent.interactive.action.parameters.flow_id, "123");
 });
 
 test("Malayalam words stay whole and match in their longer forms", () => {

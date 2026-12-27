@@ -144,7 +144,7 @@ export const bookings = {
       photo: `${site}/kerala-cooking-class.png`,
     },
     {
-      name: "Lakeside Dinner Table",
+      name: "Lakeside Dinner",
       kind: "slot",
       price: 0,
       capacity: 8,

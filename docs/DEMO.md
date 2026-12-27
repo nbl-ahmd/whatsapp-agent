@@ -34,8 +34,8 @@ replies. Cancel test bookings on the Bookings page to free the rooms.
 
 ## More to show
 
-- **Nothing sold twice:** there are two houseboats. Book both for one night, then
-  ask for a third.
+- **Nothing sold twice:** there are two houseboats. Ask for `Both houseboats this
+  Friday night, 4 people`, book them, then ask for one more.
 - **Changing plans:** `Cancel my booking`. It explains the rule, asks, then cancels.
 - **Your prices, not guesses:** change a price under Bookings, What can be booked.
   The next answer uses it.

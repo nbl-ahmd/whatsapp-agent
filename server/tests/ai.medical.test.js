@@ -80,3 +80,8 @@ test("a medical question is handed to a human once, without asking the model", a
   const after = await prisma.conversation.findUnique({ where: { id: conversation.id } });
   assert.equal(after.mode, "human");
 });
+
+test("Malayalam words that only look medical are left to the AI", () => {
+  for (const word of ["കമ്പനി", "ചുമ്മാ", "ചുമതല"]) assert.equal(isMedicalQuestion(word), false, word);
+  for (const word of ["പനി", "ഡെങ്കിപ്പനി", "ചുമ", "ചുമയും", "തലവേദന"]) assert.equal(isMedicalQuestion(word), true, word);
+});
