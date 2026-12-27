@@ -83,6 +83,16 @@ export async function buildSystemContent({ agent, organization, contact, convers
   return [prompt, knowledge, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
 }
 
+/** A stored message as the model reads it. */
+function contentOf(message) {
+  if (message.type !== "audio" || message.direction !== "inbound") {
+    return message.text ?? `[${message.type} message]`;
+  }
+  return message.text
+    ? `[Voice message, written down for you] ${message.text}`
+    : "[Voice message that could not be heard. Ask them kindly to type it.]";
+}
+
 function toProviderMessages(messages) {
   return messages.map((message) => {
     if (message.role === "assistant" && message.toolCalls?.length) {
@@ -250,7 +260,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     },
     ...history.map((message) => ({
       role: message.direction === "inbound" ? "user" : "assistant",
-      content: message.text ?? `[${message.type} message]`,
+      content: contentOf(message),
     })),
   ];
 
@@ -427,7 +437,7 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
       },
       ...history.map((message) => ({
         role: message.direction === "inbound" ? "user" : "assistant",
-        content: message.text ?? `[${message.type} message]`,
+        content: contentOf(message),
       })),
     ],
     tools: [],

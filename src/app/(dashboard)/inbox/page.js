@@ -1152,6 +1152,9 @@ function MessageBubble({ message }) {
           ) : null}
 
           {caption ? <p className="whitespace-pre-wrap">{caption}</p> : null}
+          {caption && media?.transcribed ? (
+            <p className="text-xs opacity-70">Written down by the AI. Play it to check.</p>
+          ) : null}
 
           {templateName ? (
             <p className="font-mono text-xs opacity-80">Template · {templateName}</p>

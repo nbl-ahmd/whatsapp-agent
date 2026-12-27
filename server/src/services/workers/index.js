@@ -12,7 +12,8 @@ import {
 } from "../campaigns/service.js";
 import { resumeReminders, sendReminder } from "../reminders/service.js";
 import { publishPost, resumePosts } from "../instagram/posts.js";
-import { CONSENT_REPLY } from "../contacts/consent.js";
+import { hearVoiceMessage } from "../ai/voice.js";
+import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
 import { sendToConversation } from "../messages/outbound.js";
 
 /**
@@ -87,12 +88,31 @@ async function escalateMedicalForm({ organizationId, conversationId, messageId, 
   return true;
 }
 
+/** Give a voice message its words. Saying only "stop" opts out, as typing it does. */
+async function withSpokenWords(event) {
+  if (event.type !== EVENT_TYPE.MESSAGE_RECEIVED || event.text || !event.messageId) return event;
+  const text = await hearVoiceMessage(event);
+  if (!text) return event;
+  const consent = consentKeyword(text) === "out" ? "out" : null;
+  if (consent) {
+    await setConsent({
+      organizationId: event.organizationId,
+      contactId: event.contactId,
+      optedIn: false,
+      source: "voice",
+    });
+  }
+  return { ...event, text, consent };
+}
+
 /**
  * Runs automations for the event, then lets the AI answer - unless an
  * automation already replied or handed the conversation to a human, in which
  * case exactly one responder has acted.
  */
-export async function processInboundEvent(event) {
+export async function processInboundEvent(received) {
+  const event = await withSpokenWords(received);
+
   // A consent keyword gets one fixed confirmation: no automation, no AI.
   if (event.consent) {
     await confirmConsent(event);
