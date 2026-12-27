@@ -33,6 +33,10 @@ const HISTORY_LIMIT = 12;
 const MAX_STEPS = 6;
 const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
 
+/** Models write **bold**; WhatsApp uses single stars and Instagram has no bold. */
+export const plainBold = (text, channel) =>
+  String(text ?? "").replace(/\*\*(\S(?:.*?\S)?)\*\*/g, channel === "instagram" ? "$1" : "*$1*");
+
 /** The organization's active agent, or null when the team turned AI off. */
 export async function getActiveAgent({ organizationId }) {
   return prisma.aIAgent.findFirst({
@@ -360,6 +364,8 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 
   // Never leave someone wondering whether they were heard.
   if (!finalText && handedOff && !spokeByTool) finalText = HANDOFF_REPLY;
+
+  finalText = plainBold(finalText, conversation.channel);
 
   // Buttons the AI asked for need a written message. Speaking takes a while, so
   // it happens before the check below.

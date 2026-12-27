@@ -9,9 +9,10 @@ import {
   createBooking,
   describeBooking,
   listContactBookings,
+  quoteBooking,
 } from "../bookings/service.js";
 import { bookingSettings, findService, priceText } from "../bookings/settings.js";
-import { getConversation } from "../conversations/service.js";
+import { getConversation, setConversationVariables } from "../conversations/service.js";
 import { sendFlowMessage, sendToConversation } from "../messages/outbound.js";
 
 /** Tools for booking, and for showing a customer the place itself. */
@@ -38,6 +39,49 @@ async function openChat({ organizationId, conversationId }) {
 
 const keyFor = (context, name) => (context.replyKey ? `${context.replyKey}:${name}` : null);
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+const QUOTE = "_booking_quote";
+const ZEROS = ["\u0660", "\u06F0", "\u0966", "\u0BE6", "\u0D66"].map((zero) => zero.charCodeAt(0));
+
+/** Digits as 0-9 without separators, so a price is found in any script. */
+const plainDigits = (text) =>
+  String(text ?? "")
+    .replace(/\p{Nd}/gu, (digit) => {
+      const zero = ZEROS.find((start) => digit.charCodeAt(0) >= start && digit.charCodeAt(0) <= start + 9);
+      return zero ? String(digit.charCodeAt(0) - zero) : digit;
+    })
+    .replace(/(?<=\d),(?=\d)/g, "");
+
+/**
+ * A "yes" counts only once the customer has seen the exact total. If no recent
+ * message of ours shows it, the first try is refused with the words to say, and
+ * the same booking goes through on the customer's next message.
+ */
+async function requireQuoted({ args, context }) {
+  const { organizationId, conversationId, replyKey } = context;
+  const { total, summary } = await quoteBooking({ organizationId, args });
+  if (!total) return;
+  const said = await prisma.message.findMany({
+    where: { organizationId, conversationId, direction: "outbound", text: { not: null } },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    select: { text: true },
+  });
+  const amount = new RegExp(`(?<![\\d.])${String(total).replace(".", "\\.")}(?!\\d)`);
+  if (said.some(({ text }) => amount.test(plainDigits(text)))) return;
+
+  const conversation = await getConversation({ organizationId, conversationId });
+  const quote = conversation?.variables?.[QUOTE];
+  if (quote?.summary === summary && quote.replyKey !== replyKey) return;
+  await setConversationVariables({
+    organizationId,
+    conversationId,
+    variables: { [QUOTE]: { summary, replyKey: replyKey ?? null } },
+  });
+  throw new ValidationError(
+    `Not booked yet: the customer has not been told the total. Tell them this and ask for a yes: ${summary}`,
+  );
+}
 
 export const bookingTools = [
   {
@@ -71,6 +115,7 @@ export const bookingTools = [
       additionalProperties: false,
     },
     async execute({ args, context }) {
+      await requireQuoted({ args, context });
       const { booking, existing } = await createBooking({
         organizationId: context.organizationId,
         contactId: context.contactId,

@@ -170,6 +170,21 @@ export async function checkAvailability({ organizationId, args = {}, now = new D
   return { results };
 }
 
+/** What a booking would be and cost, without checking that it is free. */
+export async function quoteBooking({ organizationId, args = {}, now = new Date() }) {
+  const { settings, zone } = await loadOrganization(organizationId);
+  const service = requireService(settings, args.service);
+  const wanted = plan({ settings, zone, service, args, now });
+  const parts = [
+    `${wanted.units > 1 && !service.perPerson ? `${wanted.units} x ` : ""}${service.name}`,
+    wanted.nights ? `${spoken(wanted.date)} to ${spoken(addDays(wanted.date, wanted.nights))}` : spoken(wanted.date),
+    wanted.nights ? null : args.time,
+    `${wanted.guests} guest${wanted.guests === 1 ? "" : "s"}`,
+    `total ${money(wanted.total, settings.currency)}`,
+  ];
+  return { total: wanted.total, summary: parts.filter(Boolean).join(", ") };
+}
+
 // No letters or digits that sound or look alike when read out.
 const ALPHABET = "ACDEFHJKMNPRTWXY34679";
 const newReference = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");

@@ -25,7 +25,11 @@ test("choices are trimmed, unique and short", () => {
     "Pricing",
     "More",
   ]);
-  assert.deepEqual(normalizeChoices(["A very long option title indeed"]), ["A very long option t"]);
+  assert.deepEqual(normalizeChoices(["A very long option title indeed"]), ["A very long option"]);
+  assert.deepEqual(normalizeChoices(["Garden Cottage (₹5,500)", "Lake View Cottage - ₹7,500"]), [
+    "Garden Cottage",
+    "Lake View Cottage",
+  ]);
   assert.deepEqual(normalizeChoices("nope"), []);
 });
 

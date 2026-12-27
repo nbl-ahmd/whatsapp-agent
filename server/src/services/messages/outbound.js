@@ -54,6 +54,16 @@ const CHOICE_TITLE_MAX = 20;
 const LIST_TITLE_MAX = 24;
 const WHATSAPP_BODY_MAX = 1024;
 
+/** Shorten without cutting a word or a price in half. */
+function shortTitle(value, longest) {
+  const title = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (title.length <= longest) return title;
+  const main = title.split(/ [([–—-]|: /)[0].trim();
+  if (main && main.length <= longest) return main;
+  const cut = main.slice(0, longest + 1);
+  return (cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut.slice(0, longest)).trim();
+}
+
 /** Clean a list of tap-to-answer options: short, unique, at most ten. */
 export function normalizeChoices(choices, { titleMax } = {}) {
   if (!Array.isArray(choices)) return [];
@@ -61,7 +71,7 @@ export function normalizeChoices(choices, { titleMax } = {}) {
   const seen = new Set();
   const clean = [];
   for (const choice of choices) {
-    const title = String(choice ?? "").replace(/\s+/g, " ").trim().slice(0, longest).trim();
+    const title = shortTitle(choice, longest);
     const key = title.toLowerCase();
     if (!title || seen.has(key)) continue;
     seen.add(key);

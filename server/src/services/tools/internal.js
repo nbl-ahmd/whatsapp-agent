@@ -192,7 +192,7 @@ export const internalTools = [
   {
     name: "offer_choices",
     description:
-      "Show tap-to-answer options under your reply: up to 3 become buttons, 4 to 10 become a list. Call it before your reply when a short list of options would help; the customer's tap arrives as their next message. Titles are at most 20 characters. Do not repeat the options in your reply text.",
+      "Show tap-to-answer options under your reply: up to 3 become buttons, 4 to 10 become a list. Call it before your reply when a short list of options would help; the customer's tap arrives as their next message. Titles are at most 20 characters, so use the name alone and put prices in your reply. Do not repeat the options in your reply text.",
     permission: "read",
     inputSchema: {
       type: "object",

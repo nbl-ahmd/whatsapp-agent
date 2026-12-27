@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../src/db/prisma.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { zonedInstant } from "../src/lib/timezone.js";
-import { contentOf, runAgentForConversation } from "../src/services/ai/agent.js";
+import { contentOf, plainBold, runAgentForConversation } from "../src/services/ai/agent.js";
 import {
   cancelBooking,
   checkAvailability,
@@ -275,6 +275,7 @@ test("the AI checks, books and answers a filled-in form in one turn", async (t) 
   const { organizationId, contact, conversation, say } = await setUp(t);
   await addAgent(organizationId, ["check_availability", "create_booking"]);
   const args = { service: "Garden Cottage", date: day(5), guests: 2 };
+  await say({ direction: "outbound", text: "Garden Cottage is ₹5,000 for one night." });
   const message = await say({
     type: "flow",
     interactive: { nfm_reply: { name: "flow", response_json: JSON.stringify({ date: args.date, guests: 2 }) } },
@@ -299,6 +300,36 @@ test("the AI checks, books and answers a filled-in form in one turn", async (t) 
   assert.match(bodies[0].messages.at(-1).content, /Form filled in/);
   const offered = bodies[0].tools.map((tool) => tool.function);
   assert.match(offered.find(({ name }) => name === "check_availability").description, /See what is free/);
+});
+
+test("nothing is booked until the customer has been told the total", async (t) => {
+  const { organizationId, contact, conversation, say } = await setUp(t);
+  const book = (replyKey, args = {}) =>
+    executeTool({
+      name: "create_booking",
+      args: { service: "Sunset Cruise", date: day(5), time: "17:00", guests: 2, ...args },
+      context: { organizationId, contactId: contact.id, conversationId: conversation.id, replyKey },
+      permissions: ["write"],
+    });
+  await say({ direction: "outbound", text: "Would you like a Sunset Cruise? It is ₹800 each, or 11,600 for all." });
+  await assert.rejects(book("ai:1"), /Not booked yet.*1,600/);
+  await assert.rejects(book("ai:1"), /Not booked yet/);
+  await assert.rejects(book("ai:2", { guests: 3 }), /Not booked yet.*2,400/);
+  assert.equal(await prisma.booking.count({ where: { organizationId } }), 0);
+
+  // Said in Malayalam digits.
+  await say({ direction: "outbound", text: "ആകെ ₹൧,൬൦൦. ബുക്ക് ചെയ്യട്ടെ?" });
+  assert.ok((await book("ai:3")).reference);
+
+  // A total spoken only in words still goes through on the next message.
+  await assert.rejects(book("ai:4", { guests: 4, time: "07:00", date: day(6) }), /Not booked yet/);
+  await say({ direction: "outbound", text: "Three thousand two hundred in total, shall I?" });
+  assert.ok((await book("ai:5", { guests: 4, time: "07:00", date: day(6) })).reference);
+});
+
+test("bold is written the way each app shows it", () => {
+  assert.equal(plainBold("Your reference is **KEJDF4**.", "whatsapp"), "Your reference is *KEJDF4*.");
+  assert.equal(plainBold("Your reference is **KEJDF4**.", "instagram"), "Your reference is KEJDF4.");
 });
 
 test("an AI that keeps calling tools is made to answer, and silence goes to a person", async (t) => {
