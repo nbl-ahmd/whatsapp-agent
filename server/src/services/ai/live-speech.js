@@ -96,8 +96,8 @@ export async function readAloud({ text, apiKey, model, voice, timeoutMs, onHeard
         if (part.inlineData?.data) sound.push(Buffer.from(part.inlineData.data, "base64"));
       }
       transcript += content?.outputTranscription?.text ?? "";
-      if (content?.turnComplete) finish();
-      else if (content?.generationComplete) settle ??= setTimeout(() => finish(), SETTLE_MS);
+      if (content?.turnComplete && transcript) finish();
+      else if (content?.turnComplete || content?.generationComplete) settle ??= setTimeout(() => finish(), SETTLE_MS);
     };
     socket.onerror = () => finish("The backup voice could not connect");
     socket.onclose = ({ reason }) => finish(reason || "The backup voice hung up");
@@ -105,6 +105,7 @@ export async function readAloud({ text, apiKey, model, voice, timeoutMs, onHeard
 
   if (!audio.length) throw new ExternalServiceError("The backup voice returned no audio");
   onHeard?.(heard);
+  if (!heard.trim()) throw new ExternalServiceError("The backup voice did not report its words");
   if (!saidTheSame(text, heard)) throw new ExternalServiceError("The backup voice changed the words");
   return audio;
 }

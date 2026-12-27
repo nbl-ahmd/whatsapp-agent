@@ -447,6 +447,17 @@ test("the backup voice does not wait for playback, and gives up on silence", asy
   assert.equal((await read(5_000)).length, 480);
   assert.equal(live[0].sent[0].setup.generationConfig.speechConfig.languageCode, "ml");
 
+  // Seen for real: the turn ends before its transcript arrives, or without one.
+  const ends = (words) => (socket) => {
+    const data = Buffer.alloc(480).toString("base64");
+    socket.say({ serverContent: { modelTurn: { parts: [{ inlineData: { data } }] }, turnComplete: true } });
+    if (words) socket.say({ serverContent: { outputTranscription: { text: words } } });
+  };
+  fakeLive(t, ends("നമസ്കാരം"));
+  assert.equal((await read(5_000)).length, 480);
+  fakeLive(t, ends(null));
+  await assert.rejects(read(5_000), /did not report/);
+
   fakeLive(t, () => {});
   await assert.rejects(read(50), /too long/);
 });
