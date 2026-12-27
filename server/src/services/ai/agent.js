@@ -10,7 +10,7 @@ import { listConversationMessages } from "../messages/service.js";
 import { sendToConversation } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
-import { prepareVoiceReply, SPOKEN_STYLE, willSpeak } from "./voice-reply.js";
+import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
 import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
 import { env } from "../../config/env.js";
 import { getChannelSwitches } from "../channels/index.js";
@@ -344,12 +344,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 
   let sentMessage = null;
   if (finalText && maySend) {
-    const { message } = await sendToConversation({
+    const reply = {
       organizationId,
       conversation,
       contact,
       text: finalText,
-      ...(voice ? { type: "audio", media: voice } : {}),
       // A hand-off ends the chat with the AI, so offer no further options.
       choices: handedOff
         ? []
@@ -357,8 +356,18 @@ export async function runAgentForConversation({ organizationId, conversationId, 
           ? choices
           : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
       idempotencyKey: replyKey,
-    });
-    sentMessage = message;
+    };
+    if (voice?.media) {
+      try {
+        ({ message: sentMessage } = await sendToConversation({ ...reply, type: "audio", media: voice.media }));
+      } catch (error) {
+        if (!wasRefused(error)) throw error;
+        voice.problem = error.message;
+        // The refused recording already used the first key.
+        reply.idempotencyKey = replyKey ? `${replyKey}:text` : null;
+      }
+    }
+    if (!sentMessage) ({ message: sentMessage } = await sendToConversation(reply));
   }
 
   await recordAudit({
@@ -374,6 +383,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       triggerMessageId,
       replied: Boolean(sentMessage),
       spoken: sentMessage?.type === "audio",
+      ...(voice?.problem ? { voiceProblem: voice.problem } : {}),
       text: finalText || null,
       toolCalls,
     },

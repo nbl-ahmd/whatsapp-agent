@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { setImmediate as breathe } from "node:timers/promises";
 import OpusScript from "opusscript";
 
 /**
@@ -10,6 +11,11 @@ import OpusScript from "opusscript";
 const FRAMES_PER_SECOND = 50;
 const BITRATE = 32_000;
 const PACKETS_PER_PAGE = 50;
+// Compression is heavy for a small server: use a lighter setting, and let other
+// requests in every fifth of a second of sound.
+const SET_COMPLEXITY = 4010;
+const COMPLEXITY = 3;
+const FRAMES_PER_TURN = 10;
 // Opus counts time at 48 kHz whatever rate went in. The first samples are
 // encoder warm-up, which the player drops.
 const TICKS_PER_FRAME = 48_000 / FRAMES_PER_SECOND;
@@ -44,18 +50,20 @@ function page({ packets, serial, sequence, granule, first = false, last = false 
   return whole;
 }
 
-function encodeFrames(pcm, sampleRate) {
+async function encodeFrames(pcm, sampleRate) {
   const samples = sampleRate / FRAMES_PER_SECOND;
   const bytes = samples * 2;
   const encoder = new OpusScript(sampleRate, 1, OpusScript.Application.VOIP);
   try {
     encoder.setBitrate(BITRATE);
+    encoder.encoderCTL(SET_COMPLEXITY, COMPLEXITY);
     const packets = [];
     // One extra frame of silence covers the samples dropped at the start.
     for (let offset = 0; offset < pcm.length + bytes; offset += bytes) {
       const frame = Buffer.alloc(bytes);
       if (offset < pcm.length) pcm.copy(frame, 0, offset, Math.min(offset + bytes, pcm.length));
       packets.push(encoder.encode(frame, samples));
+      if (packets.length % FRAMES_PER_TURN === 0) await breathe();
     }
     return packets;
   } finally {
@@ -63,9 +71,17 @@ function encodeFrames(pcm, sampleRate) {
   }
 }
 
-/** @param {Buffer} pcm Little-endian 16-bit mono samples. */
-export function encodeOggOpus(pcm, sampleRate = 24_000) {
-  const packets = encodeFrames(pcm, sampleRate);
+// Encoders share one block of memory, so only one runs at a time.
+let queue = Promise.resolve();
+
+/**
+ * @param {Buffer} pcm Little-endian 16-bit mono samples.
+ * @returns {Promise<Buffer>}
+ */
+export async function encodeOggOpus(pcm, sampleRate = 24_000) {
+  const turn = queue.then(() => encodeFrames(pcm, sampleRate));
+  queue = turn.catch(() => {});
+  const packets = await turn;
   const serial = randomInt(1, 2 ** 31);
   const length = Math.round((pcm.length / 2) * (48_000 / sampleRate));
 

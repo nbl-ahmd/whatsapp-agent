@@ -83,7 +83,7 @@ async function setup(t, { baseUrl = GOOGLE, channel = "whatsapp", link = null, m
 }
 
 /** Stand in for Meta and the AI provider. `heard` is what the recording says. */
-function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", speechStatus = 200, onSpeak }) {
+function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", speechStatus = 200, onSpeak, sendAudio }) {
   const calls = { speech: [], uploads: [], transcribe: [], chat: [], sent: [], other: [] };
   const original = globalThis.fetch;
   t.after(() => {
@@ -121,7 +121,9 @@ function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", s
       return new Response(Buffer.from("OggS-voice"), { headers: { "content-type": "audio/ogg; codecs=opus" } });
     }
     if (url.includes("/messages")) {
-      calls.sent.push(JSON.parse(init.body));
+      const payload = JSON.parse(init.body);
+      calls.sent.push(payload);
+      if (payload.type === "audio" && sendAudio) return sendAudio();
       return json({ messages: [{ id: `wamid.${Math.random()}` }], message_id: `mid.${Math.random()}` });
     }
     calls.other.push(url);
@@ -289,16 +291,50 @@ test("nothing is sent if a person takes over while the reply is being spoken", a
   assert.equal(calls.sent.length, 0);
 });
 
+test("a voice message WhatsApp refuses is sent once as text", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const calls = fakeNetwork(t, {
+    heard: "Hello",
+    sendAudio: () => json({ error: { message: "Unsupported audio" } }, 400),
+  });
+  const result = await processInboundEvent(chat.event);
+  assert.equal(result.ai.replied, true);
+  assert.deepEqual(calls.sent.map((sent) => sent.type), ["audio", "text"]);
+  const log = await prisma.auditLog.findFirst({
+    where: { organizationId: chat.organizationId, action: "ai.reply" },
+  });
+  assert.equal(log.metadata.spoken, false);
+  assert.equal(log.metadata.voiceProblem, "Unsupported audio");
+
+  await processInboundEvent(chat.event);
+  assert.equal(calls.sent.length, 2);
+});
+
+test("a voice message that may have arrived is not followed by text", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const calls = fakeNetwork(t, {
+    heard: "Hello",
+    sendAudio: () => {
+      throw new Error("timed out");
+    },
+  });
+  await processInboundEvent(chat.event).catch(() => {});
+  await processInboundEvent(chat.event).catch(() => {});
+  assert.deepEqual(calls.sent.map((sent) => sent.type), ["audio"]);
+});
+
 test("only words worth hearing are spoken", () => {
   assert.equal(speakable("*Yes!* We open at 9 \u{1F60A}"), "Yes! We open at 9");
   assert.equal(speakable("- Cut 300\n- Colour 900"), null);
   assert.equal(speakable("Write to hello@example.com"), null);
-  assert.equal(speakable("a".repeat(601)), null);
+  assert.equal(speakable("a".repeat(401)), null);
   assert.equal(speakable("\u{1F60A}"), null);
 });
 
-test("the voice file is well-formed Ogg Opus with the right length", () => {
-  const file = encodeOggOpus(Buffer.alloc(24_000 * 2 * 3 + 274));
+test("the voice file is well-formed Ogg Opus with the right length", async () => {
+  const file = await encodeOggOpus(Buffer.alloc(24_000 * 2 * 3 + 274));
   const pages = [];
   for (let at = 0; at < file.length; ) {
     assert.equal(file.toString("latin1", at, at + 4), "OggS");

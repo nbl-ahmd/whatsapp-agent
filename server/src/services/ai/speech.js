@@ -10,7 +10,7 @@ const GOOGLE_HOST = "generativelanguage.googleapis.com";
 const MODEL = "gemini-3.8-flash-lite-tts";
 const VOICE = "Kore";
 const SAMPLE_RATE = 24_000;
-const TIMEOUT_MS = 45_000;
+const TIMEOUT_MS = 20_000;
 
 export function canSpeak(config) {
   return Boolean(config?.ready) && URL.canParse(config.baseUrl) && new URL(config.baseUrl).hostname === GOOGLE_HOST;

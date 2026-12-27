@@ -3,9 +3,15 @@ import { logger } from "../../lib/logger.js";
 import { uploadVoice } from "../messages/outbound.js";
 import { canSpeak, speak } from "./speech.js";
 
+/** Meta said no, so nothing reached the customer. A timeout does not tell us that. */
+export function wasRefused(error) {
+  const status = error?.details?.status;
+  return status >= 400 && status < 500;
+}
+
 /** Answer a voice message with a voice message. Anything unsuitable stays text. */
 
-const MAX_CHARACTERS = 600;
+const MAX_CHARACTERS = 400;
 // WhatsApp shows a download arrow instead of a play button above this.
 const MAX_BYTES = 512 * 1024;
 
@@ -36,17 +42,20 @@ export function speakable(text) {
   return words && words.length <= MAX_CHARACTERS ? words : null;
 }
 
-/** An uploaded recording ready to send, or null to send text. Never throws. */
+/**
+ * An uploaded recording ready to send as `media`, or the `problem` that means
+ * sending text instead. Never throws.
+ */
 export async function prepareVoiceReply({ organizationId, conversation, text, config }) {
   const words = speakable(text);
-  if (!words) return null;
+  if (!words) return { problem: "better written down" };
   try {
     const audio = await speak({ text: words, config });
-    if (audio.length > MAX_BYTES) return null;
+    if (audio.length > MAX_BYTES) return { problem: "recording too large" };
     const id = await uploadVoice({ organizationId, phoneNumberId: conversation.phoneNumberId, audio });
-    return id ? { id, voice: true } : null;
+    return id ? { media: { id, voice: true } } : { problem: "practice number" };
   } catch (error) {
     logger.warn("Could not speak a reply; sending text", { conversationId: conversation.id, error: error.message });
-    return null;
+    return { problem: error.message };
   }
 }
