@@ -606,9 +606,16 @@ export async function activatePhoneNumber({ organizationId, id, pin, req = null 
   const options = graphOptions(await getMetaConfig({ organizationId }), accessToken);
 
   try {
-    await registerPhoneNumberWithMeta(record.phoneNumberId, pin, options);
+    // Meta often needs longer for this than for any other call.
+    await registerPhoneNumberWithMeta(record.phoneNumberId, pin, { ...options, timeoutMs: 60_000 });
   } catch (error) {
-    throw new ValidationError(`Meta could not activate that number: ${error.message}`);
+    // A lost answer is not a refusal: Meta may have finished anyway, and attempts are limited.
+    const current = error.details?.status
+      ? null
+      : await getPhoneNumberFromMeta(record.phoneNumberId, options).catch(() => null);
+    if (String(current?.status ?? "").toUpperCase() !== "CONNECTED") {
+      throw new ValidationError(`Meta could not activate that number: ${error.message}`);
+    }
   }
   await recordAudit({
     organizationId,

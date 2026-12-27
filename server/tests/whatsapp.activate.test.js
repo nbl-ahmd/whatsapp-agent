@@ -13,7 +13,7 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-async function setup(t, tag, { registerFails = false } = {}) {
+async function setup(t, tag, { registerFails = false, answerLost = false } = {}) {
   const organization = await prisma.organization.create({
     data: { name: "Activate Org", slug: `wa-act-${tag}-${suffix}` },
   });
@@ -38,6 +38,7 @@ async function setup(t, tag, { registerFails = false } = {}) {
       calls.push({ path, body: JSON.parse(init.body) });
       if (registerFails) return reply({ error: { message: "PIN mismatch" } }, 400);
       status = "CONNECTED";
+      if (answerLost) throw new Error("The operation was aborted due to timeout");
       return reply({ success: true });
     }
     return reply({ id: number.phoneNumberId, display_phone_number: "+1 555 000 7777", status });
@@ -81,4 +82,10 @@ test("bad PINs, other tenants and blocked numbers never reach Meta", async (t) =
   t.after(() => (env.meta.blockedNumbers = ""));
   await assert.rejects(activatePhoneNumber({ organizationId, id: number.id, pin: PIN }), /blocked/);
   assert.equal(calls.length, 0);
+});
+
+test("a lost answer counts as success when Meta shows the number as connected", async (t) => {
+  const { organizationId, number } = await setup(t, "LOST", { answerLost: true });
+  const result = await activatePhoneNumber({ organizationId, id: number.id, pin: PIN });
+  assert.equal(result.status, "CONNECTED");
 });
