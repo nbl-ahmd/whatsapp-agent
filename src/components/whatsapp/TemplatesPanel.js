@@ -519,7 +519,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
                         <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
                           {templateBodyText(template) || "No body component"}
                         </p>
-                        {template.rejectedReason ? (
+                        {template.rejectedReason && template.rejectedReason !== "NONE" ? (
                           <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
                             Rejected: {template.rejectedReason}
                           </p>
