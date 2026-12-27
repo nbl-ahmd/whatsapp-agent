@@ -53,8 +53,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>An AI provider</strong>, when a business has AI replies switched on. It receives the recent messages
-          of the chat, including voice messages so they can be written down, what the business wrote for its AI, and contact details when a reply needs them. The business (or
-          we, for managed accounts) chooses the provider, for example Google or OpenAI, and that provider&apos;s own terms apply.
+          of the chat, including voice messages so they can be written down, what
+          the business wrote for its AI, and contact details when a reply needs them. It also turns replies into speech
+          when a business has voice replies switched on. The business (or we, for managed accounts) chooses the provider, for example Google or OpenAI, and that provider&apos;s own terms apply.
         </li>
         <li>
           <strong>Hosting companies</strong>: Vercel for the website, Render for the server and Neon for the database.

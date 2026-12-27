@@ -111,6 +111,15 @@ export function sendMessage(phoneNumberId, payload, options = {}) {
   });
 }
 
+/** Store a file with Meta so a message can refer to it by id. */
+export function uploadMedia(phoneNumberId, { data, type, filename }, options = {}) {
+  const formData = new FormData();
+  formData.append("messaging_product", "whatsapp");
+  formData.append("type", type);
+  formData.append("file", new Blob([data], { type }), filename);
+  return callGraphApi(`/${phoneNumberId}/media`, { ...options, method: "POST", formData });
+}
+
 export function getPhoneNumber(phoneNumberId, options = {}) {
   const fields =
     options.fields ||

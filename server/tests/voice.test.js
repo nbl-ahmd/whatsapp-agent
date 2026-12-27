@@ -1,5 +1,8 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { encodeOggOpus } from "../src/lib/oggOpus.js";
+import { speakable } from "../src/services/ai/voice-reply.js";
+import { updateChannelSwitches } from "../src/services/channels/index.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { prisma } from "../src/db/prisma.js";
 import { updateCredentialSettings } from "../src/services/settings/index.js";
@@ -80,8 +83,8 @@ async function setup(t, { baseUrl = GOOGLE, channel = "whatsapp", link = null, m
 }
 
 /** Stand in for Meta and the AI provider. `heard` is what the recording says. */
-function fakeNetwork(t, { heard, status = 200 }) {
-  const calls = { transcribe: [], chat: [], sent: [], other: [] };
+function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", speechStatus = 200, onSpeak }) {
+  const calls = { speech: [], uploads: [], transcribe: [], chat: [], sent: [], other: [] };
   const original = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = original;
@@ -100,7 +103,18 @@ function fakeNetwork(t, { heard, status = 200 }) {
     }
     if (url.endsWith("/chat/completions")) {
       calls.chat.push(JSON.parse(init.body));
-      return json({ choices: [{ message: { content: "We are open until 5." } }] });
+      return json({ choices: [{ message: { content: reply } }] });
+    }
+    if (url.endsWith("/v1beta/interactions")) {
+      calls.speech.push(JSON.parse(init.body));
+      await onSpeak?.();
+      if (speechStatus !== 200) return json({ error: { message: "quota" } }, speechStatus);
+      const data = Buffer.alloc(48_000).toString("base64");
+      return json({ steps: [{ type: "model_output", content: [{ type: "audio", data }] }] });
+    }
+    if (/\/media$/.test(url)) {
+      calls.uploads.push(init.body);
+      return json({ id: "spoken-1" });
     }
     if (url.includes("/media-1")) return json({ url: "https://lookaside.fbsbx.com/voice", mime_type: "audio/ogg" });
     if (url.startsWith("https://lookaside.fbsbx.com/")) {
@@ -201,4 +215,100 @@ test("Instagram recordings are fetched only from Meta's servers", async (t) => {
     assert.equal(calls.transcribe.length, before);
     assert.ok(!calls.other.includes(link));
   }
+});
+
+const speakReplies = ({ organizationId }) =>
+  updateChannelSwitches({ organizationId, channel: "whatsapp", data: { voiceReplies: true } });
+
+test("with voice replies on, a voice message gets a voice message back", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const calls = fakeNetwork(t, { heard: "Are you open?" });
+  await processInboundEvent(chat.event);
+
+  const [request] = calls.speech;
+  assert.equal(request.input[0].content[0].text, "We are open until 5.");
+  assert.equal(request.store, false);
+  assert.match(calls.chat[0].messages[0].content, /spoken aloud/);
+
+  const file = calls.uploads[0].get("file");
+  assert.equal(file.type, "audio/ogg; codecs=opus");
+  assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 4).toString(), "OggS");
+  assert.equal(calls.sent.length, 1);
+  assert.equal(calls.sent[0].type, "audio");
+  assert.deepEqual(calls.sent[0].audio, { id: "spoken-1", voice: true });
+
+  const stored = await prisma.message.findFirst({
+    where: { conversationId: chat.conversation.id, direction: "outbound" },
+  });
+  assert.equal(stored.type, "audio");
+  assert.equal(stored.text, "We are open until 5.");
+
+  await processInboundEvent(chat.event);
+  assert.equal(calls.speech.length, 1);
+  assert.equal(calls.sent.length, 1);
+});
+
+test("replies stay written when speech is off, fails, or would not make sense", async (t) => {
+  const cases = [
+    { on: false, network: {}, speech: 0 },
+    { on: true, network: { speechStatus: 429 }, speech: 1 },
+    { on: true, network: { reply: "Book at https://example.com" }, speech: 0 },
+    { on: true, network: {}, baseUrl: "https://api.openai.com/v1", speech: 0 },
+  ];
+  for (const { on, network, baseUrl, speech } of cases) {
+    const chat = await setup(t, baseUrl ? { baseUrl } : {});
+    if (on) await speakReplies(chat);
+    const calls = fakeNetwork(t, { heard: "Hello", ...network });
+    await processInboundEvent(chat.event);
+    assert.equal(calls.speech.length, speech);
+    assert.equal(calls.sent.length, 1);
+    assert.equal(calls.sent[0].type, "text");
+  }
+});
+
+test("a typed message gets a typed reply even with voice replies on", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  await prisma.message.update({ where: { id: chat.message.id }, data: { type: "text", text: "Hi", media: undefined } });
+  const calls = fakeNetwork(t, { heard: "" });
+  await processInboundEvent({ ...chat.event, text: "Hi" });
+  assert.equal(calls.speech.length, 0);
+  assert.equal(calls.sent[0].type, "text");
+});
+
+test("nothing is sent if a person takes over while the reply is being spoken", async (t) => {
+  const chat = await setup(t);
+  await speakReplies(chat);
+  const calls = fakeNetwork(t, {
+    heard: "Hello",
+    onSpeak: () => prisma.conversation.update({ where: { id: chat.conversation.id }, data: { mode: "human" } }),
+  });
+  await processInboundEvent(chat.event);
+  assert.equal(calls.speech.length, 1);
+  assert.equal(calls.sent.length, 0);
+});
+
+test("only words worth hearing are spoken", () => {
+  assert.equal(speakable("*Yes!* We open at 9 \u{1F60A}"), "Yes! We open at 9");
+  assert.equal(speakable("- Cut 300\n- Colour 900"), null);
+  assert.equal(speakable("Write to hello@example.com"), null);
+  assert.equal(speakable("a".repeat(601)), null);
+  assert.equal(speakable("\u{1F60A}"), null);
+});
+
+test("the voice file is well-formed Ogg Opus with the right length", () => {
+  const file = encodeOggOpus(Buffer.alloc(24_000 * 2 * 3 + 274));
+  const pages = [];
+  for (let at = 0; at < file.length; ) {
+    assert.equal(file.toString("latin1", at, at + 4), "OggS");
+    const count = file[at + 26];
+    const body = file.subarray(at + 27, at + 27 + count).reduce((sum, size) => sum + size, 0);
+    pages.push({ flags: file[at + 5], granule: Number(file.readBigUInt64LE(at + 6)), sequence: file.readUInt32LE(at + 18) });
+    at += 27 + count + body;
+  }
+  assert.deepEqual(pages.map((page) => page.sequence), pages.map((_, index) => index));
+  assert.equal(pages[0].flags, 2);
+  assert.equal(pages.at(-1).flags, 4);
+  assert.equal(pages.at(-1).granule, (24_000 * 3 + 137) * 2 + 312);
 });

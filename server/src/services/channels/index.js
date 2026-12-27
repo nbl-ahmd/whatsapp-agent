@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { CHANNEL } from "../../lib/constants.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
+import { canSpeak } from "../ai/speech.js";
 import { getAiConfig } from "../settings/index.js";
 
 /**
@@ -10,14 +11,17 @@ import { getAiConfig } from "../settings/index.js";
  */
 
 const SWITCHES = Object.freeze({
-  [CHANNEL.WHATSAPP]: ["ai", "automations"],
+  [CHANNEL.WHATSAPP]: ["ai", "automations", "voiceReplies"],
   [CHANNEL.INSTAGRAM]: ["ai", "automations", "comments"],
 });
 
-/** A switch nobody has touched is on, which is how channels behaved before. */
+/** These cost extra, so somebody has to choose them. */
+const OFF_UNTIL_CHOSEN = new Set(["voiceReplies"]);
+
+/** Any other switch nobody has touched is on, which is how channels behaved before. */
 function switchesFrom(settings, channel) {
   const saved = settings?.channels?.[channel] ?? {};
-  return Object.fromEntries(SWITCHES[channel].map((key) => [key, saved[key] !== false]));
+  return Object.fromEntries(SWITCHES[channel].map((key) => [key, OFF_UNTIL_CHOSEN.has(key) ? saved[key] === true : saved[key] !== false]));
 }
 
 function requireChannel(channel) {
@@ -107,7 +111,7 @@ export async function getChannelOverview({ organizationId }) {
     ).length;
 
   return {
-    ai: { ready: ai.ready, activeAgent: activeAgents > 0 },
+    ai: { ready: ai.ready, activeAgent: activeAgents > 0, canSpeak: canSpeak(ai) },
     whatsapp: {
       connected: numbers.length > 0,
       live: numbers.some((number) => number.providerMode === "meta"),

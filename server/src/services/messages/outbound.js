@@ -12,11 +12,13 @@ import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import {
+  sendAudio as sendWhatsAppAudio,
   sendDocument as sendWhatsAppDocument,
   sendImage as sendWhatsAppImage,
   sendInteractive as sendWhatsAppInteractive,
   sendTemplate as sendWhatsAppTemplate,
   sendText as sendWhatsAppText,
+  uploadVoice as uploadWhatsAppVoice,
 } from "../whatsapp/service.js";
 import { markMessageFailed, markMessageSent, persistOutboundMessage } from "./service.js";
 
@@ -38,6 +40,7 @@ export const MESSAGE_TYPES = Object.freeze([
   "text",
   "image",
   "document",
+  "audio",
   "template",
   "interactive",
 ]);
@@ -81,6 +84,21 @@ async function resolveContext({ organizationId, phoneNumberId }) {
     throw new NotFoundError("WhatsApp phone number not found for this organization");
   }
   return context;
+}
+
+/** Give Meta a recording to send later. Returns its media id, or null in practice mode. */
+export async function uploadVoice({ organizationId, phoneNumberId, audio }) {
+  const context = await resolveContext({ organizationId, phoneNumberId });
+  if (isBlockedNumber(context)) throw new ValidationError("This number is blocked on this server");
+  if (context.providerMode === PROVIDER_MODE.SIMULATOR) return null;
+  const meta = await getMetaConfig({ organizationId });
+  return uploadWhatsAppVoice({
+    phoneNumberId: context.phoneNumberId,
+    accessToken: resolveAccessToken(context.whatsappAccount, meta.accessToken),
+    audio,
+    baseUrl: meta.graphApiBaseUrl,
+    version: meta.graphApiVersion,
+  });
 }
 
 function simulateDelivery(context) {
@@ -432,7 +450,7 @@ function requireMedia(media, type) {
  *   organizationId: string,
  *   phoneNumberId: string,
  *   to: string,
- *   type?: "text"|"image"|"document"|"template"|"interactive",
+ *   type?: "text"|"image"|"document"|"audio"|"template"|"interactive",
  *   text?: string,
  *   previewUrl?: boolean,
  *   media?: { link?: string, id?: string, caption?: string, filename?: string },
@@ -514,6 +532,23 @@ export async function sendMessage({
                 baseUrl,
                 version,
               }),
+      });
+    }
+
+    case "audio": {
+      const { link, id } = requireMedia(media, type);
+      const voice = media.voice === true;
+      return deliver({
+        idempotencyKey,
+        organizationId,
+        phoneNumberId,
+        to: recipient,
+        type,
+        // What was said, for the inbox and the AI. WhatsApp sends only the sound.
+        text: text ?? undefined,
+        media: { link, id, voice },
+        send: ({ accessToken, phoneNumberId: from, to: target, baseUrl, version }) =>
+          sendWhatsAppAudio({ phoneNumberId: from, accessToken, to: target, link, id, voice, baseUrl, version }),
       });
     }
 

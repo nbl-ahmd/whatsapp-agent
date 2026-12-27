@@ -67,6 +67,8 @@ test("switches start on, and turning AI off silences it but not the medical hand
   assert.deepEqual(await getChannelSwitches({ organizationId, channel: "whatsapp" }), {
     ai: true,
     automations: true,
+    // Costs extra, so it waits to be chosen.
+    voiceReplies: false,
   });
 
   await updateChannelSwitches({ organizationId, channel: "whatsapp", data: { ai: false } });

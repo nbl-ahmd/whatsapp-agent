@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Bot, CircleAlert, MessageCircleReply, MessageSquareQuote, Zap } from "lucide-react";
+import { ArrowRight, Bot, CircleAlert, MessageCircleReply, MessageSquareQuote, Mic, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
@@ -40,6 +40,19 @@ function featuresFor(channel, state, ai) {
       link: "Manage replies",
     },
   ];
+  if (channel === "whatsapp") {
+    features.push({
+      key: "voiceReplies",
+      icon: Mic,
+      title: "Voice replies",
+      body: "Answer a voice message with a voice message. Typed messages, links and lists still get text. This uses your AI key and may cost extra.",
+      problem: ai.canSpeak
+        ? null
+        : { text: "This needs a Google AI key. Until then, replies are text.", href: "/settings/ai", label: "AI provider" },
+      href: "/ai-agents",
+      link: "Edit agent",
+    });
+  }
   if (channel === "instagram") {
     features.push({
       key: "comments",

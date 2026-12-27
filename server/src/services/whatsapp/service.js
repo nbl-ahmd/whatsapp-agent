@@ -62,6 +62,30 @@ export async function sendDocument({ phoneNumberId, accessToken, to, link, id, f
   return { externalMessageId: extractMessageId(response), response };
 }
 
+export async function uploadVoice({ phoneNumberId, accessToken, audio, ...options }) {
+  const response = await metaClient.uploadMedia(
+    phoneNumberId,
+    { data: audio, type: "audio/ogg; codecs=opus", filename: "voice.ogg" },
+    { ...options, accessToken },
+  );
+  return response?.id ?? null;
+}
+
+export async function sendAudio({ phoneNumberId, accessToken, to, link, id, voice = false, ...options }) {
+  const response = await metaClient.sendMessage(
+    phoneNumberId,
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "audio",
+      audio: { ...(id ? { id } : { link }), ...(voice ? { voice: true } : {}) },
+    },
+    { ...options, accessToken },
+  );
+  return { externalMessageId: extractMessageId(response), response };
+}
+
 export async function sendInteractive({ phoneNumberId, accessToken, to, interactive, ...options }) {
   const response = await metaClient.sendMessage(
     phoneNumberId,

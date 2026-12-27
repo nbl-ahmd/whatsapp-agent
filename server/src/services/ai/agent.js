@@ -10,6 +10,7 @@ import { listConversationMessages } from "../messages/service.js";
 import { sendToConversation } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
+import { prepareVoiceReply, SPOKEN_STYLE, willSpeak } from "./voice-reply.js";
 import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
 import { env } from "../../config/env.js";
 import { getChannelSwitches } from "../channels/index.js";
@@ -253,11 +254,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     permission: tool.permission,
   }));
 
+  const trigger = unanswered.at(-1);
+  const spoken = willSpeak({ conversation, trigger, switches, config: aiConfig });
+  const instructions = await buildSystemContent({ agent, organization, contact, conversation, history });
   const messages = [
-    {
-      role: "system",
-      content: await buildSystemContent({ agent, organization, contact, conversation, history }),
-    },
+    { role: "system", content: spoken ? `${instructions}\n\n${SPOKEN_STYLE}` : instructions },
     ...history.map((message) => ({
       role: message.direction === "inbound" ? "user" : "assistant",
       content: contentOf(message),
@@ -328,6 +329,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
   }
 
+  // Buttons the AI asked for need a written message. Speaking takes a while, so
+  // it happens before the check below.
+  const voice =
+    spoken && finalText && !choices.length
+      ? await prepareVoiceReply({ organizationId, conversation, text: finalText, config: aiConfig })
+      : null;
+
   // A human may have taken over while the agent was thinking. When the agent
   // handed off itself, the customer still needs to hear that it did.
   const fresh = await getConversation({ organizationId, conversationId });
@@ -341,12 +349,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       conversation,
       contact,
       text: finalText,
+      ...(voice ? { type: "audio", media: voice } : {}),
       // A hand-off ends the chat with the AI, so offer no further options.
       choices: handedOff
         ? []
         : choices.length
           ? choices
-          : openingChoicesFor({ agent, history, triggerText: unanswered.at(-1)?.text }),
+          : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
       idempotencyKey: replyKey,
     });
     sentMessage = message;
@@ -364,6 +373,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       model: agent.model,
       triggerMessageId,
       replied: Boolean(sentMessage),
+      spoken: sentMessage?.type === "audio",
       text: finalText || null,
       toolCalls,
     },
