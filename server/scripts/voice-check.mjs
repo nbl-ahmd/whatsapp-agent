@@ -28,7 +28,9 @@ function askSecret(question) {
           process.stdin.setRawMode?.(false);
           process.stdin.pause();
           process.stdout.write("\n");
-          resolve(typed.trim());
+          // Drop what terminals add around a paste, and quotes or spaces copied along.
+          // eslint-disable-next-line no-control-regex
+          resolve(typed.replace(/\u001b\[\d+~/g, "").replace(/["'\s]/g, ""));
           return;
         }
         typed = key === "\u007f" ? typed.slice(0, -1) : typed + key;
@@ -56,7 +58,21 @@ function wav(pcm) {
 }
 
 const apiKey = await askSecret("Paste the Google AI key (it stays hidden), then press Return: ");
-if (!apiKey) process.exit(1);
+// Says enough to spot a bad paste without showing any of the key.
+console.log(`Received ${apiKey.length} characters.`);
+if (!/^(AIza|AQ\.)[\w.-]+$/.test(apiKey)) {
+  console.log("That does not look like a Google AI key, which starts with AIza or AQ. Trying it anyway.");
+}
+const check = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", {
+  headers: { "x-goog-api-key": apiKey },
+  signal: AbortSignal.timeout(15_000),
+}).catch((error) => ({ ok: false, status: error.message }));
+if (!check.ok) {
+  const reason = (await check.json?.().catch(() => null))?.error?.message;
+  console.log(`Google did not accept the key (${check.status}): ${reason ?? "no reason given"}`);
+  process.exit(1);
+}
+console.log("Google accepted the key.");
 mkdirSync(FOLDER, { recursive: true });
 
 async function sample(name, make) {
