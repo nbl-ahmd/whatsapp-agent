@@ -13,7 +13,6 @@ const INSTRUCTION =
 // The transcript may trail the sound, and the end-of-turn signal can wait for
 // the audio to be "played", which nobody is doing here.
 const SETTLE_MS = 1_500;
-const SAME_WORDS = 0.8;
 
 // Without a language, Google's voices speak with an American accent.
 const LANGUAGES = [
@@ -23,31 +22,28 @@ const LANGUAGES = [
   ["ar", /\p{Script=Arabic}/u],
 ];
 
-const letters = (text) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
-const numbers = (text) => (text.match(/\d+/g) ?? []).join(" ");
+// Two ways of typing the same Malayalam sound: ൾ and ള്, and a final short u.
+const CHILLU = { "ൺ": "ണ്", "ൻ": "ന്", "ർ": "ര്", "ൽ": "ല്", "ൾ": "ള്", "ൿ": "ക്" };
 
-function pairs(text) {
-  const counts = new Map();
-  for (let at = 0; at < text.length - 1; at += 1) {
-    const pair = text.slice(at, at + 2);
-    counts.set(pair, (counts.get(pair) ?? 0) + 1);
-  }
-  return counts;
-}
+const letters = (text) =>
+  text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[ൺൻർൽൾൿ]/g, (letter) => CHILLU[letter])
+    .replaceAll("ു്", "്")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
-/** Did the voice say this text? Spelling may differ a little; figures may not. */
+/**
+ * Did the voice say exactly this? One letter can turn five o'clock into half
+ * past, or "open" into "not open", so only typing differences are forgiven.
+ */
 export function saidTheSame(text, heard) {
-  if (numbers(text) !== numbers(heard)) return false;
-  const [a, b] = [letters(text), letters(heard)];
-  if (a === b) return a.length > 0;
-  const [left, right] = [pairs(a), pairs(b)];
-  let shared = 0;
-  for (const [pair, count] of left) shared += Math.min(count, right.get(pair) ?? 0);
-  return (2 * shared) / (a.length + b.length - 2) >= SAME_WORDS;
+  const words = letters(text);
+  return words.length > 0 && words === letters(heard);
 }
 
 /** @returns {Promise<Buffer>} 16-bit mono PCM at 24 kHz. */
-export async function readAloud({ text, apiKey, model, voice, timeoutMs }) {
+export async function readAloud({ text, apiKey, model, voice, timeoutMs, onHeard }) {
   if (typeof WebSocket === "undefined") throw new ExternalServiceError("The backup voice needs Node 22 or newer");
   const languageCode = LANGUAGES.find(([, script]) => script.test(text))?.[0];
 
@@ -108,6 +104,7 @@ export async function readAloud({ text, apiKey, model, voice, timeoutMs }) {
   });
 
   if (!audio.length) throw new ExternalServiceError("The backup voice returned no audio");
+  onHeard?.(heard);
   if (!saidTheSame(text, heard)) throw new ExternalServiceError("The backup voice changed the words");
   return audio;
 }

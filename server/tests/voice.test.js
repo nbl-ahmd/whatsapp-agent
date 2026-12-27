@@ -451,12 +451,20 @@ test("the backup voice does not wait for playback, and gives up on silence", asy
   await assert.rejects(read(50), /too long/);
 });
 
-test("spelling may drift in what the backup voice said, but not words or figures", () => {
-  assert.ok(saidTheSame("We're open, until 5.", "were open until 5"));
+test("the backup voice may be spelled differently, but must say the same words", () => {
+  assert.ok(saidTheSame("We're open, until 5 p.m.", "we're open until 5 PM"));
   assert.ok(saidTheSame("ഇങ്ങള് നാളെ രാവിലെ വന്നോളീ", "ഇങ്ങൾ നാളെ രാവിലെ വന്നോളീ."));
-  assert.ok(!saidTheSame("A haircut is 300 rupees", "A haircut is 800 rupees"));
-  assert.ok(!saidTheSame("Are you open on Sunday?", "Yes, we are open every day of the week!"));
-  assert.ok(!saidTheSame("Hello", ""));
+  for (const [text, heard] of [
+    ["We are not open on Sunday", "We are open on Sunday"],
+    ["A haircut costs three hundred rupees", "A haircut costs eight hundred rupees"],
+    ["A haircut is 300 rupees", "A haircut is 800 rupees"],
+    ["ഹെയർകട്ടിന് മുന്നൂറ് രൂപയാണ് ഇപ്പോ", "ഹെയർകട്ടിന് എണ്ണൂറ് രൂപയാണ് ഇപ്പോ"],
+    ["ഞായറാഴ്ച ഞമ്മള് രാവിലെ തുറക്കും", "ഞായറാഴ്ച ഞമ്മള് രാവിലെ തുറക്കില്ല"],
+    ["വൈകിട്ട് അഞ്ച് വരെ ഇണ്ടാവും", "വൈകിട്ട് അഞ്ചര വരെ ഇണ്ടാവും"],
+    ["Hello", ""],
+  ]) {
+    assert.ok(!saidTheSame(text, heard), `${text} / ${heard}`);
+  }
 });
 
 test("Malayalam is written the way people in Kozhikode speak, and read by the fuller model", async (t) => {

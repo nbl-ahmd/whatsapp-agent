@@ -22,13 +22,14 @@ const ROUNDS = 2;
 const PAUSE_MS = 2_000;
 // The customer is waiting, so all the attempts together get this long.
 const TOTAL_MS = 25_000;
-const ATTEMPT_MS = 12_000;
+const ATTEMPT_MS = 8_000;
 
 export function canSpeak(config) {
   return Boolean(config?.ready) && URL.canParse(config.baseUrl) && new URL(config.baseUrl).hostname === GOOGLE_HOST;
 }
 
-async function requestSpeech({ text, config, model, timeoutMs }) {
+/** One request to a speech model. @returns {Promise<Buffer>} 16-bit mono PCM at 24 kHz. */
+export async function requestSpeech({ text, config, model, voice = VOICE, timeoutMs }) {
   const response = await fetch(`https://${GOOGLE_HOST}/v1beta/interactions`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
@@ -43,7 +44,7 @@ async function requestSpeech({ text, config, model, timeoutMs }) {
         },
       ],
       response_format: { type: "audio", mime_type: "audio/l16", sample_rate: SAMPLE_RATE },
-      generation_config: { speech_config: [{ voice: VOICE }] },
+      generation_config: { speech_config: [{ voice }] },
       // Google would otherwise keep a copy of the customer's answer.
       store: false,
     }),

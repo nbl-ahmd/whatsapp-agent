@@ -22,7 +22,7 @@ If they spoke Malayalam:
 - Use natural Malabar forms where they fit, such as ഇങ്ങള് for നിങ്ങൾ, ഞമ്മള് for നമ്മൾ, ണ്ട് for ഉണ്ട്, and വന്നോളീ for വരൂ. Keep it light, warm and respectful. Do not force slang into every word or use rude slang.
 - Keep the English words people really say, such as booking, time, haircut and price, written in Malayalam script.
 - Write every number, price, date and time as Malayalam words, because digits are often read out wrong. Never change the amount.
-Example of the tone: "ഞായറാഴ്ച ഞമ്മള് തുറക്കുന്ന്ണ്ട്. രാവിലെ പത്ത് മണി തൊട്ട് വൈന്നേരം അഞ്ച് മണി വരെ ഇണ്ടാവും, ഇങ്ങള് വന്നോളീ." It shows tone only: take the facts from the business's own information.`;
+Example of the tone: "ഹലോ, എന്താ ഇങ്ങക്ക് വേണ്ടേ? പറഞ്ഞോളീ, ഞമ്മക്ക് നോക്കാം."`;
 
 /** Will this reply be spoken? Decided before the AI writes, so it can write for the ear. */
 export function willSpeak({ conversation, trigger, switches, config }) {
