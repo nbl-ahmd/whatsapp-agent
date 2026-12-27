@@ -54,22 +54,25 @@ const plainDigits = (text) =>
     })
     .replace(/(?<=\d),(?=\d)/g, "");
 
+/** The number on its own, so 9 is not found in 19 or 2,900. */
+const shows = (text, number) => new RegExp(`(?<![\\d.])0?${String(number).replace(".", "\\.")}(?!\\d)`).test(text);
+
 /**
- * A "yes" counts only once the customer has seen the exact total. If no recent
- * message of ours shows it, the first try is refused with the words to say, and
+ * A "yes" counts only once the customer has seen the exact total and the day.
+ * If no recent message of ours shows both, the first try is refused with the words to say, and
  * the same booking goes through on the customer's next message.
  */
-async function requireQuoted({ quote: { total, summary }, context }) {
+async function requireQuoted({ quote: { total, date, summary }, context }) {
   const { organizationId, conversationId, replyKey } = context;
-  if (!total) return;
   const said = await prisma.message.findMany({
     where: { organizationId, conversationId, direction: "outbound", text: { not: null } },
     orderBy: { createdAt: "desc" },
     take: 6,
     select: { text: true },
   });
-  const amount = new RegExp(`(?<![\\d.])${String(total).replace(".", "\\.")}(?!\\d)`);
-  if (said.some(({ text }) => amount.test(plainDigits(text)))) return;
+  const dayOfMonth = Number(date.slice(-2));
+  const told = said.map(({ text }) => plainDigits(text));
+  if (told.some((text) => shows(text, dayOfMonth) && (!total || shows(text, total)))) return;
 
   const conversation = await getConversation({ organizationId, conversationId });
   const earlier = conversation?.variables?.[QUOTE];
@@ -80,7 +83,7 @@ async function requireQuoted({ quote: { total, summary }, context }) {
     variables: { [QUOTE]: { summary, replyKey: replyKey ?? null } },
   });
   throw new ValidationError(
-    `Nothing is booked or changed yet: the customer has not been told the total. Tell them this and ask for a yes: ${summary}`,
+    `Nothing is booked or changed yet: the customer has not been told the day and total. Tell them this and ask for a yes: ${summary}`,
   );
 }
 

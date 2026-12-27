@@ -311,12 +311,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   let choices = [];
   let nudged = false;
 
-  for (let step = 0; step < MAX_STEPS; step += 1) {
+  // Asking again for a blank reply gets a turn of its own.
+  for (let step = 0; step < MAX_STEPS + (nudged ? 1 : 0); step += 1) {
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
       // The last turn must be words, or the customer would hear nothing.
-      toolChoice: nudged || step === MAX_STEPS - 1 ? "none" : "auto",
+      toolChoice: nudged || step >= MAX_STEPS - 1 ? "none" : "auto",
       model: agent.model,
       temperature: agent.temperature ?? undefined,
       maxTokens: agent.maxTokens ?? undefined,
@@ -328,6 +329,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       // Small models sometimes go blank after a tool. Ask once more.
       if (finalText || nudged || !toolCalls.length || toolCalls.some(endsTurn)) break;
       nudged = true;
+      logger.warn("AI wrote a blank reply; asking again", { conversationId, finishReason: completion.finishReason });
       messages.push({ role: "user", content: WRITE_NOW });
       continue;
     }
@@ -400,7 +402,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
         ? []
         : choices.length
           ? choices
-          : toolCalls.length
+          : toolCalls.length && !GREETING.test(trigger?.text ?? "")
             ? [] // The reply is about something specific by now.
             : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
       idempotencyKey: replyKey,
@@ -471,6 +473,8 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
   try {
     return await runAgentForConversation({ organizationId, conversationId, triggerMessageId: messageId });
   } catch (error) {
+    // Someone may have taken over while the AI was failing; do not talk over them.
+    const before = await getConversation({ organizationId, conversationId }).catch(() => null);
     logger.error("AI agent failed; handing off to a human", {
       conversationId,
       error: error?.message,
@@ -491,7 +495,7 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
       metadata: { error: error?.message, handedOff: true },
     });
 
-    await tellFailed({ organizationId, conversationId, messageId });
+    if (before?.mode === CONVERSATION_MODE.AI) await tellFailed({ organizationId, conversationId, messageId });
     return { skipped: "error", error: error?.message, handedOff: true };
   }
 }

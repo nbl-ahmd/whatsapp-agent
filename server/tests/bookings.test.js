@@ -277,7 +277,7 @@ test("the AI checks, books and answers a filled-in form in one turn", async (t) 
   const { organizationId, contact, conversation, say } = await setUp(t);
   await addAgent(organizationId, ["check_availability", "create_booking"]);
   const args = { service: "Garden Cottage", date: day(5), guests: 2 };
-  await say({ direction: "outbound", text: "Garden Cottage is ₹5,000 for one night." });
+  await say({ direction: "outbound", text: `Garden Cottage is ₹5,000 for one night from ${Number(day(5).slice(-2))}.` });
   const message = await say({
     type: "flow",
     interactive: { nfm_reply: { name: "flow", response_json: JSON.stringify({ date: args.date, guests: 2 }) } },
@@ -320,13 +320,40 @@ test("nothing is booked until the customer has been told the total", async (t) =
   assert.equal(await prisma.booking.count({ where: { organizationId } }), 0);
 
   // Said in Malayalam digits.
-  await say({ direction: "outbound", text: "ആകെ ₹൧,൬൦൦. ബുക്ക് ചെയ്യട്ടെ?" });
+  await say({ direction: "outbound", text: `${Number(day(5).slice(-2))}-ന് ആകെ ₹൧,൬൦൦. ബുക്ക് ചെയ്യട്ടെ?` });
   assert.ok((await book("ai:3")).reference);
 
   // A total spoken only in words still goes through on the next message.
   await assert.rejects(book("ai:4", { guests: 4, time: "07:00", date: day(6) }), /booked or changed yet/);
   await say({ direction: "outbound", text: "Three thousand two hundred in total, shall I?" });
   assert.ok((await book("ai:5", { guests: 4, time: "07:00", date: day(6) })).reference);
+});
+
+test("a move at the same price, and a free table, still need the day to be said", async (t) => {
+  const { organizationId, contact, conversation, say } = await setUp(t, {
+    ...SETTINGS,
+    services: [
+      ...SETTINGS.services,
+      { name: "Dinner", kind: "slot", price: 0, capacity: 4, maxGuests: 6, times: ["19:00"] },
+    ],
+  });
+  const context = (replyKey) => ({ organizationId, contactId: contact.id, conversationId: conversation.id, replyKey });
+  const run = (name, replyKey, args) => executeTool({ name, args, context: context(replyKey), permissions: ["write"] });
+  const { booking } = await createBooking({
+    organizationId,
+    contactId: contact.id,
+    args: { service: "Garden Cottage", date: day(5), guests: 2 },
+  });
+  await say({ direction: "outbound", text: "Booked. The total is ₹5,000." });
+  const move = { reference: booking.reference, date: day(12) };
+  await assert.rejects(run("change_booking", "ai:1", move), /booked or changed yet/);
+  assert.equal((await run("change_booking", "ai:2", move)).reference, booking.reference);
+  assert.match((await run("change_booking", "ai:3", move)).note, /nothing changed/);
+
+  const dinner = { service: "Dinner", date: day(7), time: "19:00", guests: 2 };
+  await assert.rejects(run("create_booking", "ai:4", dinner), /free to reserve/);
+  await say({ direction: "outbound", text: `Dinner on ${Number(day(7).slice(-2))} at 7 pm, free to reserve. Shall I?` });
+  assert.ok((await run("create_booking", "ai:5", dinner)).reference);
 });
 
 test("bold is written the way each app shows it", () => {
@@ -365,6 +392,38 @@ test("a blank reply after a tool is asked for again, without the opening buttons
   assert.equal(result.text, "Two rooms are free.");
   const sent = await prisma.message.findUnique({ where: { id: result.messageId } });
   assert.equal(sent.type, "text");
+});
+
+test("a blank on the very last step still gets another turn", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["check_availability"]);
+  const message = await say({ text: "what is free?" });
+  let turn = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    turn += 1;
+    return turn < 6 ? call("check_availability", { date: day(3) }) : words(turn === 6 ? "" : "Two rooms.");
+  });
+  const result = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.deepEqual([result.text, turn], ["Two rooms.", 7]);
+});
+
+test("a greeting keeps its opening buttons even when the AI looks something up", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  const agent = await addAgent(organizationId, ["get_contact"]);
+  await prisma.aIAgent.update({ where: { id: agent.id }, data: { settings: { openingChoices: ["Prices"] } } });
+  const message = await say({ text: "Hi" });
+  const answers = [call("get_contact"), words("Welcome!")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  const { messageId } = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.equal((await prisma.message.findUnique({ where: { id: messageId } })).type, "interactive");
 });
 
 test("when the AI breaks, the chat goes to a person and the customer is told once", async (t) => {

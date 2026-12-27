@@ -114,6 +114,7 @@ async function openAiCompletion({
       // Gemini puts a thought signature here and rejects the next turn without it.
       ...(call.extra_content ? { extraContent: call.extra_content } : {}),
     })),
+    finishReason: data?.choices?.[0]?.finish_reason ?? null,
     usage: data?.usage ?? null,
     raw: message,
   };

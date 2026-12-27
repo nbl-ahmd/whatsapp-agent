@@ -190,9 +190,9 @@ function quote({ settings, zone, service, args, now }) {
     wanted.nights ? `${spoken(wanted.date)} to ${spoken(addDays(wanted.date, wanted.nights))}` : spoken(wanted.date),
     wanted.nights ? null : args.time,
     `${wanted.guests} guest${wanted.guests === 1 ? "" : "s"}`,
-    `total ${money(wanted.total, settings.currency)}`,
+    wanted.total ? `total ${money(wanted.total, settings.currency)}` : "free to reserve",
   ];
-  return { total: wanted.total, summary: parts.filter(Boolean).join(", ") };
+  return { total: wanted.total, date: wanted.date, summary: parts.filter(Boolean).join(", ") };
 }
 
 // No letters or digits that sound or look alike when read out.
