@@ -332,7 +332,7 @@ model Conversation {
 
   organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact        Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  phoneNumber    WhatsAppPhoneNumber? @relation(fields: [phoneNumberId], references: [id], onDelete: Cascade)
+  phoneNumber    WhatsAppPhoneNumber? @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
   instagramAccount InstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
   assignedUser   User?               @relation("AssignedAgent", fields: [assignedUserId], references: [id], onDelete: SetNull)
   messages       Message[]
@@ -375,7 +375,7 @@ model Message {
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   contact      Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  phoneNumber  WhatsAppPhoneNumber? @relation(fields: [phoneNumberId], references: [id], onDelete: Cascade)
+  phoneNumber  WhatsAppPhoneNumber? @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
   instagramAccount InstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, createdAt])

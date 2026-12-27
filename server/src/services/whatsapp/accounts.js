@@ -400,7 +400,10 @@ export async function connectMetaNumber({
   return serializePhoneNumber(phoneNumber);
 }
 
-/** Disconnect a number and remove its account once it has no numbers left. */
+/**
+ * Disconnect a number and remove its account once it has no numbers left. The
+ * database keeps the chats and only clears their link to the number.
+ */
 export async function removePhoneNumber({ organizationId, id, req = null }) {
   const record = await prisma.whatsAppPhoneNumber.findFirst({
     where: { id, organizationId },

@@ -595,6 +595,9 @@ export function sendToConversation({
     const send = typedByPerson || (message.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
     return run(() => send({ ...message, organizationId, conversationId: conversation.id }));
   }
+  if (!conversation.phoneNumberId) {
+    throw new ValidationError("This chat's WhatsApp number was disconnected. You can read it, but not reply here.");
+  }
   const { choices, ...rest } = message;
   const options = normalizeChoices(choices);
   const asButtons =
