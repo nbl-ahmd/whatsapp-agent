@@ -451,7 +451,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
           </div>
           <div className="relative w-full space-y-1.5 sm:w-56">
             <Label htmlFor="templates-search">Search</Label>
-            <Search className="pointer-events-none absolute left-2.5 top-[34px] size-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute bottom-2 left-2.5 size-4 text-muted-foreground" />
             <Input
               id="templates-search"
               value={search}
@@ -506,9 +506,9 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
                 return (
                   <li key={template.id} className="rounded-xl border p-3.5">
                     <div className="flex flex-wrap items-start gap-2">
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 basis-full sm:basis-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-mono text-sm font-semibold">{template.name}</p>
+                          <p className="font-mono text-sm font-semibold break-all">{template.name}</p>
                           <StatusBadge tone={templateStatusTone(template.status)}>
                             {template.status ?? "unknown"}
                           </StatusBadge>
