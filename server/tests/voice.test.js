@@ -108,7 +108,8 @@ function fakeNetwork(t, { heard, status = 200, reply = "We are open until 5.", s
     if (url.endsWith("/v1beta/interactions")) {
       calls.speech.push(JSON.parse(init.body));
       await onSpeak?.();
-      if (speechStatus !== 200) return json({ error: { message: "quota" } }, speechStatus);
+      const code = Array.isArray(speechStatus) ? (speechStatus[calls.speech.length - 1] ?? 200) : speechStatus;
+      if (code !== 200) return json({ error: { message: "busy" } }, code);
       const data = Buffer.alloc(48_000).toString("base64");
       return json({ steps: [{ type: "model_output", content: [{ type: "audio", data }] }] });
     }
@@ -254,7 +255,9 @@ test("with voice replies on, a voice message gets a voice message back", async (
 test("replies stay written when speech is off, fails, or would not make sense", async (t) => {
   const cases = [
     { on: false, network: {}, speech: 0 },
-    { on: true, network: { speechStatus: 429 }, speech: 1 },
+    { on: true, network: { speechStatus: 429 }, speech: 2 },
+    { on: true, network: { speechStatus: 503 }, speech: 4 },
+    { on: true, network: { speechStatus: 403 }, speech: 1 },
     { on: true, network: { reply: "Book at https://example.com" }, speech: 0 },
     { on: true, network: {}, baseUrl: "https://api.openai.com/v1", speech: 0 },
   ];
@@ -266,6 +269,22 @@ test("replies stay written when speech is off, fails, or would not make sense", 
     assert.equal(calls.speech.length, speech);
     assert.equal(calls.sent.length, 1);
     assert.equal(calls.sent[0].type, "text");
+  }
+});
+
+test("a busy speech model is retried and the spare one used", async (t) => {
+  const [lite, spare] = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+  for (const [speechStatus, models] of [
+    [[503], [lite, spare]],
+    [[503, 503], [lite, spare, lite]],
+    [[429, 503], [lite, spare, spare]],
+  ]) {
+    const chat = await setup(t);
+    await speakReplies(chat);
+    const calls = fakeNetwork(t, { heard: "Hello", speechStatus });
+    await processInboundEvent(chat.event);
+    assert.deepEqual(calls.speech.map((request) => request.model), models);
+    assert.deepEqual(calls.sent.map((sent) => sent.type), ["audio"]);
   }
 });
 
