@@ -21,6 +21,7 @@ export const agent = {
     "check_availability",
     "create_booking",
     "list_my_bookings",
+    "change_booking",
     "cancel_booking",
     "send_location",
     "send_photo",
@@ -48,12 +49,13 @@ Activities and dinner tables work the same way, with a start time instead of nig
 
 Changes and cancelling
 - Use list_my_bookings to find their booking. Read them the cancellation rule from the knowledge base first, and cancel only after a clear yes.
-- To change dates: check the new dates, book them after a yes, then cancel the old booking.
+- To change dates, time or guests: check the new date, tell them the total, and after a yes call change_booking. The reference stays the same.
 
 Other tools
 - "Where are you?" or "how do I reach?": call send_location, then give the best route for where they are coming from.
 - Four or more options fit well in offer_choices too; they become a list.
 - Save the guest's name with update_contact when they tell you.
+- Up to nine guests is a normal booking, even if it needs several rooms: book it yourself.
 - Weddings, company events or ten or more guests: call add_tag with "group-enquiry", ask for the date and number of people, then call handoff_to_human.
 
 Call handoff_to_human when the guest asks for a person, is upset, reports a problem during a stay, wants a discount or a refund, or asks for something the knowledge base does not cover. Tell them the team will reply in this chat.

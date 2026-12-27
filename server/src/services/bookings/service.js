@@ -93,12 +93,13 @@ function requireRoom(service, guests, units) {
   }
 }
 
-function overlapping(client, { organizationId, service, from, to }) {
+function overlapping(client, { organizationId, service, from, to, exceptId }) {
   return client.booking.findMany({
     where: {
       organizationId,
       serviceKey: service.key,
       status: { in: HOLDING },
+      ...(exceptId ? { id: { not: exceptId } } : {}),
       startAt: { lt: to },
       endAt: { gt: from },
     },
@@ -107,8 +108,8 @@ function overlapping(client, { organizationId, service, from, to }) {
 }
 
 /** Places left: for a stay, on its fullest night. */
-async function freeForStay(client, { organizationId, service, wanted }) {
-  const taken = await overlapping(client, { organizationId, service, from: wanted.startAt, to: wanted.endAt });
+async function freeForStay(client, { organizationId, service, wanted, exceptId }) {
+  const taken = await overlapping(client, { organizationId, service, from: wanted.startAt, to: wanted.endAt, exceptId });
   const fullest = Math.max(
     ...wanted.spans.map(({ from, to }) =>
       taken.filter((row) => row.startAt < to && row.endAt > from).reduce((sum, row) => sum + row.units, 0),
@@ -117,9 +118,15 @@ async function freeForStay(client, { organizationId, service, wanted }) {
   return Math.max(0, service.capacity - fullest);
 }
 
-async function freeForSlot(client, { organizationId, service, startAt }) {
+async function freeForSlot(client, { organizationId, service, startAt, exceptId }) {
   const { _sum } = await client.booking.aggregate({
-    where: { organizationId, serviceKey: service.key, status: { in: HOLDING }, startAt },
+    where: {
+      organizationId,
+      serviceKey: service.key,
+      status: { in: HOLDING },
+      startAt,
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
     _sum: { units: true },
   });
   return Math.max(0, service.capacity - (_sum.units ?? 0));
@@ -173,7 +180,10 @@ export async function checkAvailability({ organizationId, args = {}, now = new D
 /** What a booking would be and cost, without checking that it is free. */
 export async function quoteBooking({ organizationId, args = {}, now = new Date() }) {
   const { settings, zone } = await loadOrganization(organizationId);
-  const service = requireService(settings, args.service);
+  return quote({ settings, zone, service: requireService(settings, args.service), args, now });
+}
+
+function quote({ settings, zone, service, args, now }) {
   const wanted = plan({ settings, zone, service, args, now });
   const parts = [
     `${wanted.units > 1 && !service.perPerson ? `${wanted.units} x ` : ""}${service.name}`,
@@ -284,6 +294,105 @@ export async function createBooking({
     if (result.booking.status === "confirmed") await scheduleReminder(result.booking);
   }
   return result;
+}
+
+/** The booking as it stands, with only what the customer wants changed. */
+function changedArgs({ booking, service, zone, args }) {
+  const from = localDate(zone, booking.startAt);
+  const clock = { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  const guests = args.guests ?? booking.guests;
+  return {
+    date: args.date ?? from,
+    guests,
+    // More or fewer guests may need another number of rooms.
+    ...(guests === booking.guests && !service.perPerson ? { units: booking.units } : {}),
+    ...(booking.kind === "stay"
+      ? { nights: args.nights ?? Math.round((Date.parse(localDate(zone, booking.endAt)) - Date.parse(from)) / DAY_MS) }
+      : { time: args.time ?? new Intl.DateTimeFormat("en-GB", clock).format(booking.startAt) }),
+  };
+}
+
+async function findForChange(client, { organizationId, contactId, args, now }) {
+  const { settings, zone } = await loadOrganization(organizationId, client);
+  const booking = await client.booking.findFirst({
+    where: { organizationId, contactId, reference: String(args.reference ?? "").trim().toUpperCase() },
+  });
+  if (!booking) throw new NotFoundError("Booking not found");
+  if (!HOLDING.includes(booking.status)) throw new ConflictError(`This booking is already ${booking.status}`);
+  if (booking.startAt <= now) throw new ConflictError("This booking has already started");
+  const service = settings.services.find(({ key }) => key === booking.serviceKey);
+  if (!service || service.kind !== booking.kind) throw new ConflictError("This can no longer be changed here");
+  return { settings, zone, booking, service, wantedArgs: changedArgs({ booking, service, zone, args }) };
+}
+
+/** What a changed booking would be and cost. */
+export async function quoteChange({ organizationId, contactId, args = {}, now = new Date() }) {
+  const { wantedArgs, ...rest } = await findForChange(prisma, { organizationId, contactId, args, now });
+  return quote({ ...rest, args: wantedArgs, now });
+}
+
+/** Move a booking to other dates, times or guests. It keeps its reference. */
+export async function changeBooking({ organizationId, contactId, args = {}, actor = "ai", now = new Date() }) {
+  const { before, booking } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+    const { settings, zone, booking: before, service, wantedArgs } = await findForChange(tx, {
+      organizationId,
+      contactId,
+      args,
+      now,
+    });
+    const wanted = plan({ settings, zone, service, args: wantedArgs, now });
+    let { startAt, endAt } = wanted;
+    const search = { organizationId, service, exceptId: before.id };
+    let left;
+    if (service.kind === "stay") {
+      left = await freeForStay(tx, { ...search, wanted });
+    } else {
+      if (!service.times.includes(wantedArgs.time)) {
+        throw new ValidationError(`${service.name} starts at: ${service.times.join(", ")}`);
+      }
+      startAt = zonedInstant(wanted.date, wantedArgs.time, zone);
+      endAt = new Date(startAt.getTime() + service.durationMinutes * 60_000);
+      if (startAt <= now) throw new ValidationError("That time has already passed today");
+      left = await freeForSlot(tx, { ...search, startAt });
+    }
+    const same =
+      +startAt === +before.startAt &&
+      +endAt === +before.endAt &&
+      wanted.units === before.units &&
+      wanted.guests === before.guests;
+    if (same) return { before, booking: before };
+    if (left < wanted.units) {
+      throw new ConflictError(left ? `Only ${left} left for that date` : "Fully booked for that date");
+    }
+    const booking = await tx.booking.update({
+      where: { id: before.id },
+      data: {
+        startAt,
+        endAt,
+        units: wanted.units,
+        guests: wanted.guests,
+        total: wanted.total,
+        currency: settings.currency,
+        status: settings.autoConfirm ? before.status : "requested",
+        reminderId: null,
+      },
+    });
+    return { before, booking };
+  });
+  if (booking === before) return { booking, changed: false };
+
+  if (before.reminderId) await cancelReminder({ organizationId, reminderId: before.reminderId }).catch(() => null);
+  await recordAudit({
+    organizationId,
+    actorType: actor,
+    action: "booking.changed",
+    entityType: "Booking",
+    entityId: booking.id,
+    metadata: { reference: booking.reference, from: before.startAt, to: booking.startAt },
+  });
+  if (booking.status === "confirmed") await scheduleReminder(booking);
+  return { booking, changed: true };
 }
 
 /**

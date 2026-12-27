@@ -5,11 +5,13 @@ import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { organizationTimezone } from "../../lib/timezone.js";
 import {
   cancelBooking,
+  changeBooking,
   checkAvailability,
   createBooking,
   describeBooking,
   listContactBookings,
   quoteBooking,
+  quoteChange,
 } from "../bookings/service.js";
 import { bookingSettings, findService, priceText } from "../bookings/settings.js";
 import { getConversation, setConversationVariables } from "../conversations/service.js";
@@ -57,9 +59,8 @@ const plainDigits = (text) =>
  * message of ours shows it, the first try is refused with the words to say, and
  * the same booking goes through on the customer's next message.
  */
-async function requireQuoted({ args, context }) {
+async function requireQuoted({ quote: { total, summary }, context }) {
   const { organizationId, conversationId, replyKey } = context;
-  const { total, summary } = await quoteBooking({ organizationId, args });
   if (!total) return;
   const said = await prisma.message.findMany({
     where: { organizationId, conversationId, direction: "outbound", text: { not: null } },
@@ -71,15 +72,15 @@ async function requireQuoted({ args, context }) {
   if (said.some(({ text }) => amount.test(plainDigits(text)))) return;
 
   const conversation = await getConversation({ organizationId, conversationId });
-  const quote = conversation?.variables?.[QUOTE];
-  if (quote?.summary === summary && quote.replyKey !== replyKey) return;
+  const earlier = conversation?.variables?.[QUOTE];
+  if (earlier?.summary === summary && earlier.replyKey !== replyKey) return;
   await setConversationVariables({
     organizationId,
     conversationId,
     variables: { [QUOTE]: { summary, replyKey: replyKey ?? null } },
   });
   throw new ValidationError(
-    `Not booked yet: the customer has not been told the total. Tell them this and ask for a yes: ${summary}`,
+    `Nothing is booked or changed yet: the customer has not been told the total. Tell them this and ask for a yes: ${summary}`,
   );
 }
 
@@ -115,7 +116,8 @@ export const bookingTools = [
       additionalProperties: false,
     },
     async execute({ args, context }) {
-      await requireQuoted({ args, context });
+      const { organizationId } = context;
+      await requireQuoted({ quote: await quoteBooking({ organizationId, args }), context });
       const { booking, existing } = await createBooking({
         organizationId: context.organizationId,
         contactId: context.contactId,
@@ -138,6 +140,34 @@ export const bookingTools = [
     async execute({ context }) {
       const [bookings, organization] = await Promise.all([listContactBookings(context), loadOrganization(context)]);
       return { bookings: bookings.map((booking) => describeBooking(booking, organizationTimezone(organization))) };
+    },
+  },
+  {
+    name: "change_booking",
+    description:
+      "Move one of this customer's own bookings to another date, time or number of guests. It keeps its reference. Give only what changes. Check the new date with check_availability first, and call it only after the customer clearly said yes to the change.",
+    permission: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        reference: { type: "string" },
+        date: { type: "string", description: "New first day, YYYY-MM-DD" },
+        nights: { type: "integer", description: "New number of nights, for stays only" },
+        time: { type: "string", description: "New start time HH:MM, for services with set times" },
+        guests: { type: "integer", description: "New total number of guests" },
+      },
+      required: ["reference"],
+      additionalProperties: false,
+    },
+    async execute({ args, context }) {
+      const { organizationId, contactId } = context;
+      await requireQuoted({ quote: await quoteChange({ organizationId, contactId, args }), context });
+      const { booking, changed } = await changeBooking({ organizationId, contactId, args });
+      const organization = await loadOrganization(context);
+      return {
+        ...describeBooking(booking, organizationTimezone(organization)),
+        note: changed ? "Moved. The reference is the same." : "It was already like this; nothing changed.",
+      };
     },
   },
   {

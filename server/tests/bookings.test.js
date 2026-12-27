@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { prisma } from "../src/db/prisma.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { zonedInstant } from "../src/lib/timezone.js";
-import { contentOf, plainBold, runAgentForConversation } from "../src/services/ai/agent.js";
+import { contentOf, handleInboundWithAgent, plainBold, runAgentForConversation } from "../src/services/ai/agent.js";
 import {
   cancelBooking,
+  changeBooking,
   checkAvailability,
   confirmBooking,
   createBooking,
@@ -225,6 +226,7 @@ test("with booking off the AI is given none of its tools or facts", () => {
   assert.equal(describeBookings({ settings: null }), "");
   assert.deepEqual([...unavailableBookingTools(null, "whatsapp")].sort(), [
     "cancel_booking",
+    "change_booking",
     "check_availability",
     "create_booking",
     "list_my_bookings",
@@ -312,9 +314,9 @@ test("nothing is booked until the customer has been told the total", async (t) =
       permissions: ["write"],
     });
   await say({ direction: "outbound", text: "Would you like a Sunset Cruise? It is ₹800 each, or 11,600 for all." });
-  await assert.rejects(book("ai:1"), /Not booked yet.*1,600/);
-  await assert.rejects(book("ai:1"), /Not booked yet/);
-  await assert.rejects(book("ai:2", { guests: 3 }), /Not booked yet.*2,400/);
+  await assert.rejects(book("ai:1"), /booked or changed yet.*1,600/);
+  await assert.rejects(book("ai:1"), /booked or changed yet/);
+  await assert.rejects(book("ai:2", { guests: 3 }), /booked or changed yet.*2,400/);
   assert.equal(await prisma.booking.count({ where: { organizationId } }), 0);
 
   // Said in Malayalam digits.
@@ -322,7 +324,7 @@ test("nothing is booked until the customer has been told the total", async (t) =
   assert.ok((await book("ai:3")).reference);
 
   // A total spoken only in words still goes through on the next message.
-  await assert.rejects(book("ai:4", { guests: 4, time: "07:00", date: day(6) }), /Not booked yet/);
+  await assert.rejects(book("ai:4", { guests: 4, time: "07:00", date: day(6) }), /booked or changed yet/);
   await say({ direction: "outbound", text: "Three thousand two hundred in total, shall I?" });
   assert.ok((await book("ai:5", { guests: 4, time: "07:00", date: day(6) })).reference);
 });
@@ -346,6 +348,63 @@ test("an AI that keeps calling tools is made to answer, and silence goes to a pe
     /wrote no answer/,
   );
   assert.deepEqual(choices, ["auto", "auto", "auto", "auto", "auto", "none"]);
+});
+
+test("a blank reply after a tool is asked for again, without the opening buttons", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  const agent = await addAgent(organizationId, ["check_availability"]);
+  await prisma.aIAgent.update({ where: { id: agent.id }, data: { settings: { openingChoices: ["Prices"] } } });
+  const message = await say({ text: "what is free?" });
+  const answers = [call("check_availability", { date: day(3) }), words(""), words("Two rooms are free.")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  const result = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.equal(result.text, "Two rooms are free.");
+  const sent = await prisma.message.findUnique({ where: { id: result.messageId } });
+  assert.equal(sent.type, "text");
+});
+
+test("when the AI breaks, the chat goes to a person and the customer is told once", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, []);
+  const message = await say({ text: "hello there" });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: { message: "bad" } }, { status: 400 }));
+  const run = () => handleInboundWithAgent({ organizationId, conversationId: conversation.id, messageId: message.id });
+  assert.equal((await run()).handedOff, true);
+  await run();
+  const sent = await prisma.message.findMany({ where: { organizationId, direction: "outbound" } });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /A person will reply/);
+  assert.equal((await prisma.conversation.findUnique({ where: { id: conversation.id } })).mode, "human");
+});
+
+test("moving a booking keeps its reference, checks space and does nothing twice", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const mine = { organizationId, contactId: contact.id };
+  const stay = { service: "Garden Cottage", nights: 2, guests: 2 };
+  const { booking } = await createBooking({ ...mine, args: { ...stay, date: day(5) } });
+  await createBooking({ ...mine, args: { ...stay, date: day(10), guests: 4 } });
+  const move = (args) => changeBooking({ ...mine, args: { reference: booking.reference.toLowerCase(), ...args } });
+
+  // Its own nights do not stand in the way.
+  const moved = await move({ date: day(6) });
+  assert.equal(moved.booking.reference, booking.reference);
+  assert.equal(moved.changed, true);
+  assert.equal((await move({ date: day(6) })).changed, false);
+  await assert.rejects(move({ date: day(9) }), /Fully booked/);
+  const bigger = await move({ guests: 3, nights: 1 });
+  assert.deepEqual([bigger.booking.units, Number(bigger.booking.total)], [2, 10000]);
+  assert.equal(await prisma.booking.count({ where: { organizationId } }), 2);
+
+  const other = await prisma.contact.create({ data: { organizationId, waId: "15550019" } });
+  await assert.rejects(changeBooking({ ...mine, contactId: other.id, args: { reference: booking.reference } }), /not found/);
+
+  const cruise = await createBooking({ ...mine, args: { service: "Sunset Cruise", date: day(5), time: "17:00", guests: 6 } });
+  const early = await changeBooking({ ...mine, args: { reference: cruise.booking.reference, time: "07:00", guests: 5 } });
+  assert.deepEqual([early.booking.units, Number(early.booking.total)], [5, 4000]);
 });
 
 test("a hand-off the AI leaves without words still tells the customer", async (t) => {

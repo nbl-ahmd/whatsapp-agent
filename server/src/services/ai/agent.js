@@ -31,7 +31,11 @@ export const descriptor = Object.freeze({
 const HISTORY_LIMIT = 12;
 // Checking, booking and showing something takes several tool calls in a row.
 const MAX_STEPS = 6;
+const WRITE_NOW = "[Note from the system, not the customer] The tools are done. Write your reply to the customer now.";
 const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
+
+/** Tools after which the customer has heard from us, or will. */
+const endsTurn = (call) => !call.failed && ["send_whatsapp_message", "handoff_to_human"].includes(call.name);
 
 /** Models write **bold**; WhatsApp uses single stars and Instagram has no bold. */
 export const plainBold = (text, channel) =>
@@ -305,13 +309,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const toolCalls = [];
   let finalText = "";
   let choices = [];
+  let nudged = false;
 
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
       // The last turn must be words, or the customer would hear nothing.
-      toolChoice: step === MAX_STEPS - 1 ? "none" : "auto",
+      toolChoice: nudged || step === MAX_STEPS - 1 ? "none" : "auto",
       model: agent.model,
       temperature: agent.temperature ?? undefined,
       maxTokens: agent.maxTokens ?? undefined,
@@ -320,7 +325,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 
     if (!completion.toolCalls?.length) {
       finalText = completion.text ?? "";
-      break;
+      // Small models sometimes go blank after a tool. Ask once more.
+      if (finalText || nudged || !toolCalls.length || toolCalls.some(endsTurn)) break;
+      nudged = true;
+      messages.push({ role: "user", content: WRITE_NOW });
+      continue;
     }
 
     messages.push({ role: "assistant", content: completion.text ?? "", toolCalls: completion.toolCalls });
@@ -391,7 +400,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
         ? []
         : choices.length
           ? choices
-          : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
+          : toolCalls.length
+            ? [] // The reply is about something specific by now.
+            : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
       idempotencyKey: replyKey,
     };
     if (voice?.media) {
@@ -434,6 +445,24 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   };
 }
 
+/** The customer should know a person will answer, even when the AI broke. */
+async function tellFailed({ organizationId, conversationId, messageId }) {
+  try {
+    const conversation = await getConversation({ organizationId, conversationId });
+    if (!conversation) return;
+    const contact = await prisma.contact.findFirst({ where: { id: conversation.contactId, organizationId } });
+    await sendToConversation({
+      organizationId,
+      conversation,
+      contact,
+      text: HANDOFF_REPLY,
+      idempotencyKey: messageId ? `ai:${messageId}` : null,
+    });
+  } catch (error) {
+    logger.warn("Could not tell the customer about the hand-off", { conversationId, error: error?.message });
+  }
+}
+
 /**
  * Entry point used by workers: answer, but never let an AI failure leave the
  * customer hanging.
@@ -462,6 +491,7 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
       metadata: { error: error?.message, handedOff: true },
     });
 
+    await tellFailed({ organizationId, conversationId, messageId });
     return { skipped: "error", error: error?.message, handedOff: true };
   }
 }
