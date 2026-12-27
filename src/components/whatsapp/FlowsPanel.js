@@ -121,6 +121,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null); // only from loading the list, never from saving
   const [notice, setNotice] = useState(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -167,7 +168,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
       return;
     }
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const result = await api.get(
         `/api/whatsapp/flows?phoneNumberId=${encodeURIComponent(
@@ -177,7 +178,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
       setFlows(result.flows ?? []);
     } catch (caught) {
       setFlows([]);
-      setError(caught);
+      setLoadError(caught);
     } finally {
       setLoading(false);
     }
@@ -197,7 +198,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
       setTemplates(result.templates ?? []);
     } catch (caught) {
       setTemplates([]);
-      setError(caught);
+      setLoadError(caught);
     }
   }, [selectedNumber]);
 
@@ -523,6 +524,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
       </div>
 
       {error ? <ErrorAlert error={error} /> : null}
+      {loadError && flows.length > 0 ? <ErrorAlert error={loadError} /> : null}
       {notice ? (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
           <Check className="size-4" />
@@ -774,8 +776,8 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
               <Skeleton className="h-20 w-full rounded-xl" />
               <Skeleton className="h-20 w-full rounded-xl" />
             </div>
-          ) : error && flows.length === 0 ? (
-            <ConnectionHint />
+          ) : loadError && flows.length === 0 ? (
+            <ConnectionHint error={loadError} />
           ) : flows.length === 0 ? (
             <EmptyState
               icon={Workflow}

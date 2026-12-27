@@ -220,6 +220,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null); // only from loading the list, never from saving
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(null);
@@ -234,7 +235,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
       return;
     }
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const status = statusFilter === "ALL" ? "all" : statusFilter.toLowerCase();
       const result = await api.get(
@@ -245,7 +246,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
       setTemplates(result.templates ?? []);
     } catch (caught) {
       setTemplates([]);
-      setError(caught);
+      setLoadError(caught);
     } finally {
       setLoading(false);
     }
@@ -476,8 +477,8 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
               <Skeleton className="h-24 w-full rounded-xl" />
               <Skeleton className="h-24 w-full rounded-xl" />
             </div>
-          ) : error && templates.length === 0 ? (
-            <ConnectionHint />
+          ) : loadError ? (
+            <ConnectionHint error={loadError} />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={FileText}
