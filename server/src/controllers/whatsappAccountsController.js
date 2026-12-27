@@ -1,4 +1,5 @@
 import {
+  activatePhoneNumber,
   connectMetaNumber,
   createAccount,
   discoverMetaNumbers,
@@ -59,6 +60,16 @@ export async function remove(req, res) {
     req,
   });
   return ok(res, result);
+}
+
+export async function activate(req, res) {
+  const phoneNumber = await activatePhoneNumber({
+    organizationId: req.auth.organizationId,
+    id: req.params.id,
+    pin: req.body?.pin,
+    req,
+  });
+  return ok(res, { phoneNumber });
 }
 
 export async function verify(req, res) {

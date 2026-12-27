@@ -166,6 +166,10 @@ export function getWabaPhoneNumbers(wabaId, options = {}) {
   return metaClient.getWabaPhoneNumbers(wabaId, options);
 }
 
+export function registerPhoneNumber(phoneNumberId, pin, options = {}) {
+  return metaClient.registerPhoneNumber(phoneNumberId, pin, options);
+}
+
 export function getSubscribedApps(wabaId, options = {}) {
   return metaClient.getSubscribedApps(wabaId, options);
 }

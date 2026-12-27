@@ -31,6 +31,13 @@ router.post(
   asyncHandler(accounts.verify),
 );
 
+router.post(
+  "/numbers/:id/activate",
+  asyncHandler(requireAuth),
+  admin,
+  asyncHandler(accounts.activate),
+);
+
 // Test-number setup: discover numbers under a WABA, connect one, and prove the
 // wiring with diagnostics, a webhook handshake and an optional inbound event.
 router.post("/meta/discover", asyncHandler(requireAuth), admin, asyncHandler(accounts.discover));

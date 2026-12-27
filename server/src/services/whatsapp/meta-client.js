@@ -118,6 +118,15 @@ export function getPhoneNumber(phoneNumberId, options = {}) {
   return callGraphApi(`/${phoneNumberId}?fields=${fields}`, options);
 }
 
+/** Activate a number on Cloud API. Meta offers no button for this, only the API. */
+export function registerPhoneNumber(phoneNumberId, pin, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/register`, {
+    ...options,
+    method: "POST",
+    body: { messaging_product: "whatsapp", pin },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // WhatsApp Business Accounts
 // ---------------------------------------------------------------------------

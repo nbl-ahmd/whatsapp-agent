@@ -10,7 +10,9 @@ import {
   getTemplates as getTemplatesFromMeta,
   getWaba,
   getWabaPhoneNumbers,
+  registerPhoneNumber as registerPhoneNumberWithMeta,
 } from "./service.js";
+import { isBlockedNumber } from "./blocked.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
@@ -541,7 +543,7 @@ export async function verifyPhoneNumber({ organizationId, id, req = null }) {
     const updated = await prisma.whatsAppPhoneNumber.update({
       where: { id: record.id },
       data: {
-        status: "CONNECTED",
+        status: normalizePhoneStatus(response.status),
         verifiedName: response.verified_name ?? record.verifiedName,
         displayPhoneNumber: response.display_phone_number ?? record.displayPhoneNumber,
         qualityRating: response.quality_rating ?? record.qualityRating,
@@ -576,6 +578,60 @@ export async function verifyPhoneNumber({ organizationId, id, req = null }) {
 
     return { ok: false, mode: "meta", error: error.message };
   }
+}
+
+/**
+ * Activate a number that Meta still lists as pending. Until then WhatsApp says
+ * the number does not exist. The PIN becomes the number's two-step code at Meta;
+ * it is passed on and never stored or logged here.
+ */
+export async function activatePhoneNumber({ organizationId, id, pin, req = null }) {
+  if (typeof pin !== "string" || !/^\d{6}$/.test(pin)) {
+    throw new ValidationError("Enter a 6-digit PIN");
+  }
+  const record = await prisma.whatsAppPhoneNumber.findFirst({
+    where: { id, organizationId },
+    include: { whatsappAccount: true },
+  });
+  if (!record) throw new NotFoundError("WhatsApp phone number not found");
+  if (record.providerMode === PROVIDER_MODE.SIMULATOR) {
+    throw new ValidationError("Practice numbers do not need activating");
+  }
+  if (isBlockedNumber(record)) throw new ValidationError("This number is blocked on this server");
+
+  const accessToken = await resolveAccessTokenForAccount(record.whatsappAccount);
+  if (!accessToken) {
+    throw new ValidationError("No access token stored. Add one in WhatsApp → Connection.");
+  }
+  const options = graphOptions(await getMetaConfig({ organizationId }), accessToken);
+
+  try {
+    await registerPhoneNumberWithMeta(record.phoneNumberId, pin, options);
+  } catch (error) {
+    throw new ValidationError(`Meta could not activate that number: ${error.message}`);
+  }
+  await recordAudit({
+    organizationId,
+    action: "whatsapp.number.activated",
+    entityType: "WhatsAppPhoneNumber",
+    entityId: record.id,
+    metadata: { phoneNumberId: record.phoneNumberId },
+    req,
+  });
+
+  // Activation already succeeded, so a failed re-read must not look like a failure.
+  let status = "CONNECTED";
+  try {
+    status = normalizePhoneStatus((await getPhoneNumberFromMeta(record.phoneNumberId, options)).status);
+  } catch (error) {
+    logger.warn("Could not re-read number status after activation", { error: error.message });
+  }
+  const updated = await prisma.whatsAppPhoneNumber.update({
+    where: { id: record.id },
+    data: { status },
+    include: { whatsappAccount: true },
+  });
+  return serializePhoneNumber(updated);
 }
 
 /**

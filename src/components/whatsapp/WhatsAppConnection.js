@@ -63,6 +63,8 @@ export function WhatsAppConnection() {
   const [found, setFound] = useState(null);
   const [checks, setChecks] = useState(null);
   const [version, setVersion] = useState(null);
+  const [pins, setPins] = useState({});
+  const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
@@ -73,7 +75,8 @@ export function WhatsAppConnection() {
   const managed = accountType === "managed";
   const list = numbers.data.phoneNumbers;
   const live = list.filter((number) => number.providerMode !== "simulator");
-  const first = live[0] ?? null;
+  // Newest first: after replacing a number, the old one is rarely the one meant.
+  const target = live.find((number) => number.id === picked) ?? live.at(-1) ?? null;
   const callbackUrl = webhook.data?.callbackUrl ?? `${API_URL}/api/webhooks/whatsapp`;
   const hasKeys = meta.accessTokenConfigured && meta.appSecretConfigured;
   const canSaveKeys = Object.values(keys).some((value) => value?.trim());
@@ -132,7 +135,7 @@ export function WhatsAppConnection() {
 
   const subscribe = () =>
     run("subscribe", async () => {
-      const result = await api.post("/api/whatsapp/webhook/subscribe", { phoneNumberId: first?.id });
+      const result = await api.post("/api/whatsapp/webhook/subscribe", { phoneNumberId: target?.id });
       if (!result.ok) throw new Error("Meta did not confirm. Run the connection check below.");
       toast.success("Meta will now send messages here");
     });
@@ -141,12 +144,25 @@ export function WhatsAppConnection() {
     run("check", async () => {
       setChecks(null);
       const [report, handshake] = await Promise.all([
-        api.post("/api/whatsapp/diagnostics", { phoneNumberId: first?.id }),
+        api.post("/api/whatsapp/diagnostics", { phoneNumberId: target?.id }),
         api.post("/api/whatsapp/webhook-test"),
       ]);
       const seen = new Set(report.checks.map((entry) => entry.id));
       setChecks([...report.checks, ...handshake.checks.filter((entry) => !seen.has(entry.id))]);
     });
+
+  const activate = (event, number) => {
+    event.preventDefault();
+    run(`activate:${number.id}`, async () => {
+      const { phoneNumber } = await api.post(`/api/whatsapp/numbers/${number.id}/activate`, {
+        pin: pins[number.id],
+      });
+      setPins({ ...pins, [number.id]: "" });
+      if (phoneNumber.status === "CONNECTED") toast.success(`${number.displayPhoneNumber} is active`);
+      else toast.info("Meta accepted it, but still shows the number as pending. Check again in a few minutes.");
+      numbers.reload();
+    });
+  };
 
   const addPractice = () =>
     run("practice", async () => {
@@ -170,6 +186,28 @@ export function WhatsAppConnection() {
   };
 
   const spin = (name) => (busy === name ? <Loader2 className="animate-spin" /> : null);
+
+  const numberPicker = (id) =>
+    live.length > 1 ? (
+      <div className="space-y-1.5">
+        <Label htmlFor={id}>Number</Label>
+        <select
+          id={id}
+          className="h-9 w-full max-w-60 rounded-md border bg-background px-2 text-sm"
+          value={target?.id}
+          onChange={(event) => {
+            setPicked(event.target.value);
+            setChecks(null);
+          }}
+        >
+          {live.map((number) => (
+            <option key={number.id} value={number.id}>
+              {number.displayPhoneNumber}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null;
 
   const keysForm = (
     <form
@@ -284,6 +322,40 @@ export function WhatsAppConnection() {
                     Disconnect
                   </Button>
                 ) : null}
+                {number.providerMode !== "simulator" && number.status === "PENDING" ? (
+                  <form
+                    className="w-full space-y-2 rounded-lg bg-muted/50 p-3"
+                    onSubmit={(event) => activate(event, number)}
+                  >
+                    <p className="text-sm">
+                      WhatsApp does not know this number yet. Choose a 6-digit PIN to activate it, and keep the PIN:
+                      Meta asks for it if you ever move the number.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`pin-${number.id}`}>6-digit PIN</Label>
+                        <Input
+                          id={`pin-${number.id}`}
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          pattern="[0-9]{6}"
+                          title="Six digits"
+                          maxLength={6}
+                          required
+                          className="w-32"
+                          value={pins[number.id] ?? ""}
+                          onChange={(event) => setPins({ ...pins, [number.id]: event.target.value })}
+                          disabled={!isAdmin}
+                        />
+                      </div>
+                      <Button type="submit" disabled={!isAdmin || busy !== null}>
+                        {spin(`activate:${number.id}`)}
+                        Activate
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -383,7 +455,8 @@ export function WhatsAppConnection() {
             done={Boolean(webhook.data?.lastLiveMessageAt)}
           >
             {managed ? null : webhookFields}
-            <Button size="sm" disabled={!isAdmin || busy !== null || !first} onClick={subscribe}>
+            {numberPicker("subscribe-number")}
+            <Button size="sm" disabled={!isAdmin || busy !== null || !target} onClick={subscribe}>
               {spin("subscribe")}
               Turn on incoming messages
             </Button>
@@ -431,6 +504,7 @@ export function WhatsAppConnection() {
           </Button>
         }
       >
+        {numberPicker("check-number")}
         {checks ? <CheckList checks={checks} /> : null}
         {webhook.data ? (
           <p className="mt-1 text-sm text-muted-foreground">

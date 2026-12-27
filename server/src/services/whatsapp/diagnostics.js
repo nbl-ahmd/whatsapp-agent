@@ -40,6 +40,15 @@ async function checkPhoneNumber({ phoneNumber, accessToken, meta }) {
       baseUrl: meta.graphApiBaseUrl,
       version: meta.graphApiVersion,
     });
+    if (String(response.status ?? "").toUpperCase() === "PENDING") {
+      return check(
+        "phone-number",
+        "Phone number",
+        "error",
+        `${response.display_phone_number ?? phoneNumber.displayPhoneNumber} is not active on WhatsApp yet.`,
+        "Press Activate next to the number and choose a 6-digit PIN.",
+      );
+    }
     return check(
       "phone-number",
       "Phone number",
