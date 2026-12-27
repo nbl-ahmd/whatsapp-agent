@@ -30,3 +30,21 @@ export const messageLimiter = createRateLimiter({
   keyGenerator: (req) => req.auth?.organizationId ?? req.ip,
   message: "Too many outbound messages. Try again shortly.",
 });
+
+// Replies typed in the inbox: per person, so one busy teammate cannot block another.
+export const replyLimiter = createRateLimiter({
+  windowMs: env.rateLimit.messageWindowMs,
+  max: env.rateLimit.messageMax,
+  name: "reply",
+  keyGenerator: (req) => req.auth?.userId ?? req.ip,
+  message: "You are sending very quickly. Wait a moment and try again.",
+});
+
+// Each AI test costs money on the business's key.
+export const aiTestLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 20,
+  name: "ai-test",
+  keyGenerator: (req) => req.auth?.organizationId ?? req.ip,
+  message: "Too many AI tests. Wait a minute and try again.",
+});

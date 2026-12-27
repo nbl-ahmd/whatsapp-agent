@@ -1,5 +1,6 @@
 import { prisma } from "../../db/prisma.js";
 import { CONVERSATION_MODE, EVENT_TYPE, QUEUE_TOPIC } from "../../lib/constants.js";
+import { recordAudit } from "../../lib/audit.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { handleInboundWithAgent, handOffMedical } from "../ai/agent.js";
@@ -161,10 +162,28 @@ export async function processInboundEvent(received) {
   return { automations: automated, ai };
 }
 
+/** Every retry failed, so the customer has had no answer. Put a person on the chat. */
+export async function handOffFailedEvent(event, error) {
+  if (!event?.conversationId) return;
+  const { organizationId, conversationId } = event;
+  await prisma.conversation.updateMany({
+    where: { id: conversationId, organizationId, mode: CONVERSATION_MODE.AI },
+    data: { mode: CONVERSATION_MODE.HUMAN },
+  });
+  await recordAudit({
+    organizationId,
+    actorType: "system",
+    action: "message.processing_failed",
+    entityType: "Conversation",
+    entityId: conversationId,
+    metadata: { event: event.type, error: error?.message, handedOff: true },
+  });
+}
+
 /** Register handlers. Safe to call once per process. */
 export function startWorkers() {
   // Errors propagate so the queue can retry; sends and runs are idempotent.
-  queue.register(QUEUE_TOPIC.WEBHOOK_EVENT, processInboundEvent);
+  queue.register(QUEUE_TOPIC.WEBHOOK_EVENT, processInboundEvent, { onFailed: handOffFailedEvent });
   queue.register(QUEUE_TOPIC.CAMPAIGN_SEND, sendToRecipient);
   queue.register(QUEUE_TOPIC.CAMPAIGN_START, startScheduledCampaign);
   queue.register(QUEUE_TOPIC.REMINDER_SEND, sendReminder);

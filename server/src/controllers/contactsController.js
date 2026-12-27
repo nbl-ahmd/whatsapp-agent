@@ -16,7 +16,7 @@ export async function index(req, res) {
     organizationId: req.auth.organizationId,
     search: asString(req.query.search, "search", { max: 120 }),
     tag: asString(req.query.tag, "tag", { max: 40 }),
-    take: asInt(req.query.limit, "limit", { min: 1, max: 200, fallback: 100 }),
+    take: asInt(req.query.limit, "limit", { min: 1, max: 1000, fallback: 100 }),
   });
   return ok(res, { contacts });
 }

@@ -102,8 +102,7 @@ export async function listConversations({
     ];
   }
 
-  return prisma.conversation.findMany({
-    where,
+  const query = {
     include: {
       contact: {
         select: { id: true, name: true, profileName: true, waId: true, instagramId: true, tags: true },
@@ -113,7 +112,21 @@ export async function listConversations({
     },
     orderBy: [{ lastMessageAt: "desc" }, { createdAt: "desc" }],
     take,
-  });
+  };
+
+  // The newest chats, plus everyone still waiting for a person. Without the second
+  // list, the customer who has waited longest is the first to drop off the page.
+  const [recent, waiting] = await Promise.all([
+    prisma.conversation.findMany({ ...query, where }),
+    prisma.conversation.findMany({
+      ...query,
+      where: { AND: [where, { mode: CONVERSATION_MODE.HUMAN, status: { not: CONVERSATION_STATUS.CLOSED } }] },
+      orderBy: [{ lastMessageAt: "asc" }],
+      take: 100,
+    }),
+  ]);
+  const shown = new Set(recent.map((conversation) => conversation.id));
+  return [...recent, ...waiting.filter((conversation) => !shown.has(conversation.id))];
 }
 
 /**

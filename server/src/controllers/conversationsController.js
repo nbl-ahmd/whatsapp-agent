@@ -20,7 +20,7 @@ export async function index(req, res) {
     search: asString(req.query.search, "search", { max: 120 }),
     assignedUserId: asString(req.query.assignedUserId, "assignedUserId", { max: 64 }),
     unreadOnly: asBoolean(req.query.unread, "unread") ?? false,
-    take: asInt(req.query.limit, "limit", { min: 1, max: 200, fallback: 50 }),
+    take: asInt(req.query.limit, "limit", { min: 1, max: 500, fallback: 50 }),
   });
 
   return ok(res, { conversations });
@@ -44,7 +44,7 @@ export async function messages(req, res) {
   const list = await listConversationMessages({
     organizationId: req.auth.organizationId,
     conversationId: req.params.id,
-    take: asInt(req.query.limit, "limit", { min: 1, max: 200, fallback: 50 }),
+    take: asInt(req.query.limit, "limit", { min: 1, max: 500, fallback: 50 }),
   });
 
   return ok(res, { messages: list });
