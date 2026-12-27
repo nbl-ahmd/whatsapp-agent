@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma.js";
+import { env } from "../../config/env.js";
 import { recordAudit } from "../../lib/audit.js";
 import { CHANNEL } from "../../lib/constants.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
@@ -11,12 +12,12 @@ import { getAiConfig } from "../settings/index.js";
  */
 
 const SWITCHES = Object.freeze({
-  [CHANNEL.WHATSAPP]: ["ai", "automations", "voiceReplies"],
+  [CHANNEL.WHATSAPP]: ["ai", "automations", "voiceReplies", "calls"],
   [CHANNEL.INSTAGRAM]: ["ai", "automations", "comments"],
 });
 
 /** These cost extra, so somebody has to choose them. */
-const OFF_UNTIL_CHOSEN = new Set(["voiceReplies"]);
+const OFF_UNTIL_CHOSEN = new Set(["voiceReplies", "calls"]);
 
 /** Any other switch nobody has touched is on, which is how channels behaved before. */
 function switchesFrom(settings, channel) {
@@ -122,6 +123,7 @@ export async function getChannelOverview({ organizationId }) {
       })),
       switches: switchesFrom(organization?.settings, CHANNEL.WHATSAPP),
       activeRules: rulesOn(CHANNEL.WHATSAPP),
+      callsReady: Boolean(env.calls.mediaUrl && env.calls.mediaSecret),
       waitingForPerson: waitingOn(CHANNEL.WHATSAPP),
     },
     instagram: {

@@ -1,3 +1,4 @@
+import { endLiveCalls } from "../calls/index.js";
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ValidationError } from "../../lib/errors.js";
@@ -44,12 +45,13 @@ export async function replyToConversation({
     idempotencyKey: clientMessageId ? `client:${asString(clientMessageId, "clientMessageId", { max: 100 })}` : null,
   });
 
-  await setConversationMode({
+  const taken = await setConversationMode({
     organizationId,
     conversationId,
     mode: CONVERSATION_MODE.HUMAN,
     userId,
   });
+  void endLiveCalls(taken);
   await markConversationRead({ organizationId, conversationId });
 
   await recordAudit({

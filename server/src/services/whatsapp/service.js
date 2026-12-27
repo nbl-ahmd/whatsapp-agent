@@ -10,6 +10,11 @@ function extractMessageId(response) {
   return response?.messages?.[0]?.id ?? null;
 }
 
+/** @param {"pre_accept"|"accept"|"reject"|"terminate"} action */
+export function sendCallAction({ phoneNumberId, accessToken, callId, action, sdp, ...options }) {
+  return metaClient.sendCallAction(phoneNumberId, { callId, action, sdp }, { ...options, accessToken });
+}
+
 export async function sendText({ phoneNumberId, accessToken, to, text, previewUrl = false, ...options }) {
   const response = await metaClient.sendMessage(
     phoneNumberId,

@@ -14,9 +14,11 @@ import {
 import { EVENT_TYPE } from "../../lib/constants.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
+import { handleCallWebhook } from "../calls/index.js";
 import { enqueueInboundEvent } from "../workers/index.js";
 import {
   deriveEventType,
+  extractCallChanges,
   extractMessageChanges,
   normalizeInboundMessage,
   normalizeMessageStatus,
@@ -39,7 +41,7 @@ export function hashWebhookPayload(rawBody) {
 
 export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
   const externalEventId = hashWebhookPayload(rawBody);
-  const changes = extractMessageChanges(payload);
+  const changes = [...extractMessageChanges(payload), ...extractCallChanges(payload)];
 
   // Resolve the tenant before persisting, so the raw event is never stored
   // without its organization once a phone number is known.
@@ -149,6 +151,11 @@ async function processChange({ phoneNumber, value }) {
 
   for (const status of value.statuses ?? []) {
     const result = await processMessageStatus({ phoneNumber, status });
+    if (result) processed += 1;
+  }
+
+  for (const call of value.calls ?? []) {
+    const result = await handleCallWebhook({ phoneNumber, call, contacts: value.contacts });
     if (result) processed += 1;
   }
 

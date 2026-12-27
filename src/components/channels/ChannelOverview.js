@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Bot, CircleAlert, MessageCircleReply, MessageSquareQuote, Mic, Zap } from "lucide-react";
+import { ArrowRight, Bot, CircleAlert, MessageCircleReply, MessageSquareQuote, Mic, Phone, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
@@ -52,6 +52,17 @@ function featuresFor(channel, state, ai) {
       href: "/ai-agents",
       link: "Edit agent",
     });
+    // Shown only where the server can carry calls, so nobody flips a dead switch.
+    if (state.callsReady) {
+      features.push({
+        key: "calls",
+        icon: Phone,
+        title: "Voice calls",
+        body: "The AI answers when a customer calls this number on WhatsApp. Calling must also be switched on for the number at Meta. Each minute costs extra.",
+        href: "/ai-agents",
+        link: "Edit agent",
+      });
+    }
   }
   if (channel === "instagram") {
     features.push({

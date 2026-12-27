@@ -1,5 +1,6 @@
 import { CONVERSATION_MODE, CONVERSATION_STATUS } from "../lib/constants.js";
 import { asBoolean, asEnum, asInt, asString } from "../lib/validate.js";
+import { endLiveCalls } from "../services/calls/index.js";
 import {
   assignConversation,
   getConversationDetail,
@@ -73,6 +74,8 @@ export async function updateMode(req, res) {
     mode: asEnum(req.body?.mode, "mode", Object.values(CONVERSATION_MODE), { required: true }),
     userId: req.auth.userId,
   });
+  // A person is answering now, so the AI must not keep talking on the phone.
+  if (conversation.mode !== CONVERSATION_MODE.AI) void endLiveCalls(conversation);
   return ok(res, { conversation });
 }
 

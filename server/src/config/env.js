@@ -93,6 +93,12 @@ export const env = {
     model: optional("AI_MODEL", "gpt-4o-mini"),
   },
 
+  // Voice calls. Off unless both are set; see docs/CALLING.md.
+  calls: {
+    mediaUrl: optional("CALLS_MEDIA_URL"),
+    mediaSecret: optional("CALLS_MEDIA_SECRET"),
+  },
+
   // Per-process fixed-window limits. Override the defaults only when real
   // traffic shows they are wrong for the deployment.
   rateLimit: {

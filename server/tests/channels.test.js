@@ -69,6 +69,7 @@ test("switches start on, and turning AI off silences it but not the medical hand
     automations: true,
     // Costs extra, so it waits to be chosen.
     voiceReplies: false,
+    calls: false,
   });
 
   await updateChannelSwitches({ organizationId, channel: "whatsapp", data: { ai: false } });

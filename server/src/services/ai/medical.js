@@ -59,7 +59,10 @@ const ENGLISH = new RegExp(
 // they only look alike: company (കമ്പനി), casually (ചുമ്മാ), in charge (ചുമതല).
 const MALAYALAM = /മരുന്ന|ഗുളിക|(?<!കമ്)പനി|വേദന|ചുമ(?!്മ|തല)|ഡോക്ടർ|രോഗ/;
 
-export const isMedicalQuestion = (text) => ENGLISH.test(text ?? "") || MALAYALAM.test(text ?? "");
+/** Also sent to the media service, which checks a caller's words with them. */
+export const MEDICAL_PATTERNS = Object.freeze([ENGLISH, MALAYALAM]);
+
+export const isMedicalQuestion = (text) => MEDICAL_PATTERNS.some((pattern) => pattern.test(text ?? ""));
 
 export const MEDICAL_REPLY =
   "I can't answer medical questions here. I've passed your message to our team and a person will reply. If this is urgent, please contact a doctor or emergency services.";

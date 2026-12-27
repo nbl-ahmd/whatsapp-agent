@@ -29,6 +29,8 @@ export const descriptor = Object.freeze({
 });
 
 const HISTORY_LIMIT = 12;
+// A long call must not crowd the rest of the chat out.
+const CALL_CHARS = 6000;
 // Checking, booking and showing something takes several tool calls in a row.
 const MAX_STEPS = 6;
 const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
@@ -100,6 +102,10 @@ export function contentOf(message) {
       .map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`);
     return `[Form filled in] ${answers.join("; ")}`;
   }
+  if (message.context?.call) {
+    const said = (message.context.call.lines ?? []).map(({ who, text }) => `${who === "ai" ? "You" : "Customer"}: ${text}`);
+    return [`[${message.text ?? "Voice call"}]`, ...said].join("\n").slice(0, CALL_CHARS);
+  }
   if (message.type === "location") {
     const { name, address, latitude, longitude } = message.location ?? {};
     return `[Location pin] ${[name, address, `${latitude}, ${longitude}`].filter(Boolean).join(", ")}`;
@@ -138,6 +144,24 @@ function toProviderMessages(messages) {
 
     return { role: message.role, content: message.content };
   });
+}
+
+/** The tools this agent may use now. Shared by chats and voice calls. */
+export function enabledToolsFor({ agent, organization, channel, activeCategories }) {
+  const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
+  const notSetUp = unavailableBookingTools(organization, channel);
+  const enabledTools = agent.tools.filter((tool) => {
+    if (!tool.isActive || !getTool(tool.name) || notSetUp.has(tool.name)) return false;
+    for (const [prefix, category] of Object.entries(categoryToolPrefix)) {
+      if (tool.name.startsWith(prefix)) return activeCategories.has(category);
+    }
+    return true;
+  });
+  // Handing off must always be possible, whatever tools the agent was given.
+  if (!enabledTools.some((tool) => tool.name === "handoff_to_human")) {
+    enabledTools.push(getTool("handoff_to_human"));
+  }
+  return enabledTools;
 }
 
 /** Hand a medical question to a person without showing it to the model. */
@@ -248,19 +272,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   // Don't pay for an answer the plan will not let us send.
   await assertWithinPlan(organizationId, "monthlyMessages");
 
-  const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
-  const notSetUp = unavailableBookingTools(organization, conversation.channel);
-  const enabledTools = agent.tools.filter((tool) => {
-    if (!tool.isActive || !getTool(tool.name) || notSetUp.has(tool.name)) return false;
-    for (const [prefix, category] of Object.entries(categoryToolPrefix)) {
-      if (tool.name.startsWith(prefix)) return activeCategories.has(category);
-    }
-    return true;
-  });
-  // Handing off must always be possible, whatever tools the agent was given.
-  if (!enabledTools.some((tool) => tool.name === "handoff_to_human")) {
-    enabledTools.push(getTool("handoff_to_human"));
-  }
+  const enabledTools = enabledToolsFor({ agent, organization, channel: conversation.channel, activeCategories });
   // Tap-to-answer buttons are harmless and make replies easier to act on.
   if (!enabledTools.some((tool) => tool.name === "offer_choices")) {
     enabledTools.push(getTool("offer_choices"));

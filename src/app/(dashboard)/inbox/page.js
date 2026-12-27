@@ -1205,6 +1205,7 @@ function MessageBubble({ message }) {
   const templateName = message.template?.name ?? null;
   const place = message.location?.latitude != null ? message.location : null;
   const options = offeredOptions(message);
+  const callLines = message.context?.call?.lines ?? [];
 
   return (
     <div className={`flex items-end gap-2 ${outbound ? "justify-end" : "justify-start"}`}>
@@ -1257,6 +1258,15 @@ function MessageBubble({ message }) {
           ) : null}
 
           {caption ? <p className="whitespace-pre-wrap">{caption}</p> : null}
+          {callLines.length > 0 ? (
+            <ol aria-label="What was said on the call" className="space-y-1 border-t pt-2 text-xs">
+              {callLines.map((line, index) => (
+                <li key={index}>
+                  <span className="font-medium">{line.who === "ai" ? "AI" : "Customer"}:</span> {line.text}
+                </li>
+              ))}
+            </ol>
+          ) : null}
           {options.length > 0 ? (
             <ul aria-label="Options shown to the customer" className="flex flex-wrap gap-1.5 pb-1">
               {options.map((title) => (

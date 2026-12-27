@@ -2,6 +2,7 @@ import aiAgentsRouter from "./aiAgents.js";
 import authRouter from "./auth.js";
 import automationsRouter from "./automations.js";
 import bookingsRouter from "./bookings.js";
+import callsRouter from "./calls.js";
 import campaignsRouter from "./campaigns.js";
 import otpRouter from "./otp.js";
 import channelsRouter from "./channels.js";
@@ -26,6 +27,9 @@ export function registerRoutes(app) {
   // Meta calls these two; they are the only public write endpoints.
   app.use("/api/webhooks/whatsapp", whatsappWebhookRouter);
   app.use("/api/webhooks/instagram", instagramWebhookRouter);
+
+  // Only our own media service calls this one, with a shared secret.
+  app.use("/api/calls", callsRouter);
 
   app.use("/api/auth", authRouter);
   app.use("/api/organizations", organizationsRouter);

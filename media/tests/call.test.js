@@ -1,0 +1,186 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Player, toMono16k } from "../src/audio.js";
+import { Call } from "../src/call.js";
+import { setupMessage } from "../src/gemini-live.js";
+import { createMediaServer } from "../src/server.js";
+import { until, wait } from "./helpers.js";
+
+const SOUND = Int16Array.from({ length: 240 }, () => 5_000);
+
+/** A call with both ends replaced by plain objects. */
+async function liveCall({ holdMs = 60, reply = () => ({}) } = {}) {
+  const models = [];
+  const reports = [];
+  const played = [];
+  const call = new Call({
+    id: "c1",
+    holdMs,
+    brief: { instructions: "i", tools: [], greeting: "GREET", fixedLine: "FIXED", screen: [{ source: "\\bparacetamol\\b", flags: "i" }] },
+    report: async (event) => (reports.push(event), reply(event)),
+    answer: async () => ({ sdp: "ANSWER", play: (samples) => samples.some(Boolean) && played.push(samples), close() {} }),
+    openModel: async ({ on, instructions }) => {
+      const model = { on, instructions, texts: [], audio: 0, results: [], closed: false };
+      model.sendText = (text) => model.texts.push(text);
+      model.sendAudio = () => (model.audio += 1);
+      model.sendToolResults = (results) => model.results.push(...results);
+      model.close = () => (model.closed = true);
+      models.push(model);
+      return model;
+    },
+  });
+  assert.equal(await call.prepare("OFFER"), "ANSWER");
+  call.start();
+  const [model] = models;
+  model.on.onAudio(SOUND);
+  model.on.onTurnEnd();
+  await until(() => played.length, "the greeting");
+  await until(() => !call.player.chunks.length, "the greeting to finish");
+  played.length = 0;
+  return { call, model, models, reports, played };
+}
+
+test("an answer is held until the caller's words have been checked", async (t) => {
+  const { call, model, played } = await liveCall({ holdMs: 5_000 });
+  t.after(() => call.end("test"));
+  assert.deepEqual(model.texts, ["GREET"]);
+  model.on.onAudio(SOUND);
+  await wait(60);
+  assert.equal(played.length, 0);
+  model.on.onCallerText("Is Friday free?");
+  await until(() => played.length, "the held answer");
+});
+
+test("a medical word split over pieces stops the answer, and a fresh session reads the fixed line", async () => {
+  const { model, models, reports, played } = await liveCall();
+  model.on.onCallerText("can I take para");
+  model.on.onAudio(Int16Array.from({ length: 24_000 }, () => 5_000));
+  await until(() => played.length, "the first sound");
+  model.on.onCallerText("cetamol now");
+  const before = played.length;
+  assert.equal(model.closed, true);
+  await wait(60);
+  assert.ok(played.length <= before + 1);
+
+  const reader = await until(() => models[1], "the reader");
+  await until(() => reader.texts.length, "the line");
+  assert.deepEqual(reader.texts, ["FIXED"]);
+  reader.on.onTurnEnd();
+  await until(() => reports.some(({ type }) => type === "ended"), "the hang-up");
+  assert.deepEqual(reports.map(({ type }) => type).filter((type) => type !== "lines"), ["medical", "ended"]);
+  assert.equal(reports.at(-1).reason, "medical");
+});
+
+test("an answer to words that were never written down is thrown away, and we ask again", async (t) => {
+  const { call, model, played, reports } = await liveCall();
+  t.after(() => call.end("test"));
+  model.on.onAudio(SOUND);
+  await until(() => model.texts.length === 2, "the request to ask again");
+  assert.match(model.texts[1], /could not be made out/);
+  model.on.onAudio(SOUND);
+  model.on.onTurnEnd();
+  assert.equal(played.length, 0);
+  model.on.onAudio(SOUND);
+  await until(() => played.length, "the new question");
+  model.on.onTurnEnd();
+
+  // A tool asked for in the same way does not run either.
+  model.on.onTools([{ id: "t1", name: "create_booking", args: {} }]);
+  await until(() => model.results.length, "the refused tool");
+  assert.match(model.results[0].response.error, /Not done/);
+  assert.ok(!reports.some(({ type }) => type === "tool"));
+});
+
+test("speaking over the AI silences it, and the lines keep their order", async (t) => {
+  const { call, model, reports } = await liveCall();
+  t.after(() => call.end("test"));
+  model.on.onCallerText("Hello");
+  model.on.onAudio(Int16Array.from({ length: 48_000 }, () => 5_000));
+  model.on.onAiText("We have cottages and");
+  model.on.onCallerText("Wait, ");
+  model.on.onInterrupted();
+  assert.equal(call.player.chunks.length, 0);
+  model.on.onCallerText("how much?");
+  model.on.onAiText("Five thousand.");
+  model.on.onTurnEnd();
+  const lines = () => reports.flatMap((event) => event.lines ?? []).map(({ who, text }) => `${who}: ${text}`);
+  await until(() => lines().length === 4, "the lines");
+  assert.deepEqual(lines(), ["caller: Hello", "ai: We have cottages and", "caller: Wait, how much?", "ai: Five thousand."]);
+});
+
+test("after a hand-off it says goodbye and hangs up; a takeover ends it at once", async () => {
+  const handed = await liveCall({ reply: ({ type }) => (type === "tool" ? { result: { ok: true }, endCall: true } : {}) });
+  handed.model.on.onCallerText("A person please");
+  handed.model.on.onTools([{ id: "t", name: "handoff_to_human", args: {} }]);
+  await until(() => handed.model.results.length, "the tool result");
+  handed.model.on.onAudio(SOUND);
+  handed.model.on.onTurnEnd();
+  await until(() => handed.reports.at(-1)?.type === "ended", "the hang-up");
+  assert.equal(handed.reports.at(-1).reason, "completed");
+  assert.ok(handed.played.length);
+
+  const taken = await liveCall({ reply: ({ type }) => ({ stop: type === "lines" }) });
+  taken.model.on.onCallerText("Hi");
+  taken.model.on.onAudio(SOUND);
+  taken.model.on.onTurnEnd();
+  await until(() => taken.reports.at(-1)?.reason === "taken-over", "the end");
+});
+
+test("nothing is heard before the call is accepted, and an unaccepted call closes itself", async () => {
+  let hear;
+  let ended;
+  const model = { sendAudio: () => assert.fail("sent too early"), sendText: () => {}, close() {} };
+  const call = new Call({
+    id: "c2",
+    unansweredMs: 40,
+    brief: { instructions: "i", tools: [], greeting: "g", fixedLine: "f" },
+    report: async () => ({}),
+    onEnd: (reason) => (ended = reason),
+    answer: async ({ onAudio }) => ((hear = onAudio), { sdp: "a", play() {}, close() {} }),
+    openModel: async () => model,
+  });
+  await call.prepare("o");
+  for (let i = 0; i < 10; i += 1) hear(new Int16Array(160));
+  await until(() => ended, "the end");
+  assert.equal(ended, "never-accepted");
+});
+
+test("sound is converted and played at the speed of speech", async () => {
+  assert.deepEqual([...toMono16k({ samples: Int16Array.of(1, 2, 3, 30, 30, 30), sampleRate: 48_000 })], [2, 30]);
+  assert.deepEqual([...toMono16k({ samples: Int16Array.of(10, 20, 30, 40), sampleRate: 16_000, channelCount: 2 })], [15, 35]);
+  let frames = 0;
+  const player = new Player({ write: (frame) => (assert.equal(frame.length, 240), (frames += 1)) });
+  player.start();
+  await wait(500);
+  player.stop();
+  assert.ok(frames >= 44 && frames <= 51, `${frames} frames in 500 ms`);
+});
+
+test("tools are described the way Google accepts", () => {
+  const { setup } = setupMessage({
+    model: "m",
+    instructions: "i",
+    tools: [
+      { name: "a", description: "d", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+      { name: "b", description: "d", inputSchema: { type: "object", properties: { x: { type: "string" } }, required: ["x"], additionalProperties: false } },
+    ],
+  });
+  const [a, b] = setup.tools[0].functionDeclarations;
+  assert.equal(a.parameters, undefined);
+  assert.deepEqual(b.parameters, { type: "object", properties: { x: { type: "string" } }, required: ["x"] });
+  assert.equal(b.behavior, "BLOCKING");
+});
+
+test("the service refuses strangers and short secrets", async (t) => {
+  const options = { apiUrl: "http://127.0.0.1:1", gemini: { apiKey: "k" } };
+  assert.throws(() => createMediaServer({ ...options, secret: "short" }));
+  const server = createMediaServer({ ...options, secret: "s".repeat(32) });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${url}/health`)).status, 200);
+  assert.equal((await fetch(`${url}/calls`, { method: "POST", body: "{}" })).status, 401);
+  const authorization = `Bearer ${"s".repeat(32)}`;
+  assert.equal((await fetch(`${url}/calls`, { method: "POST", body: "{}", headers: { authorization } })).status, 400);
+  assert.equal((await fetch(`${url}/calls/x`, { method: "DELETE", headers: { authorization } })).status, 404);
+});

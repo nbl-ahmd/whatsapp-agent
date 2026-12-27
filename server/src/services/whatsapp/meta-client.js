@@ -111,6 +111,20 @@ export function sendMessage(phoneNumberId, payload, options = {}) {
   });
 }
 
+/** Answer, refuse or end a voice call. */
+export function sendCallAction(phoneNumberId, { callId, action, sdp }, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/calls`, {
+    ...options,
+    method: "POST",
+    body: {
+      messaging_product: "whatsapp",
+      call_id: callId,
+      action,
+      ...(sdp ? { session: { sdp_type: "answer", sdp } } : {}),
+    },
+  });
+}
+
 /** Store a file with Meta so a message can refer to it by id. */
 export function uploadMedia(phoneNumberId, { data, type, filename }, options = {}) {
   const formData = new FormData();

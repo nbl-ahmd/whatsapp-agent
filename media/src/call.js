@@ -1,0 +1,330 @@
+import { Player } from "./audio.js";
+
+/**
+ * One phone call: joins the caller's sound to the speech model, and decides
+ * what the caller is allowed to hear.
+ *
+ * The model hears speech directly, so a word check cannot run before it. What we
+ * can do is hold its answer back until the caller's words have been written down
+ * and checked, which is what `#hear` and `#offer` do.
+ */
+
+const CHUNK = 640; // 40 ms at 16 kHz
+const RECENT_CHARS = 400;
+const GOODBYE_MS = 15_000;
+const LAST_WORDS_MS = 20_000;
+const FIXED_LINE_MS = 12_000;
+
+const NOT_HEARD =
+  "[The caller's last words could not be made out. Do not answer them. Say you did not catch that and ask them to say it again.]";
+const WRAP_UP = "[This call must end in a few seconds. Say so kindly, tell them they can write in this chat, and say goodbye.]";
+const READ_ALOUD = "Say the text you are given aloud, word for word, calmly and kindly. Add nothing and answer nothing.";
+
+export class Call {
+  /**
+   * @param {object} options
+   * @param {(event: object) => Promise<object>} options.report tells the API what happened
+   * @param {(options: object) => Promise<object>} options.openModel starts a speech session
+   * @param {(options: object) => Promise<object>} options.answer starts the WebRTC side
+   * @param {{ source: string, flags: string }[]} options.screen patterns that must reach a person
+   */
+  constructor({ id, brief, report, openModel, answer, onEnd = () => {}, holdMs = 4_000, maxMs = 600_000, unansweredMs = 60_000 }) {
+    this.id = id;
+    this.brief = brief;
+    this.screen = (brief.screen ?? []).map(({ source, flags }) => new RegExp(source, flags));
+    this.reportEvent = report;
+    this.openModel = openModel;
+    this.answer = answer;
+    this.onEnd = onEnd;
+    this.holdMs = holdMs;
+    this.maxMs = maxMs;
+    this.unansweredMs = unansweredMs;
+
+    this.mode = "waiting"; // waiting, live, fixed-line, ended
+    this.recent = ""; // the caller's latest words, for the check
+    this.callerText = "";
+    this.aiText = "";
+    this.checked = false; // the caller's words since the last answer were checked
+    this.exempt = false; // the next answer is to us, not to the caller
+    this.answering = false;
+    this.dropping = false;
+    this.held = [];
+    this.pcm = [];
+    this.pcmLength = 0;
+    this.reports = Promise.resolve();
+    this.timers = new Set();
+  }
+
+  /** Get both sides ready without letting any sound through. Returns our SDP answer. */
+  async prepare(offerSdp) {
+    const { instructions, tools } = this.brief;
+    const [peer, model] = await Promise.allSettled([
+      this.answer({
+        sdp: offerSdp,
+        onAudio: (samples) => this.#fromCaller(samples),
+        onLost: () => this.end("connection-lost"),
+      }),
+      this.openModel({ instructions, tools, on: this.#listeners() }),
+    ]);
+    this.peer = peer.value;
+    this.model = model.value;
+    const failure = peer.reason ?? model.reason;
+    if (failure || this.mode === "ended") {
+      this.#close();
+      throw failure ?? new Error("The call ended");
+    }
+    this.player = new Player({ write: (samples, rate) => this.peer.play(samples, rate) });
+    this.#after(this.unansweredMs, () => this.mode === "waiting" && this.end("never-accepted"));
+    return this.peer.sdp;
+  }
+
+  /** Meta accepted the call: sound may flow both ways from here. */
+  start() {
+    if (this.mode !== "waiting" || !this.player) return;
+    this.mode = "live";
+    this.startedAt = Date.now();
+    this.player.start();
+    this.exempt = true;
+    this.model.sendText(this.brief.greeting);
+    this.#after(Math.max(this.maxMs - LAST_WORDS_MS, 0), () => {
+      if (this.mode !== "live") return;
+      this.exempt = true;
+      this.endAfterAnswer = true;
+      this.model.sendText(WRAP_UP);
+    });
+    this.#after(this.maxMs, () => this.end("too-long"));
+  }
+
+  async end(reason) {
+    if (this.mode === "ended") return;
+    const wasLive = this.mode !== "waiting";
+    this.mode = "ended";
+    if (wasLive) this.#saveLines();
+    this.#close();
+    this.onEnd(reason);
+    await this.#report({ type: "ended", reason });
+  }
+
+  #close() {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+    this.player?.stop();
+    this.model?.close();
+    this.peer?.close();
+  }
+
+  #after(ms, run) {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      run();
+    }, ms);
+    this.timers.add(timer);
+    return timer;
+  }
+
+  /** One at a time, so what was said arrives in the order it was said. */
+  #report(event) {
+    const result = this.reports.then(() => this.reportEvent({ callId: this.id, ...event }));
+    this.reports = result.catch(() => {});
+    return result.catch((error) => ({ error: error.message, unreachable: true }));
+  }
+
+  #fromCaller(samples) {
+    if (this.mode !== "live") return;
+    this.pcm.push(samples);
+    this.pcmLength += samples.length;
+    if (this.pcmLength < CHUNK) return;
+    const chunk = new Int16Array(this.pcmLength);
+    let at = 0;
+    for (const part of this.pcm) {
+      chunk.set(part, at);
+      at += part.length;
+    }
+    this.pcm = [];
+    this.pcmLength = 0;
+    this.model.sendAudio(chunk);
+  }
+
+  #listeners() {
+    const whenLive = (run) => (value) => {
+      if (this.mode === "live") run(value);
+    };
+    return {
+      onCallerText: whenLive((text) => this.#hear(text)),
+      onAudio: whenLive((samples) => this.#offer({ audio: samples })),
+      onAiText: whenLive((text) => this.#offer({ text })),
+      onTools: whenLive((calls) => this.#offer({ calls })),
+      onTurnEnd: whenLive(() => this.#offer({ done: true })),
+      onInterrupted: whenLive(() => this.#interrupted()),
+      onClosed: () => {
+        if (this.mode !== "fixed-line") this.end("speech-model-lost");
+      },
+    };
+  }
+
+  /** The caller's words, written down. Every new piece is checked with those before it. */
+  #hear(text) {
+    this.callerText += text;
+    this.recent = (this.recent + text).slice(-RECENT_CHARS);
+    if (this.screen.some((pattern) => pattern.test(this.recent))) {
+      this.#medical();
+      return;
+    }
+    if (!text.trim()) return;
+    this.checked = true;
+    if (this.held.length) this.#release();
+  }
+
+  /** Something the model wants to say or do. Held until the caller's words are checked. */
+  #offer(item) {
+    if (this.dropping) {
+      if (item.done) this.dropping = false;
+      return;
+    }
+    if (this.held.length || !(this.answering || this.checked || this.exempt)) {
+      // An answer that ended without a sound has nothing to hold.
+      if (item.done && !this.held.length) return;
+      this.held.push(item);
+      this.holdTimer ??= this.#after(this.holdMs, () => this.#giveUpWaiting());
+      return;
+    }
+    this.#let(item);
+  }
+
+  #release() {
+    this.#stopHolding();
+    const items = this.held;
+    this.held = [];
+    for (const item of items) this.#offer(item);
+  }
+
+  #stopHolding() {
+    clearTimeout(this.holdTimer);
+    this.timers.delete(this.holdTimer);
+    this.holdTimer = null;
+  }
+
+  /** The words never came, so the answer cannot be checked. Ask again instead of guessing. */
+  #giveUpWaiting() {
+    this.holdTimer = null;
+    const items = this.held;
+    this.held = [];
+    if (this.mode !== "live" || !items.length) return;
+    this.exempt = true;
+    const calls = items.flatMap((item) => item.calls ?? []);
+    if (calls.length) {
+      this.model.sendToolResults(calls.map(({ id, name }) => ({ id, name, response: { error: `Not done. ${NOT_HEARD}` } })));
+      return;
+    }
+    this.dropping = !items.some((item) => item.done);
+    this.model.sendText(NOT_HEARD);
+  }
+
+  #let(item) {
+    if (!this.answering) {
+      this.answering = true;
+      this.checked = false;
+      this.exempt = false;
+      this.#keepLine("caller");
+    }
+    if (item.audio) this.player.push(item.audio);
+    if (item.text) this.aiText += item.text;
+    if (item.calls) void this.#useTools(item.calls);
+    if (item.done) this.#answered();
+  }
+
+  #answered() {
+    this.answering = false;
+    this.#saveLines();
+    // `exempt` means we asked for one more answer, such as a goodbye.
+    if (this.endAfterAnswer && !this.toolsRunning && !this.exempt) this.#hangUpWhenQuiet("completed");
+  }
+
+  #interrupted() {
+    this.player.clear();
+    this.#stopHolding();
+    this.held = [];
+    this.dropping = false;
+    this.answering = false;
+    // The caller's words so far belong to what they are saying now.
+    this.#keepLine("ai");
+    this.#sendLines();
+  }
+
+  async #useTools(calls) {
+    this.toolsRunning = (this.toolsRunning ?? 0) + 1;
+    const results = [];
+    for (const { id, name, args } of calls) {
+      const reply = await this.#report({ type: "tool", name, args: args ?? {} });
+      if (reply.endCall) this.endAfterAnswer = true;
+      const response = reply.result ?? { error: reply.unreachable ? "That did not work. Offer to pass it to the team." : reply.error };
+      results.push({ id, name, response });
+    }
+    this.toolsRunning -= 1;
+    if (this.mode !== "live") return;
+    if (!this.answering) this.exempt = true;
+    if (this.endAfterAnswer) this.#after(GOODBYE_MS, () => this.end("completed"));
+    this.model.sendToolResults(results);
+  }
+
+  async #hangUpWhenQuiet(reason) {
+    await this.player.drained();
+    if (this.mode === "live") await this.end(reason);
+  }
+
+  /** Stop the model at once, put a person on the chat, and say one fixed sentence. */
+  async #medical() {
+    this.mode = "fixed-line";
+    this.#stopHolding();
+    this.held = [];
+    this.player.clear();
+    this.model.close();
+    this.#saveLines();
+    void this.#report({ type: "medical" });
+    this.#after(FIXED_LINE_MS, () => this.end("medical"));
+
+    // A new session that has never heard the question.
+    try {
+      const spoken = Promise.withResolvers();
+      const reader = await this.openModel({
+        instructions: READ_ALOUD,
+        tools: [],
+        on: {
+          onAudio: (samples) => this.mode === "fixed-line" && this.player.push(samples),
+          onTurnEnd: spoken.resolve,
+          onClosed: spoken.resolve,
+        },
+      });
+      this.model = reader;
+      if (this.mode !== "fixed-line") return reader.close();
+      reader.sendText(this.brief.fixedLine);
+      await spoken.promise;
+      await this.player.drained();
+    } catch {
+      // The same sentence also goes to the chat in writing.
+    }
+    await this.end("medical");
+  }
+
+  #keepLine(who) {
+    const key = who === "caller" ? "callerText" : "aiText";
+    const text = this[key].replace(/\s+/g, " ").trim();
+    this[key] = "";
+    if (text) (this.lines ??= []).push({ who, text, at: Date.now() });
+  }
+
+  #saveLines() {
+    this.#keepLine("caller");
+    this.#keepLine("ai");
+    this.#sendLines();
+  }
+
+  #sendLines() {
+    if (!this.lines?.length) return;
+    const lines = this.lines;
+    this.lines = [];
+    void this.#report({ type: "lines", lines }).then((reply) => {
+      if (reply.stop) void this.end("taken-over");
+    });
+  }
+}

@@ -116,10 +116,32 @@ export function extractMessageChanges(payload) {
   return changes;
 }
 
+/** Voice calls come in their own webhook field, `calls`. */
+export function extractCallChanges(payload) {
+  const changes = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry?.changes ?? []) {
+      if (change?.field !== "calls") continue;
+      changes.push({
+        wabaId: entry.id ?? null,
+        phoneNumberId: change.value?.metadata?.phone_number_id ?? null,
+        value: { calls: change.value?.calls, contacts: change.value?.contacts },
+      });
+    }
+  }
+  return changes;
+}
+
 export function deriveEventType(payload) {
   for (const change of extractMessageChanges(payload)) {
     if ((change.value.messages?.length ?? 0) > 0) return EVENT_TYPE.MESSAGE_RECEIVED;
     if ((change.value.statuses?.length ?? 0) > 0) return EVENT_TYPE.MESSAGE_STATUS;
+  }
+  for (const change of extractCallChanges(payload)) {
+    if (!change.value.calls?.length) continue;
+    return change.value.calls.some((call) => call.event === "connect")
+      ? EVENT_TYPE.CALL_RECEIVED
+      : EVENT_TYPE.CALL_ENDED;
   }
   return null;
 }
@@ -145,6 +167,36 @@ export function normalizeInboundMessage({ organizationId, phoneNumberId, message
     context: message.context ?? null,
     timestamp: toDate(message.timestamp),
     raw: message,
+  };
+}
+
+/** Meta's reference gives one status; its example shows a list. */
+function callFailed(status) {
+  return [status].flat().some((value) => String(value).toUpperCase() === "FAILED");
+}
+
+export function normalizeCall({ organizationId, phoneNumberId, call, contacts }) {
+  const profile = contacts?.find((contact) => contact.wa_id === call.from) ?? contacts?.[0];
+  const { session, ...rest } = call;
+  const seconds = Number(call.duration);
+
+  return {
+    kind: "call",
+    organizationId,
+    channel: CHANNEL.WHATSAPP,
+    phoneNumberId,
+    externalCallId: call.id ?? null,
+    event: call.event === "connect" ? "started" : call.event === "terminate" ? "ended" : null,
+    fromCustomer: call.direction !== "BUSINESS_INITIATED",
+    // Absent when the caller hides their number behind a username.
+    waId: call.from ?? null,
+    profileName: profile?.profile?.name ?? null,
+    offer: session?.sdp_type === "offer" ? (session.sdp ?? null) : null,
+    failed: callFailed(call.status),
+    durationSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
+    error: call.errors?.[0] ?? null,
+    timestamp: toDate(call.timestamp),
+    raw: rest,
   };
 }
 
