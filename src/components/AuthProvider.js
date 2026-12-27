@@ -7,7 +7,8 @@
  * read through `useSyncExternalStore` so the provider never copies it into
  * component state. A stored token is verified against `GET /api/auth/me` once
  * per token, and the verdict is keyed by that token so a new sign-in never
- * inherits the previous answer. Pages read the user from here; no page reads
+ * inherits the previous answer. Only the server can end a session: when it cannot
+ * be reached (a deploy, a lost connection) the check is repeated instead. Pages read the user from here; no page reads
  * storage directly.
  */
 
@@ -21,10 +22,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { api } from "@/lib/api";
+import { api, isTemporary } from "@/lib/api";
 import { clearSession, readSession, subscribeSession, writeSession } from "@/lib/session";
 
 const AuthContext = createContext(null);
+const RETRY_MS = 4_000;
 
 // During server render and hydration there is no stored session to read, so the
 // desk renders its "opening" state until the client takes over.
@@ -39,22 +41,34 @@ export function AuthProvider({ children }) {
     if (!token) return undefined;
 
     let active = true;
+    let timer = null;
 
-    api
-      .get("/api/auth/me")
-      .then((data) => {
-        if (!active) return;
-        writeSession({ token, user: data.user, organization: data.organization });
-        setVerification({ token, state: "ok" });
-      })
-      .catch(() => {
-        if (!active) return;
-        clearSession();
-        setVerification({ token, state: "failed" });
-      });
+    const check = () =>
+      api
+        .get("/api/auth/me")
+        .then((data) => {
+          if (!active) return;
+          writeSession({ token, user: data.user, organization: data.organization });
+          setVerification({ token, state: "ok" });
+        })
+        .catch((caught) => {
+          if (!active) return;
+          if (isTemporary(caught)) {
+            // A page already open stays open; only a first check has to wait.
+            setVerification((current) =>
+              current.token === token && current.state === "ok" ? current : { token, state: "unreachable" },
+            );
+            timer = setTimeout(check, RETRY_MS);
+            return;
+          }
+          clearSession();
+          setVerification({ token, state: "failed" });
+        });
+    check();
 
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [token]);
 
@@ -69,7 +83,9 @@ export function AuthProvider({ children }) {
           ? "signed-in"
           : verified === "failed"
             ? "signed-out"
-            : "loading";
+            : verified === "unreachable"
+              ? "unreachable"
+              : "loading";
 
   const signIn = useCallback(async (email, password) => {
     const result = await api.post("/api/auth/login", { email, password }, { auth: false });

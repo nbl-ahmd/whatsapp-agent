@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Bot,
@@ -15,9 +16,7 @@ import {
   MessageCircle,
   Phone,
   Send,
-  Smile,
   Paperclip,
-  AtSign,
   FileText,
   RefreshCw,
   Search,
@@ -31,6 +30,7 @@ import { formatRelative, formatDay, personName, phoneOf, titleCase } from "@/lib
 import { useAuth } from "@/components/AuthProvider";
 import {
   EmptyState,
+  ErrorAlert,
   ModePill,
   PersonAvatar,
   PriorityBadge,
@@ -55,6 +55,18 @@ import {
  */
 
 const NO_MESSAGES = [];
+const LIST_STEP = 100;
+const THREAD_STEP = 80;
+const MOST = 500; // the API returns no more than this in one go
+
+function useDebounced(value, delayMs = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return settled;
+}
 
 function useMediaQuery(query) {
   const [matches, setMatches] = useState(false);
@@ -130,17 +142,28 @@ function WhoAnswers({ mode, channel, overview, busy, onMode }) {
 }
 
 export default function InboxPage() {
+  return (
+    <Suspense>
+      <Inbox />
+    </Suspense>
+  );
+}
+
+function Inbox() {
   const { user } = useAuth();
+  const linkedChat = useSearchParams().get("chat");
   const narrow = useMediaQuery("(max-width: 767px)");
 
   const [level, setLevel] = useState(null);
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(linkedChat);
   const [detail, setDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesFor, setMessagesFor] = useState(null);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState({}); // one per chat, so a reply cannot follow you into another
+  const [listLimit, setListLimit] = useState(LIST_STEP);
+  const [threadLimit, setThreadLimit] = useState(THREAD_STEP);
   const [attachment, setAttachment] = useState(null);
   const [templates, setTemplates] = useState([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
@@ -150,44 +173,67 @@ export default function InboxPage() {
   const [error, setError] = useState(null);
   const threadRef = useRef(null);
   const stickToBottom = useRef(true);
+  const openChat = useRef(null);
 
-  const list = useResource("/api/conversations?limit=60", { refreshMs: 15000 });
+  const needle = useDebounced(search.trim());
+  const list = useResource(
+    `/api/conversations?limit=${listLimit}${needle ? `&search=${encodeURIComponent(needle)}` : ""}`,
+    { refreshMs: 15000, keepPrevious: true },
+  );
   const channels = useResource("/api/channels", { refreshMs: 60000 });
   const conversations = useMemo(() => list.data?.conversations ?? [], [list.data]);
   const ranked = useMemo(() => rankConversations(conversations), [conversations]);
   const counts = useMemo(() => countByAcuity(conversations), [conversations]);
 
   const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
     return ranked.filter((conversation) => {
       if (level && acuityOf(conversation).level !== level) return false;
-      if (mine && conversation.assignedUserId !== user?.id) return false;
-      if (!needle) return true;
-      const name = personName(conversation.contact).toLowerCase();
-      return (
-        name.includes(needle) ||
-        String(conversation.lastMessagePreview ?? "").toLowerCase().includes(needle) ||
-        String(conversation.contact?.waId ?? "").includes(needle)
-      );
+      return !mine || conversation.assignedUserId === user?.id;
     });
-  }, [ranked, level, mine, search, user?.id]);
+  }, [ranked, level, mine, user?.id]);
 
   const activeId = selectedId ?? (narrow ? null : filtered[0]?.id ?? null);
+  const draft = drafts[activeId] ?? "";
+
+  useEffect(() => {
+    openChat.current = activeId;
+  }, [activeId]);
+
+  /** Starting a reply settles which chat is open, so a re-ranked list cannot swap it. */
+  function holdChat() {
+    if (activeId && !selectedId) setSelectedId(activeId);
+  }
+
+  function setDraft(text) {
+    holdChat();
+    setDrafts((current) => ({ ...current, [activeId]: text }));
+  }
+
+  function openConversation(conversationId) {
+    setAttachment(null);
+    setThreadLimit(THREAD_STEP);
+    setError(null);
+    setSelectedId(conversationId);
+  }
 
   const loadThread = useCallback((conversationId) => {
-    if (!conversationId) return;
-    Promise.all([
+    if (!conversationId) return undefined;
+    return Promise.all([
       api.get(`/api/conversations/${conversationId}`),
-      api.get(`/api/conversations/${conversationId}/messages?limit=80`),
+      api.get(`/api/conversations/${conversationId}/messages?limit=${threadLimit}`),
     ])
       .then(([detailResult, messagesResult]) => {
+        // A slow answer for the chat you just left must not replace this one.
+        if (openChat.current !== conversationId) return;
         setDetail(detailResult.conversation);
         setMessages(messagesResult.messages ?? []);
         setMessagesFor(conversationId);
         setError(null);
       })
-      .catch((caught) => setError(caught?.message ?? "Could not open that conversation"));
-  }, []);
+      .catch((caught) => {
+        if (openChat.current === conversationId) setError(caught?.message ?? "Could not open that conversation");
+      });
+  }, [threadLimit]);
 
   useEffect(() => {
     if (!activeId) return undefined;
@@ -250,7 +296,7 @@ export default function InboxPage() {
       );
       setTemplates(result.templates ?? []);
       if ((result.templates ?? []).length === 0) {
-        setTemplatesError("Meta returned no templates for this WABA.");
+        setTemplatesError("This number has no templates yet. Create one on the Templates page.");
       }
     } catch (caught) {
       setTemplates([]);
@@ -261,6 +307,7 @@ export default function InboxPage() {
   }
 
   function chooseAttachmentType(next) {
+    holdChat();
     setAttachment({
       type: next,
       link: "",
@@ -276,7 +323,7 @@ export default function InboxPage() {
 
   async function sendReply(event) {
     event.preventDefault();
-    if (!activeId) return;
+    if (!activeId || busy) return;
 
     const text = draft.trim();
     const isTemplate = attachment?.type === "template";
@@ -328,10 +375,14 @@ export default function InboxPage() {
         clientMessageId: pendingSend.current.id,
       });
       pendingSend.current = null;
-      setDraft("");
-      setAttachment(null);
-      setMessages((current) => [...current, result.message]);
-      setDetail((current) => (current ? { ...current, mode: "human", status: "pending" } : current));
+      setDrafts((current) => ({ ...current, [activeId]: "" }));
+      if (openChat.current === activeId) {
+        setAttachment(null);
+        setMessages((current) =>
+          current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
+        );
+        setDetail((current) => (current ? { ...current, mode: "human", status: "pending" } : current));
+      }
       list.reload();
     } catch (caught) {
       // A server answer settles the attempt; a lost connection does not.
@@ -386,19 +437,23 @@ export default function InboxPage() {
             {openCount} open · {counts[1]} need a person
           </p>
         </div>
-        <div className="relative ml-auto w-full sm:w-72">
+        <div className="relative ml-auto min-w-0 flex-1 basis-48 sm:max-w-72">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search conversations…"
+            placeholder="Search name, number or message"
+            aria-label="Search conversations"
             className="pl-8"
           />
         </div>
-        <Button variant="outline" onClick={list.reload}>
-          Refresh
+        <Button variant="outline" onClick={list.reload} aria-label="Refresh">
+          <RefreshCw />
+          <span className="hidden sm:inline">Refresh</span>
         </Button>
       </div>
+
+      {list.error ? <ErrorAlert error={list.error} /> : null}
 
       <div className="flex h-[calc(100dvh-11.5rem)] min-h-0 overflow-hidden rounded-xl border bg-card">
         {showList ? (
@@ -423,6 +478,7 @@ export default function InboxPage() {
               ))}
               <button
                 type="button"
+                aria-pressed={mine}
                 onClick={() => setMine((value) => !value)}
                 className={`ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
                   mine ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
@@ -445,7 +501,9 @@ export default function InboxPage() {
                     icon={InboxIcon}
                     title="Nothing here"
                     description={
-                      level
+                      needle
+                        ? `No chats match "${needle}".`
+                        : level || mine
                         ? "No chats match this filter."
                         : "Chats from WhatsApp and Instagram appear here."
                     }
@@ -460,10 +518,8 @@ export default function InboxPage() {
                       <li key={conversation.id}>
                         <button
                           type="button"
-                          onClick={() => {
-                            setAttachment(null);
-                            setSelectedId(conversation.id);
-                          }}
+                          aria-current={isSelected ? "true" : undefined}
+                          onClick={() => openConversation(conversation.id)}
                           className={`flex w-full items-start gap-3 border-b border-l-2 px-3 py-3 text-left transition-colors ${
                             isSelected
                               ? "border-l-primary bg-indigo-50/60 dark:bg-indigo-500/10"
@@ -503,6 +559,19 @@ export default function InboxPage() {
                   })}
                 </ul>
               )}
+              {conversations.length >= listLimit && listLimit < MOST ? (
+                <div className="p-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={list.loading}
+                    onClick={() => setListLimit((value) => Math.min(value + LIST_STEP, MOST))}
+                  >
+                    {list.loading ? "Loading…" : "Show older chats"}
+                  </Button>
+                </div>
+              ) : null}
             </div>
 
             <div className="border-t px-3 py-1.5 text-xs text-muted-foreground">
@@ -535,7 +604,9 @@ export default function InboxPage() {
                     <p className="truncate text-xs text-muted-foreground">{phoneOf(selectedContact)}</p>
                   </div>
                   <div className="ml-auto flex items-center gap-2">
-                    <PriorityBadge level={selectedAcuity.level} />
+                    <span className="hidden sm:inline-flex">
+                      <PriorityBadge level={selectedAcuity.level} />
+                    </span>
                     {selected.mode !== "human" ? (
                       <Button size="sm" disabled={busy} onClick={() => act(`/api/conversations/${selected.id}/mode`, { mode: "human" })}>
                         <Headset />
@@ -576,14 +647,30 @@ export default function InboxPage() {
                       No messages stored for this conversation.
                     </p>
                   ) : (
-                    grouped.map((group) => (
+                    <>
+                    {thread.length >= threadLimit && threadLimit < MOST ? (
+                      <div className="text-center">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            stickToBottom.current = false;
+                            setThreadLimit((value) => Math.min(value + THREAD_STEP, MOST));
+                          }}
+                        >
+                          Show earlier messages
+                        </Button>
+                      </div>
+                    ) : null}
+                    {grouped.map((group) => (
                       <div key={group.day} className="space-y-3">
                         <p className="text-center text-xs font-medium text-muted-foreground">{group.day}</p>
                         {group.messages.map((message) => (
                           <MessageBubble key={message.id} message={message} />
                         ))}
                       </div>
-                    ))
+                    ))}
+                    </>
                   )}
                 </div>
 
@@ -762,6 +849,7 @@ export default function InboxPage() {
 
                     {attachment?.type !== "template" ? (
                       <Textarea
+                        aria-label={attachment ? "Caption" : `Reply to ${personName(selectedContact)}`}
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
                         onKeyDown={(event) => {
@@ -780,23 +868,16 @@ export default function InboxPage() {
                     <div className="flex items-center gap-1">
                       {selected.channel === "instagram" ? null : (
                         <Button
-                        type="button"
-                        variant={attachment ? "secondary" : "ghost"}
-                        size="icon-sm"
-                        aria-label="Attach image, document or template"
-                        onClick={() =>
-                          attachment ? setAttachment(null) : chooseAttachmentType("image")
-                        }
-                      >
-                        <Paperclip />
-                      </Button>
-                        )}
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Emoji">
-                        <Smile />
-                      </Button>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Mention">
-                        <AtSign />
-                      </Button>
+                          type="button"
+                          variant={attachment ? "secondary" : "ghost"}
+                          size="icon-sm"
+                          aria-label="Attach image, document or template"
+                          aria-pressed={Boolean(attachment)}
+                          onClick={() => (attachment ? setAttachment(null) : chooseAttachmentType("image"))}
+                        >
+                          <Paperclip />
+                        </Button>
+                      )}
                       <span className="ml-1 hidden text-xs text-muted-foreground sm:inline">
                         {selected.mode === "human" ? "Replying as you" : "Sending switches to human mode"}
                       </span>
@@ -930,7 +1011,7 @@ export default function InboxPage() {
                         type="button"
                         onClick={() => {
                           setAttachment(null);
-                          setSelectedId(row.id);
+                          openConversation(row.id);
                         }}
                         className="flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted"
                       >

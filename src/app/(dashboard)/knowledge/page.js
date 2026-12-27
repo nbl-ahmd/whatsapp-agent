@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, Loader2, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { EmptyState, ErrorAlert, LoadingRows, PageHeader, SectionCard, StatusBadge } from "@/components/ui";
+import { plural } from "@/lib/format";
+import { useAuth } from "@/components/AuthProvider";
+import { AdminOnly, AdminOnlyNote, EmptyState, ErrorAlert, LoadingRows, PageHeader, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -33,6 +35,17 @@ const BLANK = {
   isActive: true,
 };
 
+/** An outline still holding a gap must never reach a customer. */
+const BLANK_SPACE = /\[(Service or product|price|cash, card, UPI|time|closed, or time to time|street, area, city|what is nearby|number|name, service, day and time|how, and how early|your rule)\]/;
+
+/** Outlines for what customers ask most. Nothing is saved until the owner fills one in. */
+const OUTLINES = [
+  { title: "Prices", tags: "price, cost, how much, rate", body: "Our prices:\n- [Service or product]: [price]\n- [Service or product]: [price]\n\nHow to pay: [cash, card, UPI]" },
+  { title: "Opening hours", tags: "open, close, hours, time, today, tomorrow, holiday", body: "We are open:\n- Monday to Friday: [time] to [time]\n- Saturday: [time] to [time]\n- Sunday: [closed, or time to time]" },
+  { title: "Location and contact", tags: "where, address, location, directions, phone", body: "Address: [street, area, city]\nLandmark: [what is nearby]\nPhone: [number]" },
+  { title: "Booking and cancelling", tags: "book, appointment, cancel, change, refund", body: "To book, a customer needs to tell us: [name, service, day and time]\nTo cancel or change: [how, and how early]\nRefunds: [your rule]" },
+];
+
 function toDraft(doc) {
   return {
     id: doc.id,
@@ -46,6 +59,7 @@ function toDraft(doc) {
 }
 
 export default function KnowledgePage() {
+  const { isAdmin } = useAuth();
   const list = useResource("/api/knowledge");
   const [draft, setDraft] = useState(null);
   const [pending, setPending] = useState(false);
@@ -114,44 +128,32 @@ export default function KnowledgePage() {
     }, "Deleted.");
   }
 
-  function loadStarter() {
-    return run(async () => {
-      const result = await api.post("/api/knowledge/starter", {});
-      setNotice(result.added ? `Added ${result.added} starter documents.` : "Starter documents are already there.");
-    });
-  }
-
   return (
     <div className="space-y-5">
       <PageHeader
         title="Knowledge"
-        description="What the AI knows about your business. It answers business questions only from these documents and offers a person when something is missing."
+        description="What the AI knows about your business. If the answer is not here, it offers a person instead of guessing."
         actions={
-          <>
-            <Button variant="outline" onClick={loadStarter} disabled={pending}>
-              <Sparkles />
-              Load agency starter
-            </Button>
-            <Button onClick={() => open(null)}>
-              <Plus />
-              New document
-            </Button>
-          </>
+          <Button onClick={() => open(null)} disabled={!isAdmin}>
+            <Plus />
+            New document
+          </Button>
         }
       />
 
-      <ErrorAlert error={error} />
+      <AdminOnlyNote isAdmin={isAdmin} />
+      <ErrorAlert error={error || list.error} />
       {notice ? <p className="text-sm text-emerald-700 dark:text-emerald-400">{notice}</p> : null}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <SectionCard title="Documents" description={`${docs.length} in this workspace`}>
+        <SectionCard title="Documents" description={plural(docs.length, "document")}>
           {list.loading ? (
             <LoadingRows rows={4} />
           ) : docs.length === 0 ? (
             <EmptyState
               icon={BookOpen}
               title="Nothing here yet"
-              description="Load the agency starter to get an editable draft, then make it yours."
+              description="Start with prices and opening hours. Customers ask about those most."
             />
           ) : (
             <ul className="divide-y [contain:inline-size]">
@@ -183,7 +185,28 @@ export default function KnowledgePage() {
         </SectionCard>
 
         <SectionCard title={active.id ? "Edit document" : "New document"}>
-          <form onSubmit={save} className="space-y-4">
+          <form onSubmit={save}>
+            <AdminOnly isAdmin={isAdmin} className="space-y-4">
+            {active.id ? null : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">Start from</span>
+                {OUTLINES.map((outline) => (
+                  <Button
+                    key={outline.title}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const written = active.body.trim() && !OUTLINES.some((item) => item.body === active.body);
+                      if (written && !window.confirm("Replace what you have written?")) return;
+                      setDraft({ ...BLANK, ...outline });
+                    }}
+                  >
+                    {outline.title}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="kb-title">Title</Label>
               <Input
@@ -205,7 +228,9 @@ export default function KnowledgePage() {
                 maxLength={6000}
               />
               <p className="text-xs text-muted-foreground">
-                Plain sentences. Keep it short; long documents crowd out the rest.
+                {BLANK_SPACE.test(active.body)
+                  ? "Replace everything in [square brackets] with your own details, then save."
+                  : "Plain sentences. Keep it short; long documents crowd out the rest."}
               </p>
             </div>
             <div className="space-y-1.5">
@@ -250,7 +275,7 @@ export default function KnowledgePage() {
               </label>
             </div>
             <div className="flex gap-2">
-              <Button type="submit" disabled={pending}>
+              <Button type="submit" disabled={pending || BLANK_SPACE.test(active.body)}>
                 {pending ? <Loader2 className="animate-spin" /> : null}
                 Save
               </Button>
@@ -261,6 +286,7 @@ export default function KnowledgePage() {
                 </Button>
               ) : null}
             </div>
+            </AdminOnly>
           </form>
         </SectionCard>
       </div>

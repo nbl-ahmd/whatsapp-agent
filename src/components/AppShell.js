@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   CircleHelp,
   Compass,
+  LifeBuoy,
   LogOut,
   MessageCircle,
   Search,
@@ -14,6 +15,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { NAV_GROUPS, NAV_ITEMS, SUB_PAGES } from "@/config/navigation";
+import { OPERATOR } from "@/config/operator";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
 import { Notifications, attentionItems } from "@/components/Notifications";
@@ -56,6 +58,7 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
 /**
@@ -83,6 +86,13 @@ function initials(name = "") {
   );
 }
 
+/** On a phone the menu covers the page, so choosing something has to put it away. */
+function CloseMenuOnNavigate({ pathname }) {
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
+  return null;
+}
+
 export default function AppShell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -98,7 +108,7 @@ export default function AppShell({ children }) {
     api
       .get("/api/dashboard")
       .then((data) => active && setOverview(data))
-      .catch(() => active && setOverview({}));
+      .catch(() => {});
     api
       .get("/api/channels")
       .then((data) => active && setChannels(data))
@@ -167,6 +177,7 @@ export default function AppShell({ children }) {
 
   return (
     <SidebarProvider>
+      <CloseMenuOnNavigate pathname={pathname} />
       <a
         href="#desk"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-1 focus:ring-ring"
@@ -287,6 +298,15 @@ export default function AppShell({ children }) {
           </button>
 
           <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="sm:hidden"
+              aria-label="Search"
+              onClick={() => setCommandOpen(true)}
+            >
+              <Search />
+            </Button>
             <span className="hidden items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
               <span className={`size-2 rounded-full ${HEALTH_TONE[health.tone]}`} />
               {health.text}
@@ -318,6 +338,12 @@ export default function AppShell({ children }) {
                 >
                   <Compass />
                   Take the tour
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href={`mailto:${OPERATOR.email}`}>
+                    <LifeBuoy />
+                    Email support
+                  </a>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

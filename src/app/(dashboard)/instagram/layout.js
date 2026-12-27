@@ -9,6 +9,8 @@ const TABS = [
   { href: "/instagram/connection", label: "Connection" },
 ];
 
+export const metadata = { title: "Instagram" };
+
 export default function InstagramLayout({ children }) {
   return (
     <div className="space-y-5">

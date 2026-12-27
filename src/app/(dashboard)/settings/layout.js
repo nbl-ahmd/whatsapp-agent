@@ -9,6 +9,8 @@ const TABS = [
   { href: "/settings/security", label: "Your password" },
 ];
 
+export const metadata = { title: "Settings" };
+
 export default function SettingsLayout({ children }) {
   return (
     <div className="space-y-5">

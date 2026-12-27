@@ -74,9 +74,11 @@ export default function TeamSettingsPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
                 <TableHead>Role</TableHead>
-                <TableHead className="text-right">Chats</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">Chats</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Last login</TableHead>
-                <TableHead />
+                <TableHead>
+                  <span className="sr-only">Access</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -84,7 +86,7 @@ export default function TeamSettingsPage() {
                 <TableRow key={entry.id}>
                   <TableCell>
                     <div className="flex items-center gap-2.5">
-                      <PersonAvatar name={entry.name} className="size-8" />
+                      <PersonAvatar name={entry.name} className="size-8 max-sm:hidden" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{entry.name}</p>
                         <p className="truncate text-xs text-muted-foreground">{entry.email}</p>
@@ -97,7 +99,7 @@ export default function TeamSettingsPage() {
                         value={entry.role}
                         onValueChange={(value) => updateMember(entry.id, { role: value })}
                       >
-                        <SelectTrigger size="sm" className="w-[110px]" aria-label={`Role for ${entry.name}`}>
+                        <SelectTrigger size="sm" className="w-24 sm:w-[110px]" aria-label={`Role for ${entry.name}`}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -112,7 +114,7 @@ export default function TeamSettingsPage() {
                       <StatusBadge tone="zinc">{ROLES[entry.role] ?? entry.role}</StatusBadge>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
                     {entry._count?.conversations ?? 0}
                   </TableCell>
                   <TableCell className="hidden text-right text-xs text-muted-foreground sm:table-cell">
@@ -125,7 +127,14 @@ export default function TeamSettingsPage() {
                         variant="ghost"
                         size="sm"
                         disabled={pending}
-                        onClick={() => updateMember(entry.id, { isActive: !entry.isActive })}
+                        onClick={() => {
+                          if (
+                            entry.isActive &&
+                            !window.confirm(`Disable ${entry.name}? They are signed out and cannot come back until you enable them.`)
+                          )
+                            return;
+                          updateMember(entry.id, { isActive: !entry.isActive });
+                        }}
                       >
                         {entry.isActive ? "Disable" : "Enable"}
                       </Button>

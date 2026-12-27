@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   Bot,
@@ -12,8 +13,11 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { personName } from "@/lib/format";
+import { personName, plural } from "@/lib/format";
+import { useAuth } from "@/components/AuthProvider";
 import {
+  AdminOnly,
+  AdminOnlyNote,
   EmptyState,
   ErrorAlert,
   LoadingRows,
@@ -83,6 +87,8 @@ export default function AgentsPage() {
   const list = useResource("/api/ai-agents");
   const tools = useResource("/api/tools");
   const conversations = useResource("/api/conversations?limit=40");
+  const channels = useResource("/api/channels");
+  const { isAdmin } = useAuth();
 
   const [draft, setDraft] = useState(null);
   const [previewConversation, setPreviewConversation] = useState("");
@@ -92,7 +98,6 @@ export default function AgentsPage() {
   const [notice, setNotice] = useState(null);
 
   const agents = list.data?.agents ?? [];
-  const provider = list.data?.provider ?? "mock";
   const toolOptions = useMemo(
     () => tools.data?.tools ?? list.data?.tools ?? [],
     [tools.data, list.data],
@@ -210,10 +215,10 @@ export default function AgentsPage() {
     <div className="space-y-5">
       <PageHeader
         title="AI agents"
-        description="An agent answers only conversations in AI mode. Tools are explicit: an agent can call nothing that is not listed here, and write tools are marked."
+        description="Who answers for you, how it talks, and what it may do. It stays quiet in any chat a person has taken over."
         actions={
           <>
-            <Button variant="outline" onClick={newAgent}>
+            <Button variant="outline" onClick={newAgent} disabled={!isAdmin}>
               <Plus />
               New agent
             </Button>
@@ -225,21 +230,18 @@ export default function AgentsPage() {
         }
       />
 
-      <div
-        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
-          provider === "mock"
-            ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
-            : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
-        }`}
-      >
-        <Sparkles className="mt-0.5 size-4 shrink-0" />
-        <p>
-          Provider <span className="font-semibold">{provider}</span>
-          {provider === "mock"
-            ? " — replies are deterministic and no model is called. Set AI_API_KEY and AI_PROVIDER=openai on the server to use a real model."
-            : " — OpenAI-compatible endpoint configured on the server."}
-        </p>
-      </div>
+      <AdminOnlyNote isAdmin={isAdmin} />
+      {channels.data && !channels.data.ai.ready ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+          <Sparkles className="size-4 shrink-0" />
+          <p className="min-w-48 flex-1">Your agent cannot answer customers yet: it has no AI key.</p>
+          {isAdmin ? (
+            <Link href="/settings/ai" className="font-semibold underline underline-offset-2">
+              Add a key
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
 
       <ErrorAlert error={error || list.error} />
 
@@ -277,14 +279,14 @@ export default function AgentsPage() {
                               </StatusBadge>
                             </div>
                             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {agent.model || "server default"} · {agent.tools?.length ?? 0} tools
+                              {agent.model || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
                             </p>
                           </div>
                           <Switch
                             checked={agent.isActive}
-                            disabled={pending}
+                            disabled={pending || !isAdmin}
                             onCheckedChange={() => toggleActive(agent)}
-                            aria-label={`Toggle ${agent.name}`}
+                            aria-label={`${agent.name}: on or off`}
                           />
                         </div>
                         {agent.description ? (
@@ -302,21 +304,22 @@ export default function AgentsPage() {
           </SectionCard>
 
           <SectionCard
-            title="Tool registry"
-            description="What agents may call, and whether it writes"
+            title="Tools"
+            description="What the AI is able to do. Read only looks things up; write can change them."
             contentClassName="px-0"
           >
             {toolOptions.length === 0 ? (
               <p className="px-4 text-sm text-muted-foreground">
-                No tools registered for this organization.
+                No tools are available yet.
               </p>
             ) : (
+              <AdminOnly isAdmin={isAdmin}>
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Tool</TableHead>
                     <TableHead>Permission</TableHead>
-                    <TableHead className="text-right">Agents</TableHead>
+                    <TableHead className="hidden text-right sm:table-cell">Agents</TableHead>
                     <TableHead className="text-right">State</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -350,7 +353,7 @@ export default function AgentsPage() {
                           </SelectContent>
                         </Select>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         {tool._count?.agents ?? 0}
                       </TableCell>
                       <TableCell className="text-right">
@@ -358,6 +361,7 @@ export default function AgentsPage() {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          aria-label={`${tool.name}: ${tool.isActive ? "on, switch off" : "off, switch on"}`}
                           onClick={() => setToolActive(tool)}
                         >
                           <StatusBadge tone={tool.isActive ? "green" : "zinc"}>
@@ -369,6 +373,7 @@ export default function AgentsPage() {
                   ))}
                 </TableBody>
               </Table>
+              </AdminOnly>
             )}
           </SectionCard>
         </div>
@@ -378,7 +383,8 @@ export default function AgentsPage() {
             title={active.id ? "Edit agent" : "New agent"}
             description="One prompt, and the exact tools it may use"
           >
-            <form className="space-y-4" onSubmit={save}>
+            <form onSubmit={save}>
+              <AdminOnly isAdmin={isAdmin} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
                 <div className="space-y-1.5">
                   <Label htmlFor="agent-name">Name</Label>
@@ -399,7 +405,7 @@ export default function AgentsPage() {
                     placeholder="gpt-4o-mini"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Leave blank for the server default.
+                    Leave empty to use the one in Settings.
                   </p>
                 </div>
               </div>
@@ -527,6 +533,7 @@ export default function AgentsPage() {
                   {active.id ? "Save agent" : "Create agent"}
                 </Button>
               </div>
+              </AdminOnly>
             </form>
           </SectionCard>
 
@@ -576,8 +583,7 @@ export default function AgentsPage() {
                     {preview.text}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {preview.provider} · {preview.steps} messages of history · preview only,
-                    nothing was sent.
+                    Based on {plural(preview.steps, "message")} in that chat. Nothing was sent.
                   </p>
                 </div>
               ) : null}

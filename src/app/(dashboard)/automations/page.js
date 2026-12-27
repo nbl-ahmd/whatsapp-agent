@@ -14,8 +14,11 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { formatRelative, formatTime, personName, titleCase } from "@/lib/format";
+import { formatRelative, formatTime, personName, titleCase, plural } from "@/lib/format";
+import { useAuth } from "@/components/AuthProvider";
 import {
+  AdminOnly,
+  AdminOnlyNote,
   EmptyState,
   ErrorAlert,
   LoadingRows,
@@ -128,6 +131,7 @@ const BLANK = {
 const RUN_TONE = { failed: "red", skipped: "amber", success: "green", completed: "green" };
 
 export default function AutomationsPage() {
+  const { isAdmin } = useAuth();
   const list = useResource("/api/automations");
   const conversations = useResource("/api/conversations?limit=40");
   const [draft, setDraft] = useState(BLANK);
@@ -298,7 +302,7 @@ export default function AutomationsPage() {
         description="For tags, forms and several steps. Simple replies are easier on the WhatsApp and Instagram pages."
         actions={
           <>
-            <Button variant="outline" onClick={newAutomation}>
+            <Button variant="outline" onClick={newAutomation} disabled={!isAdmin}>
               <Plus />
               New rule
             </Button>
@@ -310,6 +314,7 @@ export default function AutomationsPage() {
         }
       />
 
+      <AdminOnlyNote isAdmin={isAdmin} />
       <ErrorAlert error={error || list.error} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
@@ -322,7 +327,7 @@ export default function AutomationsPage() {
           ) : automations.length === 0 ? (
             <EmptyState
               icon={WorkflowIcon}
-              title="No automations yet"
+              title="No rules yet"
               description="Start with one that sends a refund request to a person."
             />
           ) : (
@@ -344,16 +349,16 @@ export default function AutomationsPage() {
                             </StatusBadge>
                           </div>
                           <p className="mt-0.5 text-xs text-muted-foreground">
-                            {TRIGGER_LABELS[automation.trigger] ?? titleCase(automation.trigger)} · {automation.conditions?.length ?? 0}{" "}
-                            conditions · {automation.actions?.length ?? 0} actions ·{" "}
-                            {automation._count?.runs ?? 0} runs
+                            {TRIGGER_LABELS[automation.trigger] ?? titleCase(automation.trigger)} · {plural(automation.conditions?.length ?? 0, "condition")} ·{" "}
+                            {plural(automation.actions?.length ?? 0, "action")} · ran{" "}
+                            {plural(automation._count?.runs ?? 0, "time")}
                           </p>
                         </div>
                         <Switch
                           checked={automation.isActive}
-                          disabled={pending}
+                          disabled={pending || !isAdmin}
                           onCheckedChange={() => toggle(automation)}
-                          aria-label={`Toggle ${automation.name}`}
+                          aria-label={`${automation.name}: on or off`}
                         />
                       </div>
 
@@ -391,7 +396,8 @@ export default function AutomationsPage() {
               ) : null
             }
           >
-            <form className="space-y-4" onSubmit={save}>
+            <form onSubmit={save}>
+              <AdminOnly isAdmin={isAdmin} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
                 <div className="space-y-1.5">
                   <Label htmlFor="automation-name">Name</Label>
@@ -696,6 +702,7 @@ export default function AutomationsPage() {
                   {draft.id ? "Save changes" : "Create rule"}
                 </Button>
               </div>
+              </AdminOnly>
             </form>
           </SectionCard>
 

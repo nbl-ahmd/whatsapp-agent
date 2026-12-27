@@ -31,14 +31,22 @@ export class ApiError extends Error {
 }
 
 /**
- * A network/CORS failure has no HTTP status, so make the likely cause and the
- * exact API URL visible instead of the browser's generic "Failed to fetch".
+ * A network/CORS failure has no HTTP status. Customers get plain words; the
+ * likely setup mistake goes to the console for whoever deployed this.
  */
 function networkError() {
-  return new ApiError(
-    `Cannot reach the API at ${API_URL}. Check NEXT_PUBLIC_API_URL on Vercel and FRONTEND_URL on the backend.`,
-    { status: 0, code: "NETWORK_ERROR" },
+  console.warn(
+    `Cannot reach the API at ${API_URL}. If this persists, check NEXT_PUBLIC_API_URL on the frontend and FRONTEND_URL on the backend.`,
   );
+  return new ApiError("Can't reach the server. Check your internet connection and try again in a minute.", {
+    status: 0,
+    code: "NETWORK_ERROR",
+  });
+}
+
+/** The server was unreachable or broken, so the request itself may be fine. */
+export function isTemporary(error) {
+  return error instanceof ApiError && (!error.status || error.status === 429 || error.status >= 500);
 }
 
 /**

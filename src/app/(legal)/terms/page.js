@@ -3,7 +3,7 @@ import { ContactEmail, Updated } from "@/components/Contact";
 import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
-  title: "Terms of use — WhatsApp Agent",
+  title: "Terms of use",
   description: "The terms for using WhatsApp Agent.",
 };
 

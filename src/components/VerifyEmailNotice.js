@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { MailCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -7,11 +8,12 @@ import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 
-/** A reminder, not a lock: everything works without confirming. */
+/** A reminder, not a lock: everything works without confirming, so it stays off working pages. */
 export function VerifyEmailNotice() {
   const { user } = useAuth();
+  const pathname = usePathname();
   const [pending, setPending] = useState(false);
-  if (!user?.needsEmailVerification) return null;
+  if (!user?.needsEmailVerification || !/^\/(dashboard|settings)/.test(pathname)) return null;
 
   async function send() {
     setPending(true);

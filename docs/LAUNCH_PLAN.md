@@ -119,7 +119,7 @@ service.
 - [ ] Have a lawyer read the privacy, terms and data deletion pages. They are
       drafts written from what the code does.
 - [ ] Set real plan limits and prices. The current ones are placeholders.
-- [ ] Put a support contact in the help menu.
+- [x] Put a support contact in the help menu.
 - [ ] Say on the website that this answers questions about the customer's own
       business. WhatsApp has barred general-purpose AI assistants since 15
       January 2026 ([report][ai]).

@@ -11,9 +11,8 @@ const sans = Figtree({
 });
 
 export const metadata = {
-  title: "WhatsApp Agent — Operator desk",
-  description:
-    "Multi-tenant WhatsApp automation desk: conversations, automations and AI agents.",
+  title: { template: "%s — WhatsApp Agent", default: "WhatsApp Agent" },
+  description: "Answer every customer on WhatsApp and Instagram from one inbox, with an AI that hands over to you.",
 };
 
 export default function RootLayout({ children }) {

@@ -3,7 +3,7 @@ import { ContactEmail, Updated } from "@/components/Contact";
 import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
-  title: "Data deletion — WhatsApp Agent",
+  title: "Data deletion",
   description: "How to have your data deleted from WhatsApp Agent.",
 };
 

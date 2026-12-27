@@ -122,8 +122,9 @@ export function SectionCard({
     <Card className={cn("gap-4", className)}>
       {title || action ? (
         <CardHeader className={cn("border-b", bodyClassName)}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          {/* The action drops below the title when a phone leaves the words no room. */}
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div className="min-w-[min(100%,14rem)] flex-1">
               <CardTitle>{title}</CardTitle>
               {description ? <CardDescription className="mt-1">{description}</CardDescription> : null}
             </div>
@@ -201,6 +202,27 @@ export function ErrorAlert({ error, className }) {
       <CircleAlert className="mt-0.5 size-4 shrink-0" />
       <span>{error.message ?? String(error)}</span>
     </div>
+  );
+}
+
+/**
+ * Everything inside can be read by anyone and changed by owners and admins. A
+ * disabled fieldset switches off every control in it, so none can be missed.
+ */
+export function AdminOnly({ isAdmin, className, children }) {
+  return (
+    <fieldset disabled={!isAdmin} className={cn("min-w-0", className)}>
+      {children}
+    </fieldset>
+  );
+}
+
+export function AdminOnlyNote({ isAdmin }) {
+  if (isAdmin) return null;
+  return (
+    <p className="rounded-lg border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+      You can look around here. Only owners and admins can make changes.
+    </p>
   );
 }
 

@@ -27,7 +27,13 @@ export default function AuthGate({ children }) {
           </span>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
-            {status === "loading" ? "Opening the desk…" : "Returning to sign in…"}
+            <span role="status">
+              {status === "unreachable"
+                ? "Can't reach the server. Trying again…"
+                : status === "loading"
+                  ? "Opening the desk…"
+                  : "Returning to sign in…"}
+            </span>
           </div>
         </div>
       </div>

@@ -10,6 +10,8 @@ const TABS = [
   { href: "/whatsapp/connection", label: "Connection" },
 ];
 
+export const metadata = { title: "WhatsApp" };
+
 export default function WhatsAppLayout({ children }) {
   return (
     <div className="space-y-5">

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search, Tag as TagIcon, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { ReminderCard } from "@/components/contacts/ReminderCard";
@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -44,6 +43,9 @@ function contactStatus(lastSeenAt) {
   return { tone: "zinc", label: "Dormant" };
 }
 
+const STEP = 100;
+const MOST = 1000; // the API returns no more than this in one go
+
 export default function ContactsPage() {
   const [search, setSearch] = useState("");
   const [tagFilter, setTagFilter] = useState(null);
@@ -53,16 +55,32 @@ export default function ContactsPage() {
   const [error, setError] = useState(null);
   const [draft, setDraft] = useState({ name: "", email: "", locale: "" });
   const [newTag, setNewTag] = useState("");
+  const [needle, setNeedle] = useState("");
+  const [limit, setLimit] = useState(STEP);
+  const record = useRef(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setNeedle(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  /** On a phone the record sits below the whole list, so go to it. */
+  function open(contactId) {
+    setSelectedId(contactId);
+    if (window.matchMedia("(max-width: 1279px)").matches) {
+      requestAnimationFrame(() => record.current?.scrollIntoView({ block: "start" }));
+    }
+  }
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
-    if (search.trim()) params.set("search", search.trim());
+    if (needle) params.set("search", needle);
     if (tagFilter) params.set("tag", tagFilter);
-    params.set("limit", "100");
+    params.set("limit", String(limit));
     return `/api/contacts?${params.toString()}`;
-  }, [search, tagFilter]);
+  }, [needle, tagFilter, limit]);
 
-  const list = useResource(query);
+  const list = useResource(query, { keepPrevious: true });
   const tags = useResource("/api/contacts/tags");
   const contacts = list.data?.contacts ?? [];
 
@@ -183,9 +201,6 @@ export default function ContactsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <FilterChip active={tagFilter === null} onClick={() => setTagFilter(null)}>
             All
-            <span className="rounded-full bg-black/5 px-1.5 tabular-nums dark:bg-white/10">
-              {contacts.length}
-            </span>
           </FilterChip>
           {(tags.data?.tags ?? []).map((tag) => (
             <FilterChip
@@ -209,8 +224,12 @@ export default function ContactsPage() {
             <CardContent className="p-4">
               <EmptyState
                 icon={TagIcon}
-                title="No contacts"
-                description="Contacts are created when someone writes to a connected number."
+                title={needle || tagFilter ? "No matching contacts" : "No contacts yet"}
+                description={
+                  needle || tagFilter
+                    ? "Try another name, number or tag."
+                    : "A contact is added when someone writes to you."
+                }
               />
             </CardContent>
           ) : (
@@ -220,7 +239,7 @@ export default function ContactsPage() {
                   <TableHead>Contact</TableHead>
                   <TableHead className="hidden md:table-cell">Number</TableHead>
                   <TableHead>Tags</TableHead>
-                  <TableHead className="text-right">Threads</TableHead>
+                  <TableHead className="text-right">Chats</TableHead>
                   <TableHead className="hidden text-right sm:table-cell">Last seen</TableHead>
                 </TableRow>
               </TableHeader>
@@ -232,14 +251,17 @@ export default function ContactsPage() {
                     <TableRow
                       key={contact.id}
                       data-state={isActive ? "selected" : undefined}
-                      onClick={() => setSelectedId(contact.id)}
+                      onClick={() => open(contact.id)}
                       className="cursor-pointer"
                     >
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <PersonAvatar name={personName(contact)} className="size-8" />
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">{personName(contact)}</p>
+                            {/* The row takes the click; the button makes it reachable by keyboard. */}
+                            <button type="button" className="block max-w-full truncate text-left text-sm font-medium">
+                              {personName(contact)}
+                            </button>
                             <p className="truncate text-xs text-muted-foreground md:hidden">
                               {phoneOf(contact)}
                             </p>
@@ -283,9 +305,21 @@ export default function ContactsPage() {
               </TableBody>
             </Table>
           )}
+          {contacts.length >= limit && limit < MOST ? (
+            <div className="border-t p-3 text-center">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={list.loading}
+                onClick={() => setLimit((value) => Math.min(value + STEP, MOST))}
+              >
+                {list.loading ? "Loading…" : "Show more contacts"}
+              </Button>
+            </div>
+          ) : null}
         </Card>
 
-        <div className="space-y-5">
+        <div ref={record} className="scroll-mt-18 space-y-5">
           {!detail || detail.id !== activeId ? (
             <SectionCard title="Record">
               <p className="text-sm text-muted-foreground">Choose a contact to edit the record.</p>
@@ -417,7 +451,7 @@ export default function ContactsPage() {
                 </form>
               </SectionCard>
 
-              <SectionCard title="Threads" contentClassName="px-0">
+              <SectionCard title="Chats" contentClassName="px-0">
                 {(detail.conversations ?? []).length === 0 ? (
                   <p className="px-4 text-sm text-muted-foreground">
                     No conversations recorded.
@@ -427,7 +461,7 @@ export default function ContactsPage() {
                     {(detail.conversations ?? []).map((conversation) => (
                       <li key={conversation.id}>
                         <Link
-                          href="/inbox"
+                          href={`/inbox?chat=${conversation.id}`}
                           className="block px-4 py-3 transition-colors hover:bg-muted/60"
                         >
                           <div className="flex items-center justify-between gap-2">

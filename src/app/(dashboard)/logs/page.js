@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Clock, RefreshCw, ScrollText, Workflow } from "lucide-react";
 import { useResource } from "@/lib/useResource";
-import { formatDateTime, formatRelative, titleCase } from "@/lib/format";
+import { formatDateTime, plural, titleCase } from "@/lib/format";
 import {
   EmptyState,
   ErrorAlert,
@@ -45,6 +45,8 @@ const STATUS_TONE = {
   skipped: "zinc",
 };
 
+const SOURCES = { whatsapp: "WhatsApp", instagram: "Instagram" };
+
 /** Entries without a person were made by the AI, a rule or the server. */
 function actorOf(log) {
   if (log.user?.name) return log.user.name;
@@ -56,7 +58,7 @@ function EventPayload({ payload, label = "Details" }) {
   if (!payload) return <span className="text-xs text-muted-foreground">—</span>;
   return (
     <details className="group">
-      <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
+      <summary className="cursor-pointer text-xs whitespace-nowrap font-medium text-muted-foreground hover:text-foreground">
         {label}
       </summary>
       <pre className="mt-2 max-h-64 overflow-auto rounded-lg border bg-muted/50 p-3 text-[11px] leading-4">
@@ -92,7 +94,7 @@ export default function LogsPage() {
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <p>
             <span className="font-semibold">
-              {events.data.failedToday} incoming events failed in the last 24 hours.
+              {plural(events.data.failedToday, "incoming event")} failed in the last 24 hours.
             </span>{" "}
             Open the event to read the stored error.
           </p>
@@ -114,7 +116,7 @@ export default function LogsPage() {
       {tab === "events" ? (
         <SectionCard
           title="Incoming events"
-          description={`${events.data?.events?.length ?? 0} events shown`}
+          description={`The latest ${plural(events.data?.events?.length ?? 0, "event")}`}
           contentClassName="px-0"
         >
           {events.loading && !events.data ? (
@@ -145,13 +147,10 @@ export default function LogsPage() {
                   <TableRow key={event.id}>
                     <TableCell className="whitespace-nowrap">
                       <div className="text-sm">{formatDateTime(event.receivedAt)}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {formatRelative(event.receivedAt)}
-                      </div>
                     </TableCell>
                     <TableCell className="whitespace-normal">
                       <div className="text-sm">{titleCase(event.eventType ?? "other")}</div>
-                      <div className="text-xs text-muted-foreground">{event.source}</div>
+                      <div className="text-xs text-muted-foreground">{SOURCES[event.source] ?? event.source}</div>
                     </TableCell>
                     <TableCell>
                       <StatusBadge tone={STATUS_TONE[event.status] ?? "zinc"}>
@@ -181,7 +180,7 @@ export default function LogsPage() {
       {tab === "runs" ? (
         <SectionCard
           title="Automation runs"
-          description={`${runs.data?.runs?.length ?? 0} runs shown`}
+          description={`The latest ${plural(runs.data?.runs?.length ?? 0, "run")}`}
           contentClassName="px-0"
         >
           {runs.loading && !runs.data ? (
@@ -244,7 +243,7 @@ export default function LogsPage() {
       {tab === "audit" ? (
         <SectionCard
           title="Who changed what"
-          description={`${audit.data?.logs?.length ?? 0} entries shown`}
+          description={`The latest ${plural(audit.data?.logs?.length ?? 0, "change")}`}
           contentClassName="px-0"
         >
           {audit.loading && !audit.data ? (

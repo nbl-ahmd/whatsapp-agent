@@ -29,6 +29,7 @@ import {
   SectionCard,
   StatusBadge,
 } from "@/components/ui";
+import { ConnectionHint } from "@/components/whatsapp/ConnectionHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -496,7 +497,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
             <SelectContent>
               {numbers.map((number) => (
                 <SelectItem key={number.id} value={number.id}>
-                  {number.displayPhoneNumber} · {number.account?.wabaId ?? "no WABA"}
+                  {number.displayPhoneNumber}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -760,19 +761,21 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)]">
         <SectionCard
           title="Flows"
-          description={`${flows.length} ${flows.length === 1 ? "Flow" : "Flows"} on this WABA`}
+          description={`${flows.length} ${flows.length === 1 ? "form" : "forms"} on this number`}
         >
           {!selectedNumber ? (
             <EmptyState
               icon={Workflow}
               title="No number selected"
-              description="Add a Meta number with a WABA id first."
+              description="Connect a number first."
             />
           ) : loading && flows.length === 0 ? (
             <div className="space-y-3">
               <Skeleton className="h-20 w-full rounded-xl" />
               <Skeleton className="h-20 w-full rounded-xl" />
             </div>
+          ) : error && flows.length === 0 ? (
+            <ConnectionHint />
           ) : flows.length === 0 ? (
             <EmptyState
               icon={Workflow}

@@ -154,24 +154,26 @@
   }
 }
 
-/* Quiet scrollbars, so long panes read as surfaces rather than OS chrome. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
-}
+@layer base {
+  /* Quiet scrollbars, so long panes read as surfaces rather than OS chrome. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
+  }
 
-*::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-*::-webkit-scrollbar-thumb {
-  background: color-mix(in oklch, var(--foreground) 16%, transparent);
-  border: 3px solid transparent;
-  background-clip: content-box;
-  border-radius: 9999px;
-}
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--foreground) 16%, transparent);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 9999px;
+  }
 
-*::-webkit-scrollbar-track {
-  background: transparent;
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }

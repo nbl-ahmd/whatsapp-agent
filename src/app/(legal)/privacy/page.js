@@ -3,7 +3,7 @@ import { ContactEmail, Updated } from "@/components/Contact";
 import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
-  title: "Privacy policy — WhatsApp Agent",
+  title: "Privacy policy",
   description: "What WhatsApp Agent stores, who receives it, and how to have it deleted.",
 };
 

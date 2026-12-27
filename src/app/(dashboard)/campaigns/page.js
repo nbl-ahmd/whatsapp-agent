@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { EmptyState, ErrorAlert, PageHeader, SectionCard, StatusBadge } from "@/components/ui";
+import { formatDateTime, plural, titleCase } from "@/lib/format";
+import { useAuth } from "@/components/AuthProvider";
+import { AdminOnly, AdminOnlyNote, EmptyState, ErrorAlert, PageHeader, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +33,7 @@ const sendable = (template) => {
 const BLANK = { name: "", phoneNumberId: "", template: "", tag: "" };
 
 export default function CampaignsPage() {
+  const { isAdmin } = useAuth();
   const list = useResource("/api/campaigns", { refreshMs: 10_000 });
   const numbers = useResource("/api/whatsapp/numbers");
   const [draft, setDraft] = useState(BLANK);
@@ -81,8 +84,10 @@ export default function CampaignsPage() {
           </Button>
         }
       />
+      <AdminOnlyNote isAdmin={isAdmin} />
       <ErrorAlert error={error || list.error || templates.error} />
 
+      <AdminOnly isAdmin={isAdmin} className="space-y-5">
       <SectionCard title="New campaign">
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={create}>
           <div className="space-y-1.5">
@@ -156,7 +161,7 @@ export default function CampaignsPage() {
 
       <SectionCard title="Campaigns">
         {campaigns.length === 0 ? (
-          <EmptyState title="No campaigns" description="Save a draft above to start." />
+          <EmptyState title="No campaigns yet" description="Save a draft above. Nothing is sent until you confirm." />
         ) : (
           <ul className="divide-y text-sm">
             {campaigns.map((campaign) => (
@@ -167,14 +172,14 @@ export default function CampaignsPage() {
                     {campaign.templateName}
                     {campaign.tag ? ` · tag ${campaign.tag}` : ""}
                     {campaign.status === "scheduled"
-                      ? ` · ${new Date(campaign.scheduledAt).toLocaleString()}`
+                      ? ` · ${formatDateTime(campaign.scheduledAt)}`
                       : ""}
                     {campaign.status === "draft"
-                      ? ` · ${campaign.audience} opted-in recipients`
+                      ? ` · ${plural(campaign.audience, "person", "people")} opted in`
                       : Object.entries(campaign.counts).map(([key, n]) => ` · ${n} ${key}`)}
                   </p>
                 </div>
-                <StatusBadge tone={TONE[campaign.status]}>{campaign.status}</StatusBadge>
+                <StatusBadge tone={TONE[campaign.status]}>{titleCase(campaign.status)}</StatusBadge>
                 {campaign.status === "draft" ? (
                   <Button
                     size="sm"
@@ -189,7 +194,7 @@ export default function CampaignsPage() {
                         : setConfirming(campaign.id)
                     }
                   >
-                    {confirming === campaign.id ? `Confirm: send to ${campaign.audience}` : "Send"}
+                    {confirming === campaign.id ? `Confirm: send to ${plural(campaign.audience, "person", "people")}` : "Send"}
                   </Button>
                 ) : null}
                 {campaign.status === "draft" ? (
@@ -225,7 +230,10 @@ export default function CampaignsPage() {
                     size="sm"
                     variant="ghost"
                     disabled={pending}
-                    onClick={() => run(() => api.post(`/api/campaigns/${campaign.id}/cancel`, {}))}
+                    onClick={() =>
+                      window.confirm(`Cancel ${campaign.name}? Messages already sent stay sent.`) &&
+                      run(() => api.post(`/api/campaigns/${campaign.id}/cancel`, {}))
+                    }
                   >
                     Cancel
                   </Button>
@@ -235,6 +243,7 @@ export default function CampaignsPage() {
           </ul>
         )}
       </SectionCard>
+      </AdminOnly>
     </div>
   );
 }

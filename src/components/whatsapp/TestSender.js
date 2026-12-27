@@ -58,7 +58,7 @@ export function TestSender({ numbers: list }) {
       setTemplates(result.templates ?? []);
       setTemplatesFor(selectedNumber.phoneNumberId);
       if ((result.templates ?? []).length === 0) {
-        setTemplatesError("Meta returned no templates for this WABA.");
+        setTemplatesError("This number has no templates yet. Create one on the Templates page.");
       }
     } catch (caught) {
       setTemplates([]);
@@ -308,7 +308,7 @@ export function TestSender({ numbers: list }) {
                   </Select>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Templates live on Meta. Load them for the WABA attached to this number,
+                    Templates are kept by Meta. Load the ones for this number,
                     or type the name and language by hand.
                   </p>
                 )}

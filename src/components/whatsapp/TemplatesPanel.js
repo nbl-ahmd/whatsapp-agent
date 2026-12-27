@@ -27,6 +27,7 @@ import {
   SectionCard,
   StatusBadge,
 } from "@/components/ui";
+import { ConnectionHint } from "@/components/whatsapp/ConnectionHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -402,7 +403,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
     <div className="space-y-5">
       <SectionCard
         title="Message templates"
-        description="Meta is the source of truth. Create, edit and delete templates here; the inbox only offers approved ones."
+        description="Messages Meta has approved. You need one to write first, or to reply after 24 hours."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={loadTemplates} disabled={loading}>
@@ -426,7 +427,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
               <SelectContent>
                 {numbers.map((number) => (
                   <SelectItem key={number.id} value={number.id}>
-                    {number.displayPhoneNumber} · {number.account?.wabaId ?? "no WABA"}
+                    {number.displayPhoneNumber}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -463,7 +464,7 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
         {selectedNumber?.account?.wabaId ? null : (
           <p className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
-            Add a WABA id and access token to this number before managing templates.
+            Finish connecting this number before managing templates.
           </p>
         )}
 
@@ -475,13 +476,15 @@ export function TemplatesPanel({ numbers, numberId, onNumberChange, onUseTemplat
               <Skeleton className="h-24 w-full rounded-xl" />
               <Skeleton className="h-24 w-full rounded-xl" />
             </div>
+          ) : error && templates.length === 0 ? (
+            <ConnectionHint />
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={FileText}
               title={templates.length === 0 ? "No templates yet" : "No matching templates"}
               description={
                 templates.length === 0
-                  ? "Create a template here, or build one in Meta WhatsApp Manager. New templates stay PENDING until Meta approves them."
+                  ? "Create a template here, or build one in Meta WhatsApp Manager. Meta checks each new one before you can send it."
                   : "Change the status filter or search text."
               }
               action={

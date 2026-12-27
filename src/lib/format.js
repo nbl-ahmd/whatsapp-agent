@@ -41,14 +41,23 @@ export function formatRelative(value) {
   if (hours < 24) return `${Math.round(hours)} h ago`;
   const days = hours / 24;
   if (days < 30) return `${Math.round(days)} d ago`;
-  return new Date(value).toLocaleDateString();
+  const date = new Date(value);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString([], { day: "numeric", month: "short", ...(thisYear ? {} : { year: "numeric" }) });
 }
 
 export function titleCase(value) {
   if (!value) return "";
-  return String(value)
+  const text = String(value);
+  // Codes such as MESSAGE_RECEIVED should read as words, not as shouting.
+  return (text === text.toUpperCase() ? text.toLowerCase() : text)
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+/** plural(1, "rule") is "1 rule"; plural(3, "reply", "replies") is "3 replies". */
+export function plural(count, one, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 export function personName(contact) {

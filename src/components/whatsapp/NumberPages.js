@@ -12,19 +12,26 @@ import { FlowsPanel } from "@/components/whatsapp/FlowsPanel";
 import { TemplatesPanel } from "@/components/whatsapp/TemplatesPanel";
 import { TestSender } from "@/components/whatsapp/TestSender";
 
-/** Pages that act on one number share this: load them, and say so if there are none. */
-function WithNumbers({ children }) {
+/**
+ * Pages that act on one number share this: load them, and say so if there are none.
+ * Templates and forms live at Meta, so a practice number has none (`realOnly`).
+ */
+function WithNumbers({ realOnly = false, children }) {
   const { data, error } = useResource("/api/whatsapp/numbers");
   const [picked, setPicked] = useState("");
-  if (error) return <ErrorAlert error={error} />;
+  if (error && !data) return <ErrorAlert error={error} />;
   if (!data) return <LoadingRows rows={3} />;
-  const numbers = data.phoneNumbers;
+  const numbers = data.phoneNumbers.filter((number) => !realOnly || number.providerMode !== "simulator");
   if (numbers.length === 0) {
     return (
       <EmptyState
         icon={MessageCircle}
-        title="Connect a number first"
-        description="This page works with your WhatsApp number."
+        title={data.phoneNumbers.length ? "Connect a real number first" : "Connect a number first"}
+        description={
+          data.phoneNumbers.length
+            ? "These are kept by Meta, so a practice number has none."
+            : "This page works with your WhatsApp number."
+        }
         action={
           <Button size="sm" asChild>
             <Link href="/whatsapp/connection">Connect a number</Link>
@@ -39,7 +46,7 @@ function WithNumbers({ children }) {
 export function TemplatesView() {
   const router = useRouter();
   return (
-    <WithNumbers>
+    <WithNumbers realOnly>
       {(props) => (
         <TemplatesPanel
           {...props}
@@ -57,7 +64,7 @@ export function TemplatesView() {
 
 export function FormsView() {
   return (
-    <WithNumbers>
+    <WithNumbers realOnly>
       {(props) => <FlowsPanel {...props} onNotice={(message) => toast.success(message)} />}
     </WithNumbers>
   );
