@@ -1026,15 +1026,13 @@ function flowResponseEntries(message) {
  * public link that was sent.
  */
 function MessageMedia({ message, mediaLink }) {
-  const inboundId =
-    message.direction === "inbound" && typeof message.media?.id === "string"
-      ? message.media.id
-      : null;
+  // Customers' files and the AI's voice replies are both stored with Meta.
+  const storedId = typeof message.media?.id === "string" ? message.media.id : null;
   const [url, setUrl] = useState(mediaLink || null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (mediaLink || !inboundId) return undefined;
+    if (mediaLink || !storedId) return undefined;
 
     let cancelled = false;
     let objectUrl = null;
@@ -1054,7 +1052,7 @@ function MessageMedia({ message, mediaLink }) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [inboundId, mediaLink, message.id]);
+  }, [storedId, mediaLink, message.id]);
 
   if (failed) {
     return (
