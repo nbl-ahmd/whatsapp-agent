@@ -49,7 +49,7 @@ Customer's phone ◀════════════ sound, WebRTC ═══
 - **API** (`server/src/services/calls/`): the webhook, the tenant, the Meta token, the tools and the record. Meta's call endpoint is only in `services/whatsapp/`.
 - **Media service** (`media/`): sound only. It has no database access and no Meta token. It knows a call id, never which business it belongs to.
 - We connect with `pre_accept`, then send `accept` with the same SDP, then let sound flow, so the caller's first words are not lost.
-- The call is one message in the chat, with what was said. The team sees it, and the AI remembers it in later messages. There is no database migration.
+- The call is one message in the chat, with what was said. The team sees it, and the AI remembers it in later messages. Calls need no database migration.
 
 The AI answers only if calls are switched on for the business, the chat is in AI mode, an agent is active and the plan has messages left. Otherwise the call is declined and shown as missed. While calls are switched off, nothing is sent to Meta and the phone just rings out. If a teammate replies or takes the chat over, the AI hangs up.
 
@@ -57,11 +57,11 @@ The AI answers only if calls are switched on for the business, the chat is in AI
 
 The rule is kept, with one difference you should know about: **a speech model hears the question before we can check the words.** So:
 
-1. The model's answer is held until the caller's words have been written down and checked with the same word list as chat.
+1. The model's answer is held until the caller's words have been written down, checked with the same word list as chat, and followed by a third of a second without new words.
 2. On a match, the model is cut off and a person is put on the chat. A new session that never heard the question reads out the fixed reply, which is also sent in writing. Then the call ends.
 3. If the words do not arrive within 4 seconds, the answer is thrown away and the caller is asked to repeat.
 
-A harmful word can arrive after a harmless start, so a fraction of a second of an answer could be heard before it is cut. The word list covers English and Malayalam; for other languages only the instruction in the prompt applies, as in chat.
+If the telling word is written down late, after a harmless start and a pause, the caller hears the answer until that word arrives, and then it is cut. The word list covers English and Malayalam; for other languages only the instruction in the prompt applies, as in chat.
 
 ## Run the simulated call
 
@@ -71,7 +71,7 @@ Needs a local PostgreSQL with the migrations applied. Nothing is sent to Meta or
 cd media && npm ci && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_agent npm test
 ```
 
-The end-to-end test sends a signed `calls` webhook to the real API, connects a real WebRTC caller, and checks that each side hears the other's tone. Without `DATABASE_URL` that test is skipped.
+The end-to-end test sends a signed `calls` webhook to the real API, connects a real WebRTC caller, and checks that each side hears the other's tone. Without `DATABASE_URL` that test is skipped. Sound was also checked in a Linux container, on ARM; most small servers are x64.
 
 ## Go live
 
@@ -92,19 +92,20 @@ Do this on the public **test number** first. Meta lets test numbers use calling 
    ```
 
    Put HTTPS in front of port 4100, for example with Caddy: `caddy reverse-proxy --from calls.example.com --to localhost:4100`. `https://calls.example.com/health` should answer `{"ok":true,"calls":0}`.
-5. **On Render**, set `CALLS_MEDIA_URL=https://calls.example.com` and `CALLS_MEDIA_SECRET` to the same secret, and deploy this branch.
-6. **In the app**, open WhatsApp and switch on **Voice calls**.
-7. **In the Meta app dashboard**, under WhatsApp, Configuration, Webhook fields, subscribe to `calls`.
-8. **Switch calling on for the test number.** This changes a Meta setting. The token is typed in, not saved in the shell history:
+5. **Merge the bookings work first.** This branch is built on `feat/bookings-demo`, so deploying it also ships bookings and runs the `20261227200000_bookings` migration on the live database. Approve that on its own.
+6. **On Render**, set `CALLS_MEDIA_URL=https://calls.example.com` and `CALLS_MEDIA_SECRET` to the same secret, and deploy.
+7. **In the app**, open WhatsApp and switch on **Voice calls**.
+8. **In the Meta app dashboard**, under WhatsApp, Configuration, Webhook fields, subscribe to `calls`.
+9. **Switch calling on for the test number.** This changes a Meta setting. The token is typed in, not saved in the shell history:
 
    ```bash
    read -s "TOKEN?Meta token: " && curl -X POST "https://graph.facebook.com/v27.0/PHONE_NUMBER_ID/settings" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"calling":{"status":"ENABLED"}}'; unset TOKEN
    ```
 
    It should answer `{"success":true}`. (`read -s "TOKEN?..."` is for zsh; in bash use `read -s -p "Meta token: " TOKEN`.)
-9. **Call the test number** from a phone, and check: the greeting, talking over the AI, a booking question, a medical question, asking for a person, and hanging up from each side. Then read the call in the inbox.
+10. **Call the test number** from a phone, and check: the greeting, talking over the AI, a booking question, a medical question, asking for a person, and hanging up from each side. Then read the call in the inbox.
 
-**To stop:** switch off **Voice calls** in the app, which takes effect on the next call. Then send step 8 again with `"DISABLED"` so the call button goes away.
+**To stop:** switch off **Voice calls** in the app, which takes effect on the next call. Then send step 9 again with `"DISABLED"` so the call button goes away.
 
 ### Check on the first real call
 

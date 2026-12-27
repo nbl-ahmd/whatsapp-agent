@@ -180,7 +180,6 @@ test("a medical question is never answered by the model, even if it speaks first
 
   await until(() => actions.includes("terminate"), "the hang-up", 20_000);
   assert.ok(caller.ear.heard.has(FIXED_LINE));
-  // The first piece alone looks harmless, so a moment may slip out, but never a sentence.
   assert.ok(!caller.ear.heard.has(FORBIDDEN));
   assert.match(gemini.sessions[1].texts[0], /can't answer medical questions/);
   assert.ok(!JSON.stringify(gemini.sessions[1].setup).includes("paracet"));

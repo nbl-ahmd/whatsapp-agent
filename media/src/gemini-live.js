@@ -7,15 +7,19 @@ import { fromBase64, toBase64 } from "./audio.js";
 
 const CONNECT_MS = 10_000;
 
-/** Google's schema type has no `additionalProperties`, and wants no empty objects. */
-function schemaFor(schema) {
-  if (Array.isArray(schema)) return schema.map(schemaFor);
-  if (!schema || typeof schema !== "object") return schema;
-  return Object.fromEntries(
-    Object.entries(schema)
-      .filter(([key]) => key !== "additionalProperties")
-      .map(([key, value]) => [key, schemaFor(value)]),
-  );
+const isEmptyObject = (schema) => schema?.type === "object" && !Object.keys(schema.properties ?? {}).length;
+
+/** Google's schema type has no `additionalProperties`, and refuses objects without fields. */
+function schemaFor({ additionalProperties: _unsupported, properties, required, items, ...rest }) {
+  const kept = Object.entries(properties ?? {}).filter(([, value]) => !isEmptyObject(value));
+  const names = new Set(kept.map(([name]) => name));
+  const needed = (required ?? []).filter((name) => names.has(name));
+  return {
+    ...rest,
+    ...(properties ? { properties: Object.fromEntries(kept.map(([name, value]) => [name, schemaFor(value)])) } : {}),
+    ...(needed.length ? { required: needed } : {}),
+    ...(items ? { items: schemaFor(items) } : {}),
+  };
 }
 
 export function setupMessage({ model, voice, instructions, tools = [] }) {
@@ -36,7 +40,7 @@ export function setupMessage({ model, voice, instructions, tools = [] }) {
                   description,
                   // Wait for the answer, so it never talks about a booking not yet made.
                   behavior: "BLOCKING",
-                  ...(Object.keys(inputSchema?.properties ?? {}).length ? { parameters: schemaFor(inputSchema) } : {}),
+                  ...(inputSchema && !isEmptyObject(inputSchema) ? { parameters: schemaFor(inputSchema) } : {}),
                 })),
               },
             ],

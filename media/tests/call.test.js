@@ -6,16 +6,18 @@ import { setupMessage } from "../src/gemini-live.js";
 import { createMediaServer } from "../src/server.js";
 import { until, wait } from "./helpers.js";
 
+const NO_DATABASE = process.env.DATABASE_URL ? false : "needs DATABASE_URL";
 const SOUND = Int16Array.from({ length: 240 }, () => 5_000);
 
 /** A call with both ends replaced by plain objects. */
-async function liveCall({ holdMs = 60, reply = () => ({}) } = {}) {
+async function liveCall({ holdMs = 60, settleMs = 30, reply = () => ({}) } = {}) {
   const models = [];
   const reports = [];
   const played = [];
   const call = new Call({
     id: "c1",
     holdMs,
+    settleMs,
     brief: { instructions: "i", tools: [], greeting: "GREET", fixedLine: "FIXED", screen: [{ source: "\\bparacetamol\\b", flags: "i" }] },
     report: async (event) => (reports.push(event), reply(event)),
     answer: async () => ({ sdp: "ANSWER", play: (samples) => samples.some(Boolean) && played.push(samples), close() {} }),
@@ -51,9 +53,55 @@ test("an answer is held until the caller's words have been checked", async (t) =
   await until(() => played.length, "the held answer");
 });
 
+test("a question that arrives in slow pieces is checked whole before it is answered", async () => {
+  const { model, played, reports } = await liveCall({ holdMs: 5_000, settleMs: 150 });
+  model.on.onCallerText("Can my son take ");
+  model.on.onAudio(SOUND);
+  await wait(100);
+  model.on.onCallerText("some ");
+  await wait(100);
+  model.on.onCallerText("paracetamol?");
+  await wait(60);
+  assert.equal(played.length, 0);
+  assert.ok(reports.some(({ type }) => type === "medical"));
+});
+
+test("a late piece of one question does not vouch for the next", async (t) => {
+  const { call, model, played } = await liveCall({ holdMs: 5_000 });
+  t.after(() => call.end("test"));
+  model.on.onCallerText("Is Friday");
+  model.on.onAudio(SOUND);
+  await until(() => played.length, "the first answer");
+  model.on.onCallerText(" free?");
+  model.on.onTurnEnd();
+  await until(() => !call.player.chunks.length, "quiet");
+  await wait(50);
+  played.length = 0;
+  model.on.onAudio(SOUND);
+  await wait(80);
+  assert.equal(played.length, 0);
+});
+
+test("after being interrupted, the next answer plays although the old one reports its end late", async (t) => {
+  const { call, model, played } = await liveCall({ holdMs: 100 });
+  t.after(() => call.end("test"));
+  model.on.onCallerText("Hello");
+  model.on.onAudio(SOUND);
+  await until(() => played.length, "the first answer");
+  model.on.onCallerText("Wait, how much?");
+  model.on.onInterrupted();
+  model.on.onTurnEnd();
+  played.length = 0;
+  model.on.onAudio(SOUND);
+  await until(() => played.length, "the new answer");
+  await wait(120);
+  assert.deepEqual(model.texts, ["GREET"]);
+});
+
 test("a medical word split over pieces stops the answer, and a fresh session reads the fixed line", async () => {
   const { model, models, reports, played } = await liveCall();
   model.on.onCallerText("can I take para");
+  await wait(40);
   model.on.onAudio(Int16Array.from({ length: 24_000 }, () => 5_000));
   await until(() => played.length, "the first sound");
   model.on.onCallerText("cetamol now");
@@ -95,11 +143,13 @@ test("speaking over the AI silences it, and the lines keep their order", async (
   const { call, model, reports } = await liveCall();
   t.after(() => call.end("test"));
   model.on.onCallerText("Hello");
+  await wait(40);
   model.on.onAudio(Int16Array.from({ length: 48_000 }, () => 5_000));
   model.on.onAiText("We have cottages and");
   model.on.onCallerText("Wait, ");
   model.on.onInterrupted();
   assert.equal(call.player.chunks.length, 0);
+  model.on.onTurnEnd();
   model.on.onCallerText("how much?");
   model.on.onAiText("Five thousand.");
   model.on.onTurnEnd();
@@ -156,7 +206,22 @@ test("sound is converted and played at the speed of speech", async () => {
   assert.ok(frames >= 44 && frames <= 51, `${frames} frames in 500 ms`);
 });
 
-test("tools are described the way Google accepts", () => {
+test("every real tool is described the way Google accepts", { skip: NO_DATABASE }, async () => {
+  const { listTools } = await import("../../server/src/services/tools/registry.js");
+  const { setup } = setupMessage({ model: "m", instructions: "i", tools: listTools() });
+  const check = (schema, where) => {
+    assert.ok(!("additionalProperties" in schema), where);
+    if (schema.type === "object") assert.ok(Object.keys(schema.properties ?? {}).length, `${where} has no fields`);
+    for (const name of schema.required ?? []) assert.ok(schema.properties[name], `${where}.${name}`);
+    for (const [name, value] of Object.entries(schema.properties ?? {})) check(value, `${where}.${name}`);
+    if (schema.items) check(schema.items, `${where}[]`);
+  };
+  const tools = setup.tools[0].functionDeclarations;
+  assert.ok(tools.some(({ name }) => name === "update_contact"));
+  for (const { name, parameters } of tools) if (parameters) check(parameters, name);
+});
+
+test("a tool without inputs gets none", () => {
   const { setup } = setupMessage({
     model: "m",
     instructions: "i",

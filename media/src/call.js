@@ -13,7 +13,8 @@ const CHUNK = 640; // 40 ms at 16 kHz
 const RECENT_CHARS = 400;
 const GOODBYE_MS = 15_000;
 const LAST_WORDS_MS = 20_000;
-const FIXED_LINE_MS = 12_000;
+// Long enough to connect and read the whole line: its end tells people where to get urgent help.
+const FIXED_LINE_MS = 30_000;
 
 const NOT_HEARD =
   "[The caller's last words could not be made out. Do not answer them. Say you did not catch that and ask them to say it again.]";
@@ -28,7 +29,7 @@ export class Call {
    * @param {(options: object) => Promise<object>} options.answer starts the WebRTC side
    * @param {{ source: string, flags: string }[]} options.screen patterns that must reach a person
    */
-  constructor({ id, brief, report, openModel, answer, onEnd = () => {}, holdMs = 4_000, maxMs = 600_000, unansweredMs = 60_000 }) {
+  constructor({ id, brief, report, openModel, answer, onEnd = () => {}, holdMs = 4_000, settleMs = 350, maxMs = 600_000, unansweredMs = 60_000 }) {
     this.id = id;
     this.brief = brief;
     this.screen = (brief.screen ?? []).map(({ source, flags }) => new RegExp(source, flags));
@@ -37,6 +38,7 @@ export class Call {
     this.answer = answer;
     this.onEnd = onEnd;
     this.holdMs = holdMs;
+    this.settleMs = settleMs;
     this.maxMs = maxMs;
     this.unansweredMs = unansweredMs;
 
@@ -172,7 +174,18 @@ export class Call {
     }
     if (!text.trim()) return;
     this.checked = true;
-    if (this.held.length) this.#release();
+    this.lastHeard = performance.now();
+    if (this.held.length) this.#releaseWhenSettled();
+  }
+
+  /** Words arrive in pieces, so wait for a short pause before trusting what we have. */
+  #releaseWhenSettled() {
+    this.#stopHolding();
+    this.holdTimer = this.#after(this.settleMs, () => this.#release());
+  }
+
+  #mayStart() {
+    return this.exempt || (this.checked && performance.now() - this.lastHeard >= this.settleMs);
   }
 
   /** Something the model wants to say or do. Held until the caller's words are checked. */
@@ -181,18 +194,21 @@ export class Call {
       if (item.done) this.dropping = false;
       return;
     }
-    if (this.held.length || !(this.answering || this.checked || this.exempt)) {
-      // An answer that ended without a sound has nothing to hold.
-      if (item.done && !this.held.length) return;
-      this.held.push(item);
-      this.holdTimer ??= this.#after(this.holdMs, () => this.#giveUpWaiting());
+    // An interrupted answer still reports its end, after we have moved on.
+    if (item.done && !this.answering && !this.held.length) return;
+    if (!this.held.length && (this.answering || this.#mayStart())) {
+      this.#let(item);
       return;
     }
-    this.#let(item);
+    this.held.push(item);
+    if (this.holdTimer) return;
+    if (this.checked) this.#releaseWhenSettled();
+    else this.holdTimer = this.#after(this.holdMs, () => this.#giveUpWaiting());
   }
 
   #release() {
     this.#stopHolding();
+    this.lastHeard = -Infinity;
     const items = this.held;
     this.held = [];
     for (const item of items) this.#offer(item);
@@ -235,6 +251,9 @@ export class Call {
 
   #answered() {
     this.answering = false;
+    // Late pieces of the last question must not vouch for the next one.
+    this.checked = false;
+    this.recent += " ";
     this.#saveLines();
     // `exempt` means we asked for one more answer, such as a goodbye.
     if (this.endAfterAnswer && !this.toolsRunning && !this.exempt) this.#hangUpWhenQuiet("completed");
