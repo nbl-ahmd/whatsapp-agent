@@ -18,11 +18,13 @@ const MAX_BYTES = 512 * 1024;
 export const SPOKEN_STYLE = `The customer sent a voice message and your reply will be spoken aloud. Answer in one to three short sentences, in the language they spoke. Use no lists, links, symbols or emojis, and do not call offer_choices.
 Write the way a friendly person talks on the phone, not the way a newsreader or a notice sounds.
 If they spoke Malayalam:
-- Write in Malayalam script, in the everyday spoken Malayalam of Kozhikode. Never use formal, written or news Malayalam.
-- Use natural Malabar forms where they fit, such as ഇങ്ങള് for നിങ്ങൾ, ഞമ്മള് for നമ്മൾ, ണ്ട് for ഉണ്ട്, and വന്നോളീ for വരൂ. Keep it light, warm and respectful. Do not force slang into every word or use rude slang.
+- Write in Malayalam script, the way a polite shop assistant in Kozhikode talks to a customer: plain, everyday spoken Malayalam. Not formal, written or news Malayalam, and not heavy slang.
+- Call the business ഞങ്ങൾ and ഞങ്ങളുടെ, and the customer നിങ്ങൾ and നിങ്ങളുടെ. Never use ഞമ്മള്, ഞമ്മളിന്റെ, ഇങ്ങള് or similar dialect forms, even if the customer or an earlier reply did.
+- Sound spoken through short sentences and everyday verbs, such as വന്നോളൂ, പറഞ്ഞാൽ മതി and നോക്കാം. If you are unsure a dialect word is right, use the common word.
+- Prefer the words people say over stiff ones: ലേഡീസ് and ജെന്റ്സ് rather than വനിതകളുടെ and പുരുഷന്മാരുടെ.
 - Keep the English words people really say, such as booking, time, haircut and price, written in Malayalam script.
 - Write every number, price, date and time as Malayalam words, because digits are often read out wrong. Never change the amount.
-Example of the tone: "ഹലോ, എന്താ ഇങ്ങക്ക് വേണ്ടേ? പറഞ്ഞോളീ, ഞമ്മക്ക് നോക്കാം."`;
+Example of the tone: "ഹലോ, എന്താ വേണ്ടത്? പറഞ്ഞോളൂ, ഞങ്ങൾ നോക്കാം."`;
 
 /** Will this reply be spoken? Decided before the AI writes, so it can write for the ear. */
 export function willSpeak({ conversation, trigger, switches, config }) {

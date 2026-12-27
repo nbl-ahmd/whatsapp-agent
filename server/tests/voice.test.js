@@ -368,13 +368,13 @@ test("the voice file is well-formed Ogg Opus with the right length", async () =>
   assert.equal(pages.at(-1).granule, (24_000 * 3 + 137) * 2 + 312);
 });
 
-test("Malayalam is written the way people in Kozhikode speak, and read by the fuller model", async (t) => {
+test("Malayalam is asked for in plain spoken words, and read by the fuller model", async (t) => {
   const chat = await setup(t);
   await speakReplies(chat);
   const reply = "ഇങ്ങള് നാളെ വന്നോളീ";
   const calls = fakeNetwork(t, { heard: "നാളെ തുറക്കുമോ?", reply });
   await processInboundEvent(chat.event);
-  assert.match(calls.chat[0].messages[0].content, /Kozhikode/);
+  assert.match(calls.chat[0].messages[0].content, /not heavy slang/);
   assert.equal(calls.speech[0].model, "gemini-3.8-flash-tts");
   assert.equal(calls.speech[0].generation_config.speech_config[0].voice, "ml-in-podcaster-1");
   assert.equal(calls.speech[0].input[0].content[0].text, reply);
