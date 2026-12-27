@@ -27,8 +27,16 @@ const STOP_WORDS = new Set(
 export function tokenize(text) {
   return String(text ?? "")
     .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
+    // Marks (\p{M}) are the vowel signs of Malayalam, Hindi and others: part of the word.
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter((word) => word.length > 2 && !STOP_WORDS.has(word));
+}
+
+/** The word itself, or a longer form of it: "cottages" for "cottage", "മുറിയുടെ" for "മുറി". */
+function mentions(terms, word) {
+  if (terms.has(word)) return true;
+  for (const term of terms) if (term.length >= 4 && word.startsWith(term)) return true;
+  return false;
 }
 
 /** How well a document answers these words: title and tags count for more. */
@@ -39,8 +47,8 @@ export function scoreDoc(doc, queryWords) {
   const body = new Set(tokenize(doc.body));
   let score = 0;
   for (const word of new Set(queryWords)) {
-    if (title.has(word)) score += 4;
-    if (tags.has(word)) score += 3;
+    if (mentions(title, word)) score += 4;
+    if (mentions(tags, word)) score += 3;
     if (body.has(word)) score += 1;
   }
   return score;

@@ -47,6 +47,7 @@ async function openAiCompletion({
   maxTokens,
   fetchImpl,
   config,
+  toolChoice = "auto",
 }) {
   const ai = config ?? envConfig();
   if (!ai.apiKey) throw new ExternalServiceError("No AI API key configured. Add one in Settings → AI provider.");
@@ -58,7 +59,7 @@ async function openAiCompletion({
     messages,
     temperature: temperature ?? 0.3,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
-    ...(tools?.length ? { tools: toOpenAiTools(tools), tool_choice: "auto" } : {}),
+    ...(tools?.length ? { tools: toOpenAiTools(tools), tool_choice: toolChoice } : {}),
   };
 
   const request = () =>
@@ -205,6 +206,7 @@ export async function chatCompletion({
   maxTokens,
   fetchImpl,
   config,
+  toolChoice,
 }) {
   const ai = config ?? envConfig();
 
@@ -221,6 +223,7 @@ export async function chatCompletion({
     maxTokens,
     fetchImpl,
     config: ai,
+    toolChoice,
   });
 }
 

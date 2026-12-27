@@ -150,6 +150,7 @@ model Organization {
   apiKeys          ApiKey[]
   campaigns        Campaign[]
   reminders        Reminder[]
+  bookings         Booking[]
   otpCodes         OtpCode[]
   instagramAccounts InstagramAccount[]
   instagramPosts    InstagramPost[]
@@ -305,6 +306,7 @@ model Contact {
   automationRuns AutomationRun[]
   campaignSends  CampaignRecipient[]
   reminders      Reminder[]
+  bookings       Booking[]
 
   @@unique([organizationId, waId])
   @@unique([organizationId, instagramId])
@@ -337,6 +339,7 @@ model Conversation {
   assignedUser   User?               @relation("AssignedAgent", fields: [assignedUserId], references: [id], onDelete: SetNull)
   messages       Message[]
   automationRuns AutomationRun[]
+  bookings       Booking[]
 
   @@index([organizationId, status])
   @@index([organizationId, mode])
@@ -733,4 +736,42 @@ model KnowledgeDoc {
 
   @@unique([organizationId, title])
   @@index([organizationId, isActive])
+}
+
+/// Something a customer reserved: a stay of one or more nights, or a place at a
+/// set time. What can be booked lives in Organization.settings.bookings.
+model Booking {
+  id             String   @id @default(cuid())
+  organizationId String
+  contactId      String
+  conversationId String?
+  /// Short code the customer can quote.
+  reference      String
+  serviceKey     String
+  serviceName    String
+  kind           String
+  startAt        DateTime
+  endAt          DateTime
+  units          Int      @default(1)
+  guests         Int      @default(1)
+  total          Int      @default(0)
+  currency       String   @default("INR")
+  guestName      String?
+  notes          String?
+  /// requested, confirmed or cancelled. The first two hold the place.
+  status         String   @default("confirmed")
+  reminderId     String?
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, reference])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, serviceKey, startAt])
+  @@index([organizationId, startAt])
+  @@index([contactId])
 }

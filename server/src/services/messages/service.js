@@ -53,6 +53,8 @@ export async function persistOutboundMessage({
   text,
   media,
   template,
+  interactive,
+  location,
   status = MESSAGE_STATUS.QUEUED,
   idempotencyKey = null,
 }) {
@@ -71,6 +73,8 @@ export async function persistOutboundMessage({
       text: text ?? undefined,
       media: media ?? undefined,
       template: template ?? undefined,
+      interactive: interactive ?? undefined,
+      location: location ?? undefined,
       timestamp: new Date(),
     },
   });

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Bot,
+  CalendarCheck,
   Camera,
   Inbox,
   LayoutDashboard,
@@ -24,6 +25,7 @@ export const NAV_GROUPS = Object.freeze([
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "Inbox", href: "/inbox", icon: Inbox, badge: "unread", tour: "inbox" },
+      { label: "Bookings", href: "/bookings", icon: CalendarCheck },
       { label: "Contacts", href: "/contacts", icon: Users },
       { label: "Campaigns", href: "/campaigns", icon: Megaphone },
     ],
@@ -57,6 +59,7 @@ export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items
 
 /** Pages inside a section, so search can jump straight to them. */
 export const SUB_PAGES = Object.freeze([
+  { label: "What can be booked", href: "/bookings/settings", icon: CalendarCheck },
   { label: "Connect WhatsApp", href: "/whatsapp/connection", icon: MessageCircle },
   { label: "WhatsApp auto-replies", href: "/whatsapp/replies", icon: MessageCircle },
   { label: "WhatsApp templates", href: "/whatsapp/templates", icon: MessageCircle },

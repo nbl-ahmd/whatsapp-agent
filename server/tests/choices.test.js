@@ -18,11 +18,12 @@ async function orgFor(t) {
   return organization.id;
 }
 
-test("choices are trimmed, unique, short and at most three", () => {
+test("choices are trimmed, unique and short", () => {
   assert.deepEqual(normalizeChoices([" Automation ", "automation", "", "Campaigns", "Pricing", "More"]), [
     "Automation",
     "Campaigns",
     "Pricing",
+    "More",
   ]);
   assert.deepEqual(normalizeChoices(["A very long option title indeed"]), ["A very long option t"]);
   assert.deepEqual(normalizeChoices("nope"), []);

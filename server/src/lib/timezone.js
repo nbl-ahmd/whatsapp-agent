@@ -50,3 +50,42 @@ export function describeNow({ timezone, now = new Date() } = {}) {
     'Use these to understand "today", "tomorrow" or a weekday. When a customer asks for a day or time, compare it with the opening hours you were given; if you are closed then, say so and suggest a day you are open.',
   ].join("\n");
 }
+
+/** The organization's saved zone, or the default when it is missing or invalid. */
+export function organizationTimezone(organization) {
+  try {
+    return asTimezone(organization?.settings?.timezone);
+  } catch {
+    return DEFAULT_TIMEZONE;
+  }
+}
+
+/** Today's date (YYYY-MM-DD) on the clocks of this zone. */
+export function localDate(zone, now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(now);
+}
+
+/** The instant when clocks in `zone` show this date (YYYY-MM-DD) and time (HH:MM). */
+export function zonedInstant(date, time, zone) {
+  const wanted = Date.parse(`${date}T${time}:00Z`);
+  const shown = (instant) => {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(new Date(instant))
+        .map((part) => [part.type, part.value]),
+    );
+    return Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:00Z`);
+  };
+  // Twice, because the first guess can land on the other side of a clock change.
+  let instant = wanted - (shown(wanted) - wanted);
+  instant -= shown(instant) - wanted;
+  return new Date(instant);
+}

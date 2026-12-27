@@ -1187,6 +1187,15 @@ function MessageMedia({ message, mediaLink }) {
   return null;
 }
 
+/** The buttons or list rows we sent under a message. */
+function offeredOptions(message) {
+  const action = message.direction === "outbound" ? message.interactive?.action : null;
+  const buttons = (action?.buttons ?? []).map((button) => button.reply?.title);
+  const rows = (action?.sections ?? []).flatMap((section) => (section.rows ?? []).map((row) => row.title));
+  const form = message.interactive?.type === "flow" ? action?.parameters?.flow_cta : null;
+  return [...buttons, ...rows, form].filter(Boolean);
+}
+
 function MessageBubble({ message }) {
   const outbound = message.direction === "outbound";
   const media = message.media ?? null;
@@ -1194,6 +1203,8 @@ function MessageBubble({ message }) {
   const caption = message.text ?? null;
   const flowEntries = flowResponseEntries(message);
   const templateName = message.template?.name ?? null;
+  const place = message.location?.latitude != null ? message.location : null;
+  const options = offeredOptions(message);
 
   return (
     <div className={`flex items-end gap-2 ${outbound ? "justify-end" : "justify-start"}`}>
@@ -1230,7 +1241,31 @@ function MessageBubble({ message }) {
             </div>
           ) : null}
 
+          {place ? (
+            <a
+              href={`https://www.google.com/maps?q=${place.latitude},${place.longitude}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-start gap-2 underline-offset-2 hover:underline"
+            >
+              <MapPin className="mt-0.5 size-4 shrink-0" />
+              <span>
+                <span className="block font-medium">{place.name || "Location"}</span>
+                <span className="block text-xs opacity-80">{place.address || "Open in Google Maps"}</span>
+              </span>
+            </a>
+          ) : null}
+
           {caption ? <p className="whitespace-pre-wrap">{caption}</p> : null}
+          {options.length > 0 ? (
+            <ul aria-label="Options shown to the customer" className="flex flex-wrap gap-1.5 pb-1">
+              {options.map((title) => (
+                <li key={title} className="rounded-full border border-current/30 px-2 py-0.5 text-xs">
+                  {title}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {caption && media?.transcribed ? (
             <p className="text-xs opacity-70">Written down by the AI. Play it to check.</p>
           ) : null}
@@ -1239,7 +1274,7 @@ function MessageBubble({ message }) {
             <p className="font-mono text-xs opacity-80">Template · {templateName}</p>
           ) : null}
 
-          {!caption && !mediaLink && !hasMedia(message) && flowEntries.length === 0 && !templateName ? (
+          {!caption && !mediaLink && !hasMedia(message) && flowEntries.length === 0 && !templateName && !place ? (
             <p className="opacity-80">[{message.type} message]</p>
           ) : null}
 

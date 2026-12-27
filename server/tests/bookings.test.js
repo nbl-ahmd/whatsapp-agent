@@ -1,0 +1,319 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { prisma } from "../src/db/prisma.js";
+import { encryptSecret } from "../src/lib/crypto.js";
+import { zonedInstant } from "../src/lib/timezone.js";
+import { contentOf, runAgentForConversation } from "../src/services/ai/agent.js";
+import {
+  cancelBooking,
+  checkAvailability,
+  confirmBooking,
+  createBooking,
+  listBookings,
+  listContactBookings,
+} from "../src/services/bookings/service.js";
+import {
+  bookingSettings,
+  describeBookings,
+  unavailableBookingTools,
+  updateBookingSettings,
+  validateBookingSettings,
+} from "../src/services/bookings/settings.js";
+import { tokenize, scoreDoc } from "../src/services/knowledge/index.js";
+import { normalizeChoices, sendToConversation } from "../src/services/messages/outbound.js";
+import { executeTool } from "../src/services/tools/index.js";
+import { processInboundEvent } from "../src/services/workers/index.js";
+
+after(async () => {
+  await prisma.$disconnect();
+});
+
+const DAY = 24 * 60 * 60_000;
+const day = (ahead) => new Date(Date.now() + ahead * DAY).toISOString().slice(0, 10);
+const rand = () => Math.random().toString(36).slice(2, 8);
+
+const SETTINGS = {
+  enabled: true,
+  location: { name: "Heron Bay", address: "Lake Road", latitude: 9.6, longitude: 76.4 },
+  services: [
+    { name: "Garden Cottage", kind: "stay", price: 5000, capacity: 2, maxGuests: 2, photo: "https://x.test/a.png" },
+    { name: "Sunset Cruise", kind: "slot", price: 800, perPerson: true, capacity: 6, times: ["17:00", "07:00"] },
+  ],
+};
+
+async function setUp(t, settings = SETTINGS) {
+  const organization = await prisma.organization.create({
+    data: { name: "Bookings Org", slug: `book-${rand()}`, plan: "unlimited", settings: { timezone: "Asia/Kolkata" } },
+  });
+  const organizationId = organization.id;
+  t.after(() => prisma.organization.delete({ where: { id: organizationId } }));
+  if (settings) await updateBookingSettings({ organizationId, data: settings });
+  const account = await prisma.whatsAppAccount.create({ data: { organizationId, name: "sim", status: "ACTIVE" } });
+  const number = await prisma.whatsAppPhoneNumber.create({
+    data: {
+      organizationId,
+      whatsappAccountId: account.id,
+      phoneNumberId: `bk-${rand()}`,
+      displayPhoneNumber: "+15550188",
+      status: "CONNECTED",
+      providerMode: "simulator",
+    },
+  });
+  const contact = await prisma.contact.create({ data: { organizationId, waId: "15550018" } });
+  const conversation = await prisma.conversation.create({
+    data: { organizationId, contactId: contact.id, phoneNumberId: number.id },
+  });
+  const say = (data) =>
+    prisma.message.create({
+      data: {
+        organizationId,
+        contactId: contact.id,
+        conversationId: conversation.id,
+        phoneNumberId: number.id,
+        direction: "inbound",
+        type: "text",
+        ...data,
+      },
+    });
+  return { organizationId, contact, conversation, number, say };
+}
+
+async function addAgent(organizationId, names) {
+  await prisma.organizationSettings.create({
+    data: { organizationId, aiProvider: "openai", aiApiKey: encryptSecret("test-key"), aiModel: "m" },
+  });
+  const tools = [];
+  for (const name of names) {
+    tools.push(
+      await prisma.tool.create({
+        data: { organizationId, name, description: "old", permission: "write", inputSchema: {}, isActive: true },
+      }),
+    );
+  }
+  return prisma.aIAgent.create({
+    data: { organizationId, name: "Front", isActive: true, tools: { connect: tools.map(({ id }) => ({ id })) } },
+  });
+}
+
+const words = (content) => Response.json({ choices: [{ message: { content } }] });
+const call = (name, args = {}) =>
+  Response.json({
+    choices: [{ message: { tool_calls: [{ id: `c${rand()}`, function: { name, arguments: JSON.stringify(args) } }] } }],
+  });
+
+test("a time in the business's zone becomes the right instant, across clock changes too", () => {
+  assert.equal(zonedInstant("2027-01-05", "14:00", "Asia/Kolkata").toISOString(), "2027-01-05T08:30:00.000Z");
+  assert.equal(zonedInstant("2027-07-05", "14:00", "Europe/London").toISOString(), "2027-07-05T13:00:00.000Z");
+  assert.equal(zonedInstant("2027-03-28", "03:00", "Europe/London").toISOString(), "2027-03-28T02:00:00.000Z");
+});
+
+test("the server works out rooms, nights and price", async (t) => {
+  const { organizationId } = await setUp(t);
+  const { results } = await checkAvailability({
+    organizationId,
+    args: { service: "garden", date: day(5), nights: 2, guests: 3 },
+  });
+  assert.equal(results[0].units, 2);
+  assert.equal(results[0].available, true);
+  assert.match(results[0].total, /20,000/);
+});
+
+test("a stay is refused only when one of its own nights is full", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const book = (from, nights, units) =>
+    createBooking({
+      organizationId,
+      contactId: contact.id,
+      args: { service: "Garden Cottage", date: day(from), nights, guests: 1, units },
+    });
+  // Two back-to-back stays use one cottage between them, not two.
+  await book(5, 1, 1);
+  await book(6, 1, 1);
+  await book(5, 2, 1);
+  await assert.rejects(book(6, 2, 1), /Fully booked/);
+  // Someone leaves that morning, so the night itself is free.
+  await book(7, 1, 2);
+});
+
+test("two people asking at once cannot both take the last place", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const other = await prisma.contact.create({ data: { organizationId, waId: "15550019" } });
+  const args = { service: "Garden Cottage", date: day(9), nights: 1, guests: 3 };
+  const outcomes = await Promise.allSettled(
+    [contact.id, other.id].map((contactId) => createBooking({ organizationId, contactId, args })),
+  );
+  assert.deepEqual(outcomes.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(await prisma.booking.count({ where: { organizationId } }), 1);
+});
+
+test("a retry or a second yes does not book twice", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const args = { service: "Garden Cottage", date: day(5), guests: 2 };
+  const first = await createBooking({ organizationId, contactId: contact.id, args, idempotencyKey: "a" });
+  const retry = await createBooking({ organizationId, contactId: contact.id, args, idempotencyKey: "a" });
+  const again = await createBooking({ organizationId, contactId: contact.id, args, idempotencyKey: "b" });
+  assert.equal(retry.booking.id, first.booking.id);
+  assert.equal(again.booking.id, first.booking.id);
+  assert.equal(again.existing, true);
+});
+
+test("set times: wrong times, past dates and too many people are refused", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const book = (args) =>
+    createBooking({ organizationId, contactId: contact.id, args: { service: "Sunset Cruise", date: day(4), guests: 4, ...args } });
+  await assert.rejects(book({ time: "09:00" }), /07:00, 17:00/);
+  await assert.rejects(book({ time: "17:00", date: day(-2) }), /in the past/);
+  await assert.rejects(book({ time: "17:00", date: "2027-02-31" }), /real date/);
+  const { booking } = await book({ time: "17:00" });
+  assert.equal(booking.total, 3200);
+  await assert.rejects(book({ time: "17:00", guests: 3 }), /Only 2 left/);
+  await book({ time: "07:00" });
+});
+
+test("a customer sees and cancels only their own bookings, and the place is freed", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const other = await prisma.contact.create({ data: { organizationId, waId: "15550019" } });
+  const args = { service: "Garden Cottage", date: day(5), guests: 4 };
+  const { booking } = await createBooking({ organizationId, contactId: contact.id, args });
+  assert.equal((await listContactBookings({ organizationId, contactId: other.id })).length, 0);
+  const cancel = (contactId) => cancelBooking({ organizationId, contactId, reference: booking.reference.toLowerCase() });
+  await assert.rejects(cancel(other.id), /not found/);
+  await cancel(contact.id);
+  await assert.rejects(cancel(contact.id), /already cancelled/);
+  await createBooking({ organizationId, contactId: other.id, args });
+  assert.equal((await listBookings({ organizationId, view: "cancelled" })).length, 1);
+});
+
+test("another business can neither see nor confirm a booking", async (t) => {
+  const mine = await setUp(t, { ...SETTINGS, autoConfirm: false });
+  const theirs = await setUp(t);
+  const { booking } = await createBooking({
+    organizationId: mine.organizationId,
+    contactId: mine.contact.id,
+    args: { service: "Garden Cottage", date: day(5), guests: 2 },
+  });
+  assert.equal(booking.status, "requested");
+  await assert.rejects(confirmBooking({ organizationId: theirs.organizationId, bookingId: booking.id }), /not found/);
+  assert.equal((await listBookings({ organizationId: theirs.organizationId })).length, 0);
+  assert.equal(
+    (await confirmBooking({ organizationId: mine.organizationId, bookingId: booking.id })).status,
+    "confirmed",
+  );
+});
+
+test("saving booking settings keeps the other settings and a renamed service's key", async (t) => {
+  const { organizationId } = await setUp(t);
+  const read = () => prisma.organization.findUnique({ where: { id: organizationId } });
+  const before = await read();
+  assert.equal(before.settings.timezone, "Asia/Kolkata");
+  const services = bookingSettings(before).services.map((service) => ({ ...service, name: `${service.name} New` }));
+  await updateBookingSettings({ organizationId, data: { ...SETTINGS, services } });
+  assert.equal(bookingSettings(await read()).services[0].key, "garden-cottage");
+  await assert.rejects(validateBookingSettings({ enabled: true, services: [] }), /something to book/);
+  await assert.rejects(validateBookingSettings({ location: { latitude: "9.6", longitude: "" } }), /longitude/);
+  await assert.rejects(validateBookingSettings({ services: [{ name: "Boat", kind: "slot" }] }), /at least one time/);
+});
+
+test("with booking off the AI is given none of its tools or facts", () => {
+  assert.equal(describeBookings({ settings: null }), "");
+  assert.deepEqual([...unavailableBookingTools(null, "whatsapp")].sort(), [
+    "cancel_booking",
+    "check_availability",
+    "create_booking",
+    "list_my_bookings",
+    "send_booking_form",
+    "send_location",
+    "send_photo",
+  ]);
+});
+
+test("the pin, the photo and a long list are sent and kept for the inbox", async (t) => {
+  const { organizationId, contact, conversation } = await setUp(t);
+  const context = { organizationId, contactId: contact.id, conversationId: conversation.id, replyKey: "ai:1" };
+  const run = (name, args = {}) => executeTool({ name, args, context, permissions: ["read", "write"] });
+  await run("send_location");
+  await run("send_location");
+  await run("send_photo", { service: "Garden Cottage" });
+  await assert.rejects(run("send_photo", { service: "Sunset Cruise" }), /photos of: Garden Cottage/);
+  await sendToConversation({ organizationId, conversation, contact, text: "Pick", choices: ["A", "B", "C", "D"] });
+
+  const sent = await prisma.message.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(sent.map(({ type }) => type), ["location", "image", "interactive"]);
+  assert.equal(sent[0].location.latitude, 9.6);
+  assert.match(sent[1].text, /5,000 per night/);
+  assert.equal(sent[2].interactive.type, "list");
+  assert.equal(sent[2].interactive.action.sections[0].rows.length, 4);
+
+  await prisma.conversation.update({ where: { id: conversation.id }, data: { mode: "human" } });
+  await assert.rejects(
+    executeTool({ name: "send_location", context: { ...context, replyKey: "ai:2" }, permissions: ["write"] }),
+    /human owns/,
+  );
+});
+
+test("options: three or fewer stay short for buttons, more may be longer, ten at most", () => {
+  const long = "Cottageswithalakeviewandmore";
+  assert.equal(normalizeChoices([long])[0].length <= 20, true);
+  assert.equal(normalizeChoices([long, "b", "c", "d"])[0].length, 24);
+  assert.equal(normalizeChoices(Array.from({ length: 14 }, (_, i) => `o${i}`)).length, 10);
+});
+
+test("the AI reads a filled-in form and a shared location", () => {
+  const nfm_reply = { name: "flow", response_json: JSON.stringify({ guests: "2", flow_token: "x" }) };
+  assert.equal(contentOf({ direction: "inbound", type: "flow", interactive: { nfm_reply } }), "[Form filled in] guests: 2");
+  assert.match(contentOf({ direction: "inbound", type: "location", location: { latitude: 1, longitude: 2 } }), /1, 2/);
+});
+
+test("the AI checks, books and answers a filled-in form in one turn", async (t) => {
+  const { organizationId, contact, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["check_availability", "create_booking"]);
+  const args = { service: "Garden Cottage", date: day(5), guests: 2 };
+  const message = await say({
+    type: "flow",
+    interactive: { nfm_reply: { name: "flow", response_json: JSON.stringify({ date: args.date, guests: 2 }) } },
+  });
+  const bodies = [];
+  const answers = [() => call("check_availability", args), () => call("create_booking", args), () => words("Booked!")];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return answers[bodies.length - 1]();
+  });
+  const { ai } = await processInboundEvent({
+    type: "FLOW_COMPLETED",
+    organizationId,
+    conversationId: conversation.id,
+    contactId: contact.id,
+    messageId: message.id,
+    text: "{}",
+  });
+  assert.equal(ai.replied, true);
+  assert.equal(await prisma.booking.count({ where: { organizationId, conversationId: conversation.id } }), 1);
+  assert.match(bodies[0].messages[0].content, /Garden Cottage: .*5,000 per night/);
+  assert.match(bodies[0].messages.at(-1).content, /Form filled in/);
+  const offered = bodies[0].tools.map((tool) => tool.function);
+  assert.match(offered.find(({ name }) => name === "check_availability").description, /See what is free/);
+});
+
+test("an AI that keeps calling tools is made to answer, and silence goes to a person", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["check_availability"]);
+  const message = await say({ text: "what is free?" });
+  const choices = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    choices.push(JSON.parse(init.body).tool_choice);
+    return call("check_availability", { date: day(3) });
+  });
+  await assert.rejects(
+    runAgentForConversation({ organizationId, conversationId: conversation.id, triggerMessageId: message.id }),
+    /wrote no answer/,
+  );
+  assert.deepEqual(choices, ["auto", "auto", "auto", "auto", "auto", "none"]);
+});
+
+test("Malayalam words stay whole and match in their longer forms", () => {
+  assert.deepEqual(tokenize("മുറി വാടക"), ["മുറി", "വാടക"]);
+  const doc = { title: "Rooms", tags: ["മുറി", "cottage"], body: "" };
+  assert.ok(scoreDoc(doc, tokenize("മുറിയുടെ വാടക")) > 0);
+  assert.ok(scoreDoc(doc, tokenize("cottages")) > 0);
+  assert.equal(scoreDoc(doc, tokenize("pool")), 0);
+});

@@ -147,9 +147,9 @@ export async function processInboundEvent(received) {
     return { automations: automated, ai: { skipped: "automation-acted" } };
   }
 
-  // The AI answers messages, not lifecycle events: replying to
-  // CONVERSATION_STARTED as well would double up with the actual message.
-  if (event.type !== EVENT_TYPE.MESSAGE_RECEIVED) {
+  // The AI answers messages and filled-in forms, not lifecycle events: replying
+  // to CONVERSATION_STARTED as well would double up with the actual message.
+  if (![EVENT_TYPE.MESSAGE_RECEIVED, EVENT_TYPE.FLOW_COMPLETED].includes(event.type)) {
     return { automations: automated, ai: { skipped: "not-a-message-event" } };
   }
 

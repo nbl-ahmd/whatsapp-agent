@@ -4,6 +4,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { ForbiddenError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { describeNow } from "../../lib/timezone.js";
+import { extractFlowResponse } from "../webhooks/normalize.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
@@ -17,8 +18,9 @@ import { getChannelSwitches } from "../channels/index.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { getAiConfig } from "../settings/index.js";
 import { listActiveCategories } from "../integrations/index.js";
+import { describeBookings, unavailableBookingTools } from "../bookings/settings.js";
 import { knowledgeFor } from "../knowledge/index.js";
-import { normalizeChoices } from "../messages/outbound.js";
+import { MAX_BUTTONS, normalizeChoices } from "../messages/outbound.js";
 
 export const descriptor = Object.freeze({
   name: "ai",
@@ -27,7 +29,8 @@ export const descriptor = Object.freeze({
 });
 
 const HISTORY_LIMIT = 12;
-const MAX_STEPS = 4;
+// Checking, booking and showing something takes several tool calls in a row.
+const MAX_STEPS = 6;
 
 /** The organization's active agent, or null when the team turned AI off. */
 export async function getActiveAgent({ organizationId }) {
@@ -53,7 +56,7 @@ const GREETING =
  * message is a bare greeting, or we have not answered them yet.
  */
 export function openingChoicesFor({ agent, history, triggerText }) {
-  const configured = normalizeChoices(agent.settings?.openingChoices);
+  const configured = normalizeChoices(agent.settings?.openingChoices).slice(0, MAX_BUTTONS);
   if (!configured.length) return [];
   const firstReply = !history.some((message) => message.direction !== "inbound");
   return firstReply || GREETING.test(triggerText ?? "") ? configured : [];
@@ -81,11 +84,25 @@ export async function buildSystemContent({ agent, organization, contact, convers
     { organization, contact },
   );
   const today = describeNow({ timezone: organization?.settings?.timezone });
-  return [prompt, knowledge, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
+  const bookable = agent.tools?.some((tool) => tool.isActive && tool.name === "check_availability")
+    ? describeBookings(organization)
+    : "";
+  return [prompt, knowledge, bookable, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
 }
 
 /** A stored message as the model reads it. */
-function contentOf(message) {
+export function contentOf(message) {
+  const form = message.direction === "inbound" ? extractFlowResponse({ interactive: message.interactive }) : null;
+  if (form) {
+    const answers = Object.entries(form.data ?? {})
+      .filter(([key]) => key !== "flow_token")
+      .map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`);
+    return `[Form filled in] ${answers.join("; ")}`;
+  }
+  if (message.type === "location") {
+    const { name, address, latitude, longitude } = message.location ?? {};
+    return `[Location pin] ${[name, address, `${latitude}, ${longitude}`].filter(Boolean).join(", ")}`;
+  }
   if (message.type !== "audio" || message.direction !== "inbound") {
     return message.text ?? `[${message.type} message]`;
   }
@@ -231,8 +248,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   await assertWithinPlan(organizationId, "monthlyMessages");
 
   const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
+  const notSetUp = unavailableBookingTools(organization, conversation.channel);
   const enabledTools = agent.tools.filter((tool) => {
-    if (!tool.isActive || !getTool(tool.name)) return false;
+    if (!tool.isActive || !getTool(tool.name) || notSetUp.has(tool.name)) return false;
     for (const [prefix, category] of Object.entries(categoryToolPrefix)) {
       if (tool.name.startsWith(prefix)) return activeCategories.has(category);
     }
@@ -249,8 +267,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   const permissions = new Set(enabledTools.map((tool) => tool.permission || "read"));
   const toolDefinitions = enabledTools.map((tool) => ({
     name: tool.name,
-    description: tool.description,
-    inputSchema: tool.inputSchema,
+    // From the code, not the saved copy, which is only refreshed by the tools page.
+    description: getTool(tool.name).description,
+    inputSchema: getTool(tool.name).inputSchema,
     permission: tool.permission,
   }));
 
@@ -286,6 +305,8 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
+      // The last turn must be words, or the customer would hear nothing.
+      toolChoice: step === MAX_STEPS - 1 ? "none" : "auto",
       model: agent.model,
       temperature: agent.temperature ?? undefined,
       maxTokens: agent.maxTokens ?? undefined,
@@ -329,6 +350,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
   }
 
+  const spokeByTool = toolCalls.some((call) => call.name === "send_whatsapp_message" && !call.failed);
+  const handedOff = toolCalls.some((call) => call.name === "handoff_to_human" && !call.failed);
+  // Caught by the caller, which puts a person on the chat.
+  if (!finalText && toolCalls.length && !spokeByTool && !handedOff) {
+    throw new Error("The AI used its tools but wrote no answer");
+  }
+
   // Buttons the AI asked for need a written message. Speaking takes a while, so
   // it happens before the check below.
   const voice =
@@ -339,7 +367,6 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   // A human may have taken over while the agent was thinking. When the agent
   // handed off itself, the customer still needs to hear that it did.
   const fresh = await getConversation({ organizationId, conversationId });
-  const handedOff = toolCalls.some((call) => call.name === "handoff_to_human" && !call.failed);
   const maySend = fresh?.mode === CONVERSATION_MODE.AI || handedOff;
 
   let sentMessage = null;

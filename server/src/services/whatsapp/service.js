@@ -86,6 +86,21 @@ export async function sendAudio({ phoneNumberId, accessToken, to, link, id, voic
   return { externalMessageId: extractMessageId(response), response };
 }
 
+export async function sendLocation({ phoneNumberId, accessToken, to, location, ...options }) {
+  const response = await metaClient.sendMessage(
+    phoneNumberId,
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "location",
+      location,
+    },
+    { ...options, accessToken },
+  );
+  return { externalMessageId: extractMessageId(response), response };
+}
+
 export async function sendInteractive({ phoneNumberId, accessToken, to, interactive, ...options }) {
   const response = await metaClient.sendMessage(
     phoneNumberId,

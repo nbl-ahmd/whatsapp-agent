@@ -16,6 +16,7 @@ import {
   sendDocument as sendWhatsAppDocument,
   sendImage as sendWhatsAppImage,
   sendInteractive as sendWhatsAppInteractive,
+  sendLocation as sendWhatsAppLocation,
   sendTemplate as sendWhatsAppTemplate,
   sendText as sendWhatsAppText,
   uploadVoice as uploadWhatsAppVoice,
@@ -43,19 +44,24 @@ export const MESSAGE_TYPES = Object.freeze([
   "audio",
   "template",
   "interactive",
+  "location",
 ]);
 
-export const MAX_CHOICES = 3;
+// WhatsApp shows up to three options as buttons and up to ten as a list.
+export const MAX_BUTTONS = 3;
+export const MAX_CHOICES = 10;
 const CHOICE_TITLE_MAX = 20;
+const LIST_TITLE_MAX = 24;
 const WHATSAPP_BODY_MAX = 1024;
 
-/** Clean a list of tap-to-answer options: short, unique, at most three. */
-export function normalizeChoices(choices) {
+/** Clean a list of tap-to-answer options: short, unique, at most ten. */
+export function normalizeChoices(choices, { titleMax } = {}) {
   if (!Array.isArray(choices)) return [];
+  const longest = titleMax ?? (choices.length > MAX_BUTTONS ? LIST_TITLE_MAX : CHOICE_TITLE_MAX);
   const seen = new Set();
   const clean = [];
   for (const choice of choices) {
-    const title = String(choice ?? "").replace(/\s+/g, " ").trim().slice(0, CHOICE_TITLE_MAX).trim();
+    const title = String(choice ?? "").replace(/\s+/g, " ").trim().slice(0, longest).trim();
     const key = title.toLowerCase();
     if (!title || seen.has(key)) continue;
     seen.add(key);
@@ -74,6 +80,17 @@ function whatsAppButtons(text, choices) {
         type: "reply",
         reply: { id: `choice:${index}`, title },
       })),
+    },
+  };
+}
+
+function whatsAppList(text, choices) {
+  return {
+    type: "list",
+    body: { text },
+    action: {
+      button: "See options",
+      sections: [{ rows: choices.map((title, index) => ({ id: `choice:${index}`, title })) }],
     },
   };
 }
@@ -152,6 +169,7 @@ async function deliver({
   media,
   template,
   interactive,
+  location,
   send,
   idempotencyKey = null,
   maskAs = null,
@@ -190,6 +208,8 @@ async function deliver({
     text,
     media,
     template,
+    interactive,
+    location,
     idempotencyKey,
     maskAs,
     transmit: () =>
@@ -216,6 +236,8 @@ async function record({
   text,
   media,
   template,
+  interactive,
+  location,
   idempotencyKey,
   maskAs = null,
   transmit,
@@ -234,6 +256,8 @@ async function record({
       text: maskAs ?? text,
       media,
       template: maskAs && template ? { ...template, components: null } : template,
+      interactive,
+      location,
       idempotencyKey,
     });
   } catch (error) {
@@ -251,6 +275,7 @@ async function record({
         text ??
         media?.caption ??
         media?.filename ??
+        location?.name ??
         (template ? `Template: ${template.name}` : `[${type}]`),
       at: new Date(),
       resetUnread: true,
@@ -414,7 +439,7 @@ async function sendInstagram({
         accessToken: decryptSecret(account.accessToken),
         to: conversation.contact.instagramId,
         text: body,
-        quickReplies: normalizeChoices(choices),
+        quickReplies: normalizeChoices(choices, { titleMax: CHOICE_TITLE_MAX }),
       });
       return { externalMessageId: response.message_id, response };
     },
@@ -443,6 +468,33 @@ function requireMedia(media, type) {
   };
 }
 
+export function requireLocation(value) {
+  const latitude = Number(value?.latitude ?? NaN);
+  const longitude = Number(value?.longitude ?? NaN);
+  if (!(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) {
+    throw new ValidationError("A location needs a latitude and a longitude");
+  }
+  return {
+    latitude,
+    longitude,
+    ...(value.name ? { name: String(value.name).slice(0, 200) } : {}),
+    ...(value.address ? { address: String(value.address).slice(0, 300) } : {}),
+  };
+}
+
+/** Instagram takes only text from us, so a photo or a pin becomes a link. */
+function asInstagramText({ type, media, location, ...message }) {
+  if (type === "location") {
+    const { latitude, longitude, name, address } = requireLocation(location);
+    const link = `https://www.google.com/maps?q=${latitude},${longitude}`;
+    return { ...message, text: [name, address, link].filter(Boolean).join("\n") };
+  }
+  if (type === "image" && media?.link) {
+    return { ...message, text: [media.caption, media.link].filter(Boolean).join("\n") };
+  }
+  return { ...message, ...(type ? { type } : {}), ...(media ? { media } : {}) };
+}
+
 /**
  * Send any supported message type through the one delivery path.
  *
@@ -450,7 +502,7 @@ function requireMedia(media, type) {
  *   organizationId: string,
  *   phoneNumberId: string,
  *   to: string,
- *   type?: "text"|"image"|"document"|"audio"|"template"|"interactive",
+ *   type?: "text"|"image"|"document"|"audio"|"template"|"interactive"|"location",
  *   text?: string,
  *   previewUrl?: boolean,
  *   media?: { link?: string, id?: string, caption?: string, filename?: string },
@@ -468,6 +520,7 @@ export async function sendMessage({
   media,
   template,
   interactive,
+  location,
   idempotencyKey = null,
   maskAs = null,
 }) {
@@ -605,6 +658,20 @@ export async function sendMessage({
       });
     }
 
+    case "location": {
+      const place = requireLocation(location);
+      return deliver({
+        idempotencyKey,
+        organizationId,
+        phoneNumberId,
+        to: recipient,
+        type,
+        location: place,
+        send: ({ accessToken, phoneNumberId: id, to: target, baseUrl, version }) =>
+          sendWhatsAppLocation({ phoneNumberId: id, accessToken, to: target, location: place, baseUrl, version }),
+      });
+    }
+
     default:
       throw new ValidationError(`type must be one of: ${MESSAGE_TYPES.join(", ")}`);
   }
@@ -626,9 +693,10 @@ export function sendToConversation({
   // held back by the plan's monthly allowance.
   const run = (task) => (typedByPerson || essential ? unmetered.run(true, task) : task());
   if (conversation.channel === CHANNEL.INSTAGRAM) {
+    const written = asInstagramText(message);
     // A person can shorten their own message; a generated one is split.
-    const send = typedByPerson || (message.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
-    return run(() => send({ ...message, organizationId, conversationId: conversation.id }));
+    const send = typedByPerson || (written.type ?? "text") !== "text" ? sendInstagram : sendInstagramParts;
+    return run(() => send({ ...written, organizationId, conversationId: conversation.id }));
   }
   if (!conversation.phoneNumberId) {
     throw new ValidationError("This chat's WhatsApp number was disconnected. You can read it, but not reply here.");
@@ -645,7 +713,11 @@ export function sendToConversation({
     sendMessage({
       ...rest,
       ...(asButtons
-        ? { type: "interactive", text: undefined, interactive: whatsAppButtons(rest.text.trim(), options) }
+        ? {
+            type: "interactive",
+            text: undefined,
+            interactive: (options.length > MAX_BUTTONS ? whatsAppList : whatsAppButtons)(rest.text.trim(), options),
+          }
         : {}),
       organizationId,
       phoneNumberId: conversation.phoneNumberId,

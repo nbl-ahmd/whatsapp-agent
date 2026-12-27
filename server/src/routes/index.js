@@ -1,6 +1,7 @@
 import aiAgentsRouter from "./aiAgents.js";
 import authRouter from "./auth.js";
 import automationsRouter from "./automations.js";
+import bookingsRouter from "./bookings.js";
 import campaignsRouter from "./campaigns.js";
 import otpRouter from "./otp.js";
 import channelsRouter from "./channels.js";
@@ -34,6 +35,7 @@ export function registerRoutes(app) {
   app.use("/api/contacts", contactsRouter);
   app.use("/api/conversations", conversationsRouter);
   app.use("/api/automations", automationsRouter);
+  app.use("/api/bookings", bookingsRouter);
   app.use("/api/campaigns", campaignsRouter);
   app.use("/api/otp", otpRouter);
   app.use("/api/ai-agents", aiAgentsRouter);

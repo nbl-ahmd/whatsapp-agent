@@ -100,6 +100,49 @@ export const FLOW_JSON_SAMPLE = JSON.stringify(
   2,
 );
 
+/** Asks for what the AI needs to check a stay. Its answers arrive as the customer's next message. */
+export const BOOKING_FLOW_SAMPLE = JSON.stringify(
+  {
+    version: "6.0",
+    screens: [
+      {
+        id: "BOOKING_ENQUIRY",
+        title: "Booking enquiry",
+        terminal: true,
+        success: true,
+        data: {},
+        layout: {
+          type: "SingleColumnLayout",
+          children: [
+            { type: "TextHeading", text: "When would you like to come?" },
+            { type: "TextInput", name: "name", label: "Your name", required: true },
+            { type: "DatePicker", name: "check_in", label: "Check-in", required: true },
+            { type: "DatePicker", name: "check_out", label: "Check-out", required: true },
+            { type: "TextInput", name: "guests", label: "Number of guests", "input-type": "number", required: true },
+            { type: "TextArea", name: "requests", label: "Special requests", required: false },
+            {
+              type: "Footer",
+              label: "Check availability",
+              "on-click-action": {
+                name: "complete",
+                payload: {
+                  name: "${form.name}",
+                  check_in: "${form.check_in}",
+                  check_out: "${form.check_out}",
+                  guests: "${form.guests}",
+                  requests: "${form.requests}",
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  null,
+  2,
+);
+
 function templateNameFor(flow) {
   const base = String(flow?.name ?? "flow")
     .toLowerCase()
@@ -575,7 +618,27 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="flow-json">Flow JSON</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="flow-json">Flow JSON</Label>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setNewFlow({ ...newFlow, flowJson: FLOW_JSON_SAMPLE })}
+                  >
+                    Callback form
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setNewFlow({ ...newFlow, flowJson: BOOKING_FLOW_SAMPLE })}
+                  >
+                    Booking form
+                  </Button>
+                </div>
+              </div>
               <Textarea
                 id="flow-json"
                 value={newFlow.flowJson}
@@ -585,7 +648,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
                 required
               />
               <p className="text-xs text-muted-foreground">
-                The sample is a one-screen contact form; replace it with your own Flow JSON.
+                Start from one of the two forms above, or paste your own Flow JSON.
               </p>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
