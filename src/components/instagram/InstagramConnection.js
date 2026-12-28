@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
@@ -9,6 +9,7 @@ import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { CopyField } from "@/components/CopyField";
 import { SecretField } from "@/components/SecretField";
+import { HowTo } from "@/components/setup/HowTo";
 import { SetupStep } from "@/components/SetupStep";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -152,20 +153,10 @@ export function InstagramConnection() {
         >
           <div className="-mt-4">
             <SetupStep number={1} title="Set up your Meta app" done={Boolean(configured && instagram.stored.verifyToken)}>
-              <p className="text-sm text-muted-foreground">
-                At{" "}
-                <a
-                  href="https://developers.facebook.com/apps"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                >
-                  Meta for Developers <ExternalLink className="size-3" />
-                </a>
-                , create a business app and add Instagram and Facebook Login for Business. Then paste these into it.
-              </p>
+              <HowTo id="instagramAccount" />
+              <p className="text-sm text-muted-foreground">Your Meta app needs these three values from here.</p>
               <CopyField label="Redirect address" value={redirectUri} hint="Facebook Login for Business → Settings → Valid OAuth Redirect URIs" />
-              <CopyField label="Callback URL" value={callbackUrl} hint="Webhooks → Instagram. Switch on the messages and comments fields." />
+              <CopyField label="Callback URL" value={callbackUrl} hint="Webhook settings for Instagram" />
               {newToken ? (
                 <CopyField label="Verify token" value={newToken} hint="Copy it now. It is saved here but not shown again." />
               ) : (
@@ -187,9 +178,11 @@ export function InstagramConnection() {
                   {instagram.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
                 </div>
               )}
+              <HowTo id="instagramApp" />
             </SetupStep>
 
             <SetupStep number={2} title="Paste your app's details" done={configured}>
+              <HowTo id="instagramConfig" />
               <form className="space-y-4" onSubmit={saveApp}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   {[
@@ -238,6 +231,7 @@ export function InstagramConnection() {
                 Set the app to Live in Meta, or messages do not arrive. For comments, Meta also asks for Advanced
                 Access, which needs its App Review. Start with direct messages.
               </p>
+              <HowTo id="publish" />
               {connectButton}
               {configured ? null : (
                 <p className="text-xs text-muted-foreground">Finish step 2 first.</p>

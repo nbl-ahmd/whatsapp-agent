@@ -10,8 +10,9 @@ import {
   updateAutomation,
 } from "../src/services/automation/index.js";
 import { getChannelSwitches, updateChannelSwitches } from "../src/services/channels/index.js";
-import { getOnboarding, dismissOnboarding } from "../src/services/onboarding/index.js";
+import { getOnboarding, dismissOnboarding, recordAiTest } from "../src/services/onboarding/index.js";
 import { registerOrganization } from "../src/services/auth/service.js";
+import { updateCredentialSettings } from "../src/services/settings/index.js";
 
 process.env.ENCRYPTION_KEY ??= "test-encryption-key";
 const slug = `channels-${Math.random().toString(36).slice(2, 8)}`;
@@ -183,4 +184,23 @@ test("choosing managed at sign-up only joins the waiting list", async () => {
   assert.ok(onboarding.managedRequestedAt);
   assert.equal(onboarding.complete, false);
   assert.ok(onboarding.steps.every((step) => step.done === false));
+});
+
+test("an AI key that failed its test does not count as set up", async () => {
+  const email = `${slug}-key@example.test`;
+  emails.push(email);
+  const session = await registerOrganization({
+    organizationName: `${slug} key`,
+    name: "Owner",
+    email,
+    password: "a-long-test-password",
+  });
+  const organizationId = session.organization.id;
+  const aiDone = async () => (await getOnboarding({ organizationId })).steps.find(({ id }) => id === "ai").done;
+  await updateCredentialSettings({ organizationId, data: { ai: { provider: "openai", apiKey: "key" } } });
+  assert.equal(await aiDone(), true);
+  await recordAiTest({ organizationId, ok: false });
+  assert.equal(await aiDone(), false);
+  await recordAiTest({ organizationId, ok: true });
+  assert.equal(await aiDone(), true);
 });

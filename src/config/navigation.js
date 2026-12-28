@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Bot,
+  ListChecks,
   CalendarCheck,
   Camera,
   Inbox,
@@ -59,6 +60,7 @@ export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items
 
 /** Pages inside a section, so search can jump straight to them. */
 export const SUB_PAGES = Object.freeze([
+  { label: "Setup guide: where to get your keys", href: "/setup", icon: ListChecks },
   { label: "What can be booked", href: "/bookings/settings", icon: CalendarCheck },
   { label: "Connect WhatsApp", href: "/whatsapp/connection", icon: MessageCircle },
   { label: "WhatsApp auto-replies", href: "/whatsapp/replies", icon: MessageCircle },

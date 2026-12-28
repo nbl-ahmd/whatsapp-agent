@@ -124,6 +124,11 @@ function AccountType({ onboarding, isAdmin, reload }) {
               ) : null}
             </p>
             <p className="text-sm text-muted-foreground">{option.body}</p>
+            {option.name === "Your own keys" && !managed ? (
+              <Button size="sm" variant="outline" className="mt-auto w-fit" asChild>
+                <Link href="/setup">Open the setup guide</Link>
+              </Button>
+            ) : null}
             {option.name === "Managed" && !managed ? (
               requested ? (
                 <p className="mt-auto text-sm text-emerald-700 dark:text-emerald-300">

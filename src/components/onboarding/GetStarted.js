@@ -71,11 +71,18 @@ export function GetStarted() {
         contentClassName="px-0"
         className="pb-0"
         action={
-          isAdmin ? (
-            <Button variant="ghost" size="sm" onClick={dismiss}>
-              Hide this
-            </Button>
-          ) : null
+          <span className="flex gap-1">
+            {data.accountType === "managed" ? null : (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/setup">Setup guide</Link>
+              </Button>
+            )}
+            {isAdmin ? (
+              <Button variant="ghost" size="sm" onClick={dismiss}>
+                Hide this
+              </Button>
+            ) : null}
+          </span>
         }
       >
         <div className="px-4 pb-2">

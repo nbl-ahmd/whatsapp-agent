@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageCircle, ShieldCheck, Workflow, Sparkles } from "lucide-react";
@@ -26,7 +26,7 @@ const ACCOUNT_TYPES = [
   {
     value: "byok",
     title: "With my own keys",
-    body: "You have, or will create, a Meta developer app and an AI key. Ready today.",
+    body: "You create a free Meta app and an AI key, and pay Meta and the AI provider directly. A guide shows you where to get each one. Ready today.",
   },
   {
     value: "managed",
@@ -39,6 +39,8 @@ export default function LoginPage() {
   const router = useRouter();
   const { status, signIn, register } = useAuth();
   const [mode, setMode] = useState("signin");
+  // A new account starts with the guide, because nothing works without its keys.
+  const destination = useRef("/dashboard");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
   const [form, setForm] = useState({
@@ -50,7 +52,7 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    if (status === "signed-in") router.replace("/dashboard");
+    if (status === "signed-in") router.replace(destination.current);
   }, [status, router]);
 
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -62,6 +64,7 @@ export default function LoginPage() {
 
     try {
       if (mode === "register") {
+        destination.current = "/setup";
         await register({
           organizationName: form.organizationName,
           name: form.name,
@@ -70,9 +73,10 @@ export default function LoginPage() {
           wantsManaged: form.accountType === "managed",
         });
       } else {
+        destination.current = "/dashboard";
         await signIn(form.email, form.password);
       }
-      router.replace("/dashboard");
+      router.replace(destination.current);
     } catch (caught) {
       setError(caught?.message || "That did not work. Try again.");
       setPending(false);

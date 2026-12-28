@@ -26,7 +26,7 @@ export const AI_PROVIDERS = Object.freeze(["mock", "openai"]);
 
 const DEFAULT_GRAPH_URL = "https://graph.facebook.com";
 const DEFAULT_AI_URL = "https://api.openai.com/v1";
-const DEFAULT_AI_MODEL = "gpt-4o-mini";
+const DEFAULT_AI_MODEL = "gpt-6-luna";
 const NO_KEYS = Object.freeze({});
 
 const META_SECRET_FIELDS = ["metaAppSecret", "metaVerifyToken", "metaAccessToken"];

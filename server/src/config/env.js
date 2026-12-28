@@ -90,7 +90,7 @@ export const env = {
     provider: optional("AI_PROVIDER") || (optional("AI_API_KEY") ? "openai" : "mock"),
     apiKey: optional("AI_API_KEY"),
     baseUrl: optional("AI_BASE_URL", "https://api.openai.com/v1"),
-    model: optional("AI_MODEL", "gpt-4o-mini"),
+    model: optional("AI_MODEL", "gpt-6-luna"),
   },
 
   // Per-process fixed-window limits. Override the defaults only when real

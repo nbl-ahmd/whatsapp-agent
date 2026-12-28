@@ -106,7 +106,7 @@ WHATSAPP_GRAPH_API_VERSION=v21.0
 AI_PROVIDER=openai
 AI_API_KEY=
 AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=gpt-4o-mini
+AI_MODEL=gpt-6-luna
 ```
 
 Optional:

@@ -134,7 +134,7 @@ async function checkSubscription({ wabaId, accessToken, meta }) {
         "Webhook subscription",
         "warning",
         "No app is subscribed to this WABA yet.",
-        "Press “Subscribe app” below (or subscribe from Meta → WhatsApp → Configuration).",
+        "Press “Turn on incoming messages” in step 3 of WhatsApp → Connection.",
       );
     }
     return check(
@@ -266,10 +266,10 @@ export async function runWhatsAppDiagnostics({
     check(
       "app-secret",
       "App secret",
-      meta.appSecret ? "ok" : "warning",
+      meta.appSecret ? "ok" : "error",
       meta.appSecret
         ? `Configured (source: ${meta.source.appSecret}).`
-        : "No app secret stored; inbound webhooks are accepted without signature verification.",
+        : "No app secret stored, so incoming messages are refused.",
       meta.appSecret
         ? null
         : "Copy App secret from Meta → App settings → Basic and save it in WhatsApp → Connection.",

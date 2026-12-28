@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CheckCircle2, CircleAlert, ExternalLink, Info, Loader2, MessageCircle, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, Info, Loader2, MessageCircle, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { API_URL, api } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
@@ -10,6 +10,7 @@ import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { CopyField } from "@/components/CopyField";
 import { SecretField } from "@/components/SecretField";
+import { HowTo } from "@/components/setup/HowTo";
 import { SetupStep } from "@/components/SetupStep";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,14 @@ function CheckList({ checks }) {
     </ul>
   );
 }
+
+// Meta puts these values close together, so the wrong one is easily copied.
+const tokenWarning = (value = "") =>
+  value.trim() && !/^EAA/.test(value.trim()) ? "This does not look like an access token. Those start with EAA." : null;
+const secretWarning = (value = "") =>
+  value.trim() && !/^[0-9a-f]{32}$/i.test(value.trim())
+    ? "This does not look like an app secret. It has 32 characters: numbers and the letters a to f."
+    : null;
 
 const randomToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -227,8 +236,11 @@ export function WhatsAppConnection() {
         onChange={(accessToken) => setKeys({ ...keys, accessToken })}
         onClear={() => window.confirm("Remove the saved access token?") && saveMeta({ accessToken: "" }, "Removed")}
         disabled={!isAdmin}
-        hint="The one on API Setup lasts about a day. For everyday use, create a permanent one for a system user in Meta Business Settings."
+        warning={tokenWarning(keys.accessToken)}
+        hint="Lets this app send messages from your number."
       />
+      <HowTo id="permanentToken" />
+      <HowTo id="temporaryToken" />
       <SecretField
         id="wa-secret"
         label="App secret"
@@ -237,8 +249,10 @@ export function WhatsAppConnection() {
         onChange={(appSecret) => setKeys({ ...keys, appSecret })}
         onClear={() => window.confirm("Remove the saved app secret?") && saveMeta({ appSecret: "" }, "Removed")}
         disabled={!isAdmin}
+        warning={secretWarning(keys.appSecret)}
         hint="Proves that incoming messages really come from Meta. They are refused without it."
       />
+      <HowTo id="appSecret" />
       <Button type="submit" size="sm" disabled={!isAdmin || busy !== null || !canSaveKeys}>
         {spin("keys")}
         Save keys
@@ -249,7 +263,7 @@ export function WhatsAppConnection() {
   const webhookFields = (
     <>
       <p className="text-sm text-muted-foreground">
-        In your Meta app, open WhatsApp → Configuration → Edit and paste these two values.
+        Meta needs these two values, so that it knows where to deliver your messages.
       </p>
       <CopyField label="Callback URL" value={callbackUrl} />
       {newToken ? (
@@ -280,10 +294,7 @@ export function WhatsAppConnection() {
           </div>
         </div>
       )}
-      <p className="text-sm text-muted-foreground">
-        Press Verify and save in Meta, then switch on the{" "}
-        <span className="font-medium text-foreground">messages</span> field.
-      </p>
+      <HowTo id="webhook" />
     </>
   );
 
@@ -377,29 +388,17 @@ export function WhatsAppConnection() {
 
       <SectionCard
         title="Connect a real number"
-        description="About ten minutes. You need a free Meta developer account."
+        description={managed ? "Choose your number and switch on incoming messages." : "You need a free Meta developer account. Each step shows where to find what it asks for."}
         contentClassName="px-0"
         className="pb-0"
       >
         <div className="-mt-4">
           {managed ? null : (
             <SetupStep number={1} title="Create your Meta app and paste its keys" done={hasKeys}>
-              <ol className="list-decimal space-y-1.5 pl-4 text-sm text-muted-foreground">
-                <li>
-                  Go to{" "}
-                  <a
-                    href="https://developers.facebook.com/apps"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                  >
-                    Meta for Developers <ExternalLink className="size-3" />
-                  </a>
-                  , create an app and add WhatsApp to it.
-                </li>
-                <li>Open WhatsApp → API Setup. Copy the access token.</li>
-                <li>Open App settings → Basic. Copy the app secret.</li>
-              </ol>
+              <p className="text-sm text-muted-foreground">
+                You need two things from Meta. Open the steps for each one as you go.
+              </p>
+              <HowTo id="metaApp" />
               {keysForm}
             </SetupStep>
           )}
@@ -429,6 +428,12 @@ export function WhatsAppConnection() {
                   ? "No access token yet. Add one under Advanced, or ask us to set it up."
                   : "Save your access token in step 1 first."}
               </p>
+            )}
+            {managed ? null : (
+              <>
+                <HowTo id="accountId" />
+                <HowTo id="realNumber" />
+              </>
             )}
             {found?.phoneNumbers.length ? (
               <ul className="divide-y rounded-lg border">
@@ -473,10 +478,11 @@ export function WhatsAppConnection() {
             </p>
             {managed ? null : (
               <p className="text-sm text-muted-foreground">
-                For a real number, add a payment method in WhatsApp Manager. Meta includes 1,000 replies a month
+                If Meta&apos;s own test arrives but your message does not, publish your Meta app. For a real number, add a payment method in WhatsApp Manager. Meta includes 1,000 replies a month
                 per number, then charges, and stops delivering replies if there is no payment method.
               </p>
             )}
+            {managed ? null : <HowTo id="publish" />}
             <p className="flex items-center gap-2 text-sm">
               {webhook.data?.lastLiveMessageAt ? (
                 <>

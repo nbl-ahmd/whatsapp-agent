@@ -38,3 +38,37 @@ test("two passing errors in a row give up", async () => {
   await assert.rejects(ask(down.fetchImpl), /failed 429/);
   assert.equal(down.calls.length, 2);
 });
+
+test("GPT-6 models on OpenAI get the fields they accept; everyone else keeps the classic ones", async () => {
+  const sent = async (baseUrl, model) => {
+    let body;
+    await chatCompletion({
+      messages: [{ role: "user", content: "q" }],
+      tools: [{ name: "ping" }],
+      maxTokens: 50,
+      temperature: 0.7,
+      config: { ...config, baseUrl, model },
+      fetchImpl: async (url, init) => {
+        body = JSON.parse(init.body);
+        return ok();
+      },
+    });
+    return body;
+  };
+
+  const luna = await sent("https://api.openai.com/v1", "gpt-6-luna");
+  assert.equal(luna.reasoning_effort, "none");
+  assert.equal(luna.max_completion_tokens, 50);
+  assert.ok(!("max_tokens" in luna) && !("temperature" in luna));
+
+  for (const [baseUrl, model] of [
+    ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"],
+    ["https://api.openai.com/v1", "gpt-4o-mini"],
+    ["https://other.example/v1", "gpt-6-luna"],
+  ]) {
+    const body = await sent(baseUrl, model);
+    assert.equal(body.max_tokens, 50);
+    assert.equal(body.temperature, 0.7);
+    assert.ok(!("reasoning_effort" in body));
+  }
+});

@@ -39,6 +39,24 @@ function envConfig() {
 
 const RETRY_DELAY_MS = 2000;
 
+/**
+ * OpenAI's GPT-6 family names the length limit differently, accepts tools here
+ * only with reasoning off, and may refuse a temperature. Every other service
+ * and model keeps the classic fields.
+ */
+function samplingFields({ baseUrl, model, temperature, maxTokens }) {
+  let host = "";
+  try {
+    host = new URL(baseUrl).hostname;
+  } catch {
+    // A bad address fails in the request itself, with a clearer message.
+  }
+  if (host === "api.openai.com" && /^gpt-6/.test(model ?? "")) {
+    return { reasoning_effort: "none", ...(maxTokens ? { max_completion_tokens: maxTokens } : {}) };
+  }
+  return { temperature: temperature ?? 0.3, ...(maxTokens ? { max_tokens: maxTokens } : {}) };
+}
+
 async function openAiCompletion({
   messages,
   tools,
@@ -57,8 +75,7 @@ async function openAiCompletion({
   const body = {
     model: model || ai.model,
     messages,
-    temperature: temperature ?? 0.3,
-    ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    ...samplingFields({ baseUrl: ai.baseUrl, model: model || ai.model, temperature, maxTokens }),
     ...(tools?.length ? { tools: toOpenAiTools(tools), tool_choice: toolChoice } : {}),
   };
 

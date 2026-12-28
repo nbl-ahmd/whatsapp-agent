@@ -1,5 +1,6 @@
 import { createApiKey, listApiKeys, revokeApiKey } from "../services/auth/apiKeys.js";
 import { chatCompletion } from "../services/ai/provider.js";
+import { recordAiTest } from "../services/onboarding/index.js";
 import {
   getAiConfig,
   getCredentialSettings,
@@ -25,10 +26,12 @@ export async function update(req, res) {
 
 /**
  * POST /api/settings/test-ai - make one tiny completion with the saved config so
- * the operator can prove the key works before a customer message hits it.
+ * the operator can prove the key works before a customer message hits it. It
+ * offers a tool, because an agent always does and some models refuse them.
  */
 export async function testAi(req, res) {
-  const config = await getAiConfig({ organizationId: req.auth.organizationId });
+  const { organizationId } = req.auth;
+  const config = await getAiConfig({ organizationId });
 
   const completion = await chatCompletion({
     messages: [
@@ -37,10 +40,17 @@ export async function testAi(req, res) {
         content: "Reply with the single word OK.",
       },
     ],
+    tools: [
+      { name: "ping", description: "Not needed here.", inputSchema: { type: "object", properties: {} } },
+    ],
     maxTokens: 8,
     temperature: 0,
     config,
+  }).catch(async (error) => {
+    await recordAiTest({ organizationId, ok: false });
+    throw error;
   });
+  await recordAiTest({ organizationId, ok: true });
 
   return ok(res, {
     ok: true,

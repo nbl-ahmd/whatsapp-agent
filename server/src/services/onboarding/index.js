@@ -28,7 +28,8 @@ export async function getOnboarding({ organizationId }) {
 
   const steps = [
     { id: "connect", done: whatsapp.connected || instagram.connected },
-    { id: "ai", done: ai.ready },
+    // A saved key counts until a test shows that the provider refuses it.
+    { id: "ai", done: ai.ready && organization?.settings?.aiTestFailed !== true },
     { id: "knowledge", done: knowledge > 0 },
     { id: "replies", done: answering(whatsapp) || answering(instagram) },
     { id: "message", done: Boolean(inbound) },
@@ -41,6 +42,15 @@ export async function getOnboarding({ organizationId }) {
     complete: steps.every((step) => step.done),
     steps,
   };
+}
+
+/** Remember how the last test of the AI key went. */
+export async function recordAiTest({ organizationId, ok }) {
+  await prisma.$executeRaw`
+    UPDATE "Organization"
+    SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object('aiTestFailed', ${!ok}::boolean)
+    WHERE "id" = ${organizationId}
+  `;
 }
 
 export async function dismissOnboarding({ organizationId, dismissed }) {

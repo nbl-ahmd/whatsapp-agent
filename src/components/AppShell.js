@@ -8,6 +8,7 @@ import {
   CircleHelp,
   Compass,
   LifeBuoy,
+  ListChecks,
   LogOut,
   MessageCircle,
   Search,
@@ -133,6 +134,11 @@ export default function AppShell({ children }) {
   const tourKey = user?.id ? `tour:${user.id}` : null;
   useEffect(() => {
     if (!tourKey || localStorage.getItem(tourKey)) return undefined;
+    // The setup guide is a first look of its own, and offers the tour itself.
+    if (window.location.pathname === "/setup") {
+      localStorage.setItem(tourKey, "seen");
+      return undefined;
+    }
     let active = true;
     api
       .get("/api/organizations/onboarding")
@@ -144,6 +150,12 @@ export default function AppShell({ children }) {
       active = false;
     };
   }, [tourKey]);
+
+  useEffect(() => {
+    const start = () => setTourOpen(true);
+    window.addEventListener("start-tour", start);
+    return () => window.removeEventListener("start-tour", start);
+  }, []);
 
   const closeTour = () => {
     if (tourKey) localStorage.setItem(tourKey, "seen");
@@ -331,6 +343,12 @@ export default function AppShell({ children }) {
                   setTourOpen(true);
                 }}
               >
+                {organization?.accountType === "managed" ? null : (
+                  <DropdownMenuItem onSelect={() => go("/setup")}>
+                    <ListChecks />
+                    Setup guide
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={() => {
                     tourWanted.current = true;

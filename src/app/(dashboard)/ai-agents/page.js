@@ -402,7 +402,7 @@ export default function AgentsPage() {
                     id="agent-model"
                     value={active.model}
                     onChange={(event) => setDraft({ ...active, model: event.target.value })}
-                    placeholder="gpt-4o-mini"
+                    placeholder="Same as in Settings"
                   />
                   <p className="text-xs text-muted-foreground">
                     Leave empty to use the one in Settings.

@@ -7,6 +7,9 @@ diagnostics.
 Meta's dashboard labels move occasionally. The values have kept the same names
 for the Cloud API; use this as the map, not as a pixel-perfect screenshot.
 
+Businesses see the same steps in the app, under **Help → Setup guide** (`/setup`).
+Its text lives in `src/config/setupGuide.js`; update both when Meta changes.
+
 ---
 
 ## 0. What you need
@@ -17,8 +20,8 @@ for the Cloud API; use this as the map, not as a pixel-perfect screenshot.
 - This app running, with the backend reachable over **public HTTPS** for the
   webhook. Production URLs work; locally use a tunnel (step 5).
 
-> A test number is a real Meta-provided number. It can message up to **5
-> recipient numbers** you add in the dashboard, and it does not need Business
+> A test number is a real Meta-provided number. It can only message
+> recipient numbers you add in the dashboard, and it does not need Business
 > Verification or App Review for testing.
 
 ---
@@ -26,12 +29,13 @@ for the Cloud API; use this as the map, not as a pixel-perfect screenshot.
 ## 1. Create the Meta app
 
 1. Open <https://developers.facebook.com/apps>.
-2. **Create app** → choose **Business** (or “Other” → Business).
-3. Give it a name, select a business portfolio if asked, and create it.
-4. In the app dashboard, find **Add products** and add **WhatsApp**.
+2. **Create app** → enter a name and email.
+3. Choose the use case **Connect with customers through WhatsApp**.
+4. Choose or create a business portfolio, then create the app.
 
-The WhatsApp product adds the **API Setup** and **Configuration** pages used
-below.
+**Use cases → Customize** (next to WhatsApp) holds the **API Setup** and
+**Configuration** pages used below. Older apps have **WhatsApp** in the left menu
+instead.
 
 ---
 
@@ -50,8 +54,9 @@ expires.
 Notes:
 
 - The temporary token expires after **24 hours**. For a longer-lived local test,
-  create a **System User** token in Meta Business Settings with the
-  `whatsapp_business_messaging` and `whatsapp_business_management` permissions.
+  create a **System User** token in Meta Business Settings. Assign both the app and
+  the WhatsApp account to the system user, and tick `business_management`,
+  `whatsapp_business_messaging` and `whatsapp_business_management`.
   That is optional for the first test.
 - Never commit the token or app secret. This app stores them encrypted in
   PostgreSQL and never returns them to the browser.
@@ -273,6 +278,8 @@ it when investigating a failure.
 ## 10. Go-live notes (not required for testing)
 
 - Swap the temporary token for a **System User** token.
+- Publish the Meta app. Until then Meta may hold back real messages.
+- Add a payment method to the WhatsApp account.
 - Complete **Business Verification** and **App Review** only when you need
   production messaging limits and non-test recipients.
 - Configure **Embedded Signup** later if clients should connect their own
