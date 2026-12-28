@@ -237,8 +237,11 @@ export default function AgentsPage() {
       {channels.data && !channels.data.ai.ready ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
           <Sparkles className="size-4 shrink-0" />
-          <p className="min-w-48 flex-1">Your agent cannot answer customers yet: it has no AI key.</p>
-          {isAdmin ? (
+          <p className="min-w-48 flex-1">
+            Your agent cannot answer customers yet:{" "}
+            {channels.data.ai.waiting ? "we still have to switch on the AI for you." : "it has no AI key."}
+          </p>
+          {isAdmin && !channels.data.ai.waiting ? (
             <Link href="/settings/ai" className="font-semibold underline underline-offset-2">
               Add a key
             </Link>

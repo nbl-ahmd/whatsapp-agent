@@ -217,6 +217,7 @@ test("the platform's key only runs the platform's model, whatever was chosen bef
   await updateCredentialSettings({ organizationId, data: { ai: { provider: "openai", apiKey: "own" } } });
   const own = await getAiConfig({ organizationId });
   assert.deepEqual([own.apiKey, own.model, own.modelFixed], ["own", "gpt-expensive", false]);
+  assert.equal(own.baseUrl, "https://api.openai.com/v1");
 });
 
 test("the platform's keys are never sent to an address a tenant chose", async (t) => {

@@ -34,7 +34,8 @@ export default function TermsPage() {
       <h2>Your own keys</h2>
       <p>
         With an own-key account you use your own Meta app and AI provider. Their terms and charges are between you and
-        them. You confirm that you may use the accounts and keys you connect.
+        them. If AI is included in your account, we provide it through our own AI provider and choose the model. You
+        confirm that you may use the accounts and keys you connect.
       </p>
 
       <h2>What you must do</h2>

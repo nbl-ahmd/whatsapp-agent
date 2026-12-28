@@ -4,7 +4,7 @@ export const OPERATOR = {
   name: "Nabeel Ahmed",
   email: "nabeelkerala2000@gmail.com",
   country: "India",
-  updated: "24 December 2026",
+  updated: "28 December 2026",
 };
 
 export const LEGAL_LINKS = [

@@ -26,7 +26,7 @@ export function attentionItems(channels) {
       items.push({ id: channel, text: `${name} needs to be connected again`, href: `/${channel}/connection` });
     }
     if (connected && switches.ai && !channels.ai.ready) {
-      items.push({ id: `${channel}-ai`, text: `AI replies are on for ${name}, but there is no AI key`, href: "/settings/ai" });
+      items.push({ id: `${channel}-ai`, text: `AI replies are on for ${name}, but ${channels.ai.waiting ? "we still have to switch on the AI" : "there is no AI key"}`, href: "/settings/ai" });
     }
   }
   return items;

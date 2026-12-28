@@ -84,8 +84,9 @@ function buildMetaConfig(row, managed) {
 }
 
 function buildAiConfig(row, included) {
-  const platform = included ? env.ai : NO_KEYS;
   const storedKey = row?.aiApiKey ? safeDecrypt(row.aiApiKey, "aiApiKey") : null;
+  // A tenant's own key never goes to the platform's address either.
+  const platform = included && !storedKey ? env.ai : NO_KEYS;
   const apiKey = storedKey || platform.apiKey || null;
   // The platform's key only ever goes to the platform's address, and with the
   // platform's model: a tenant's leftover choice could fail there or cost more.

@@ -116,6 +116,9 @@ function WhoAnswers({ mode, channel, overview, busy, onMode }) {
   } else if (state && !state.switches.ai) {
     text = "AI replies are switched off for this channel.";
     action = fix("Go to the switch", `/${channel}`);
+  } else if (overview?.ai.waiting) {
+    text = "The AI cannot answer yet: we still have to switch it on for you.";
+    action = null;
   } else if (overview && !overview.ai.ready) {
     text = "The AI cannot answer yet: it has no key.";
     action = fix("Add a key", "/settings/ai");

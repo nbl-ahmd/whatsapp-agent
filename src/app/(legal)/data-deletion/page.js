@@ -42,7 +42,7 @@ export default function DataDeletionPage() {
       <h2>What we cannot delete</h2>
       <ul>
         <li>Messages in your own WhatsApp or Instagram, or in the business&apos;s. Meta holds those.</li>
-        <li>Copies a business made outside {OPERATOR.product}, or data held by an AI provider it chose.</li>
+        <li>Copies a business made outside {OPERATOR.product}, or data held by the AI provider under its own terms.</li>
         <li>Records the law makes us keep. We will tell you if that applies.</li>
       </ul>
       <p>

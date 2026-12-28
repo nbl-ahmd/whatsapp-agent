@@ -22,7 +22,9 @@ function featuresFor(channel, state, ai) {
       icon: Bot,
       title: "AI replies",
       body: `Your AI agent answers ${place} using your knowledge base.`,
-      problem: !ai.ready
+      problem: ai.waiting
+        ? { text: "We still have to switch on the AI for you.", href: "/settings/ai", label: "See status" }
+        : !ai.ready
         ? { text: "Add an AI key before it can answer.", href: "/settings/ai", label: "Add AI key" }
         : !ai.activeAgent
           ? { text: "No AI agent is active.", href: "/ai-agents", label: "Choose an agent" }
@@ -45,8 +47,8 @@ function featuresFor(channel, state, ai) {
       key: "voiceReplies",
       icon: Mic,
       title: "Voice replies",
-      body: "Answer a voice message with a voice message. Typed messages, links and lists still get text. This uses your AI key and may cost extra.",
-      problem: ai.canSpeak
+      body: "Answer a voice message with a voice message. Typed messages, links and lists still get text. With your own AI key this may cost extra.",
+      problem: ai.canSpeak || ai.waiting
         ? null
         : { text: "This needs a Google AI key. Until then, replies are text.", href: "/settings/ai", label: "AI provider" },
       href: "/ai-agents",

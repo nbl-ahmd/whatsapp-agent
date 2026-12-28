@@ -80,7 +80,7 @@ export async function updateChannelSwitches({ organizationId, channel, data = {}
 /** Everything the two channel pages show at the top. */
 export async function getChannelOverview({ organizationId }) {
   const [organization, numbers, accounts, rules, waiting, ai, activeAgents] = await Promise.all([
-    prisma.organization.findUnique({ where: { id: organizationId }, select: { settings: true } }),
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { accountType: true, settings: true } }),
     prisma.whatsAppPhoneNumber.findMany({
       where: { organizationId, status: { not: "DISCONNECTED" } },
       select: { displayPhoneNumber: true, providerMode: true, status: true },
@@ -111,7 +111,13 @@ export async function getChannelOverview({ organizationId }) {
     ).length;
 
   return {
-    ai: { ready: ai.ready, activeAgent: activeAgents > 0, canSpeak: canSpeak(ai) },
+    ai: {
+      ready: ai.ready,
+      // Asked for our AI, not switched on yet: nothing the business can do about it.
+      waiting: !ai.ready && organization?.accountType === "byok" && Boolean(organization.settings?.aiRequestedAt),
+      activeAgent: activeAgents > 0,
+      canSpeak: canSpeak(ai),
+    },
     whatsapp: {
       connected: numbers.length > 0,
       live: numbers.some((number) => number.providerMode === "meta"),

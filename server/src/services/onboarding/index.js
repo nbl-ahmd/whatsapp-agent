@@ -39,8 +39,7 @@ export async function getOnboarding({ organizationId }) {
     accountType: organization?.accountType ?? "byok",
     managedRequestedAt: organization?.managedRequestedAt ?? null,
     aiRequestedAt: organization?.settings?.aiRequestedAt ?? null,
-    // Asked for our AI, not switched on yet: nothing the business can do about it.
-    aiWaiting: Boolean(organization?.settings?.aiRequestedAt) && organization.accountType === "byok" && !ai.ready,
+    aiWaiting: ai.waiting,
     dismissed: organization?.settings?.onboardingDismissed === true,
     complete: steps.every((step) => step.done),
     steps,

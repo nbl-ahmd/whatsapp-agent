@@ -48,7 +48,7 @@ export default function AiSettingsPage() {
 
   if (settings.error) return <ErrorAlert error={settings.error} />;
   if (!settings.data) return <LoadingRows rows={4} />;
-  const { ai } = settings.data;
+  const { ai, accountType } = settings.data;
   const included = ai.source.apiKey === "env";
   const waiting = !ai.apiKeyConfigured && onboarding.data?.aiWaiting;
 
@@ -99,7 +99,7 @@ export default function AiSettingsPage() {
   };
 
   const removeKey = () => {
-    if (!window.confirm("Remove the saved AI key? AI replies stop until you add another.")) return;
+    if (!window.confirm(accountType === "byok" ? "Remove the saved AI key? AI replies stop until you add another." : "Remove the saved AI key? Your agent goes back to the AI included in your account.")) return;
     run("remove", async () => {
       await api.patch("/api/settings", { ai: { apiKey: "" } });
       settings.reload();
