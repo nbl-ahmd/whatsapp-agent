@@ -39,6 +39,14 @@ test("two passing errors in a row give up", async () => {
   assert.equal(down.calls.length, 2);
 });
 
+test("a reply that only calls a tool, is cut off or is empty is still an answer", async () => {
+  const reply = async (message) => (await ask(async () => Response.json({ choices: [{ message }] }))).toolCalls.length;
+  const call = (args) => ({ content: null, tool_calls: [{ id: "1", function: { name: "ping", arguments: args } }] });
+  assert.equal(await reply(call("{}")), 1);
+  assert.equal(await reply(call('{"a": "b')), 1);
+  assert.equal(await reply({}), 0);
+});
+
 test("GPT-6 models on OpenAI get the fields they accept; everyone else keeps the classic ones", async () => {
   const sent = async (baseUrl, model) => {
     let body;

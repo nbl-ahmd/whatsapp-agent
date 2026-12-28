@@ -139,7 +139,9 @@ export const GUIDES = {
       "Open **Account tools**, then **Phone numbers**, and add your number.",
       "Enter the name customers will see, then the code Meta sends by SMS or call.",
       "Add a payment method for your WhatsApp account in Meta Business Settings.",
-      "Come back here, press **Find numbers** again and connect the new number.",
+      "Come back here, press **Find numbers** and connect the new number.",
+      "Not in the list? It is under a different WhatsApp account. Give your system user access to that account in Meta, then paste that account's ID here instead.",
+      "Press **Turn on incoming messages** again. A different account needs its own.",
       "If it shows as pending, choose a 6-digit PIN here and press **Activate**.",
     ],
     note: "A number that is in use in the WhatsApp app usually has to be removed from the app first, and its chats do not move over. A spare number is safest.",
@@ -175,6 +177,18 @@ export const GUIDES = {
       "Press **Create** and copy the ID it shows.",
     ],
   },
+};
+
+/** Passing every step on a test number is not the same as being ready for customers. */
+export const BEFORE_CUSTOMERS = {
+  checks: [
+    "Your own number is connected, not Meta's test number.",
+    "The access token is a permanent one. A temporary token stops within about a day.",
+    "Your Meta app is published.",
+    "Your WhatsApp account has a payment method in Meta.",
+    "Billing is on at your AI provider.",
+  ],
+  guides: ["realNumber", "permanentToken", "publish"],
 };
 
 /** What each saved key is, how long it lasts and where to change it. */

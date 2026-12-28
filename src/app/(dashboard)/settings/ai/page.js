@@ -181,7 +181,7 @@ export default function AiSettingsPage() {
     <>
       <ErrorAlert error={error} />
       {error && adviceFor(error.message) ? <p className="text-sm">{adviceFor(error.message)}</p> : null}
-      {retiring && ai.apiKeyConfigured ? (
+      {retiring && ai.apiKeyConfigured && !included ? (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <span>

@@ -116,7 +116,7 @@ WHATSAPP_BUSINESS_ACCOUNT_ID=...
 WHATSAPP_TEST_API_KEY=...            # required in production for the send endpoint
 AI_API_KEY=...
 AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=gpt-4o-mini
+AI_MODEL=gpt-6-luna
 ```
 
 No secret is ever prefixed with `NEXT_PUBLIC_`.

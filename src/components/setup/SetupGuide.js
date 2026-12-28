@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Compass } from "lucide-react";
-import { FIXES, KEY_LIST } from "@/config/setupGuide";
+import { BEFORE_CUSTOMERS, FIXES, KEY_LIST } from "@/config/setupGuide";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { HowTo } from "@/components/setup/HowTo";
@@ -13,7 +13,8 @@ import { Progress } from "@/components/ui/progress";
 
 /**
  * The whole setup for a business that brings its own keys, in order. Ticks come
- * from the server, so a step is done when it works, not when it was read.
+ * from the server. It cannot see everything (a token that will expire, an app
+ * that is not published), so a finished list still ends with checks to make.
  */
 
 const NEEDS = [
@@ -185,8 +186,8 @@ export function SetupGuide() {
         ) : null}
 
         <SectionCard
-          title={next ? "Your steps" : "You are live"}
-          description={next ? `${finished} of ${required.length} done` : "Everything needed is working. This page stays here for later."}
+          title={next ? "Your steps" : "Setup steps done"}
+          description={next ? `${finished} of ${required.length} done` : "Check the list below before real customers write to you."}
           contentClassName="px-0"
           className="pb-0"
         >
@@ -214,6 +215,21 @@ export function SetupGuide() {
             ))}
           </div>
         </SectionCard>
+
+        {next ? null : (
+          <SectionCard title="Before real customers write to you" description="We cannot check these for you.">
+            <ul className="list-disc space-y-1.5 pl-5 text-sm">
+              {BEFORE_CUSTOMERS.checks.map((check) => (
+                <li key={check}>{check}</li>
+              ))}
+            </ul>
+            <div className="mt-4 space-y-3">
+              {BEFORE_CUSTOMERS.guides.map((id) => (
+                <HowTo key={id} id={id} />
+              ))}
+            </div>
+          </SectionCard>
+        )}
 
         <SectionCard
           title="Your keys"

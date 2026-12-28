@@ -11,6 +11,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { RETIRING_MODELS } from "@/config/setupGuide";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { personName, plural } from "@/lib/format";
@@ -281,6 +282,12 @@ export default function AgentsPage() {
                             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
                               {agent.model || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
                             </p>
+                            {RETIRING_MODELS[agent.model] ? (
+                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                {agent.model} stops working on {RETIRING_MODELS[agent.model].date}. Edit this agent and
+                                clear the model to use the one in Settings.
+                              </p>
+                            ) : null}
                           </div>
                           <Switch
                             checked={agent.isActive}

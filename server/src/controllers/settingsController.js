@@ -43,7 +43,8 @@ export async function testAi(req, res) {
     tools: [
       { name: "ping", description: "Not needed here.", inputSchema: { type: "object", properties: {} } },
     ],
-    maxTokens: 8,
+    // Room for a tool call as well: some providers refuse a reply that is cut off.
+    maxTokens: 64,
     temperature: 0,
     config,
   }).catch(async (error) => {
