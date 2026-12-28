@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
 /**
- * The whole setup for a business that brings its own keys, in order. Ticks come
+ * The whole setup for a business that brings its own Meta app, in order. It
+ * brings its own AI key too, unless our AI is included or asked for. Ticks come
  * from the server. It cannot see everything (a token that will expire, an app
  * that is not published), so a finished list still ends with checks to make.
  */
@@ -20,10 +21,18 @@ import { Progress } from "@/components/ui/progress";
 const NEEDS = [
   ["A Facebook account", "To create a free Meta app."],
   ["A phone number for WhatsApp", "Best is one that is not used in the WhatsApp app. Meta gives you a test number to start with."],
-  ["A Google or OpenAI account", "For the AI that writes the answers."],
-  ["A bank card", "For Meta and the AI provider, once you go live. They charge you directly."],
+  ["A Google or OpenAI account", "For the AI that writes the answers.", "ownAi"],
+  ["A bank card", "For Meta and the AI provider, once you go live. They charge you directly.", "ownAi"],
+  ["A bank card", "For Meta, once you go live. It charges you directly.", "ourAi"],
   ["Links to your privacy policy and data deletion page", "Meta asks for them when you publish your app."],
 ];
+
+const OUR_AI_FIX = {
+  question: "The AI stopped answering",
+  answer: "Test it, and check that AI replies are on and nobody has taken over the chat. If the test fails, contact us.",
+  href: "/settings/ai",
+  label: "Test the AI",
+};
 
 const startTour = () => window.dispatchEvent(new Event("start-tour"));
 
@@ -35,7 +44,36 @@ function GoTo({ href, children, variant }) {
   );
 }
 
-function buildSteps({ settings, numbers, webhook, onboarding, instagram }) {
+function aiStep({ done, waiting, ourAi }) {
+  if (waiting) {
+    return {
+      id: "ai",
+      title: "We switch on the AI for you",
+      waiting: true,
+      body: "You asked to use our AI, so you need no AI key. We check each request first. Carry on with the other steps. This ticks itself when it is on.",
+      action: ["/settings/ai", "Use my own key instead"],
+    };
+  }
+  if (ourAi) {
+    return {
+      id: "ai",
+      title: "AI included",
+      done,
+      body: done ? "We provide the AI. There is nothing to set up." : "We provide the AI, but the last test failed. Test it again, and contact us if it still fails.",
+      action: ["/settings/ai", "Test it"],
+    };
+  }
+  return {
+    id: "ai",
+    title: "Add your AI key",
+    done,
+    body: "The AI uses it to write answers. Google Gemini is the quickest to start with. Pick one, not both.",
+    guides: ["geminiKey", "openaiKey"],
+    action: ["/settings/ai", "Add AI key"],
+  };
+}
+
+function buildSteps({ settings, numbers, webhook, onboarding, instagram, ourAi }) {
   const { meta } = settings;
   const done = Object.fromEntries(onboarding.steps.map((step) => [step.id, step.done]));
   return [
@@ -47,14 +85,7 @@ function buildSteps({ settings, numbers, webhook, onboarding, instagram }) {
       body: "See how everything works before you touch Meta. You play the customer, and nothing is sent to WhatsApp.",
       action: ["/whatsapp/connection", "Add practice number"],
     },
-    {
-      id: "ai",
-      title: "Add your AI key",
-      done: done.ai,
-      body: "The AI uses it to write answers. Google Gemini is the quickest to start with. Pick one, not both.",
-      guides: ["geminiKey", "openaiKey"],
-      action: ["/settings/ai", "Add AI key"],
-    },
+    aiStep({ done: done.ai, waiting: onboarding.aiWaiting, ourAi }),
     {
       id: "keys",
       title: "Create your Meta app and copy its keys",
@@ -115,10 +146,12 @@ export function SetupGuide() {
 
   const error = settings.error ?? numbers.error ?? onboarding.error ?? instagram.error;
   const ready = settings.data && numbers.data && onboarding.data && instagram.data;
+  const waiting = Boolean(onboarding.data?.aiWaiting);
+  const ourAi = waiting || settings.data?.ai.source.apiKey === "env";
   const header = (
     <PageHeader
       title="Setup guide"
-      description="Everything you need to go live with your own keys, in order. Stop at any point and carry on later."
+      description="Everything you need to go live, in order. Stop at any point and carry on later."
       actions={
         <Button variant="outline" size="sm" onClick={startTour}>
           <Compass />
@@ -153,10 +186,16 @@ export function SetupGuide() {
     webhook: webhook.data,
     onboarding: onboarding.data,
     instagram: instagram.data.accounts,
+    ourAi,
   });
   const required = steps.filter((step) => !step.optional);
   const finished = required.filter((step) => step.done).length;
-  const next = required.find((step) => !step.done);
+  const next = required.find((step) => !step.done && !step.waiting);
+  // Our own part does not count as a start they made.
+  const started = required.some((step) => step.done && !(ourAi && step.id === "ai"));
+  const checks = ourAi ? BEFORE_CUSTOMERS.checks : [...BEFORE_CUSTOMERS.checks, BEFORE_CUSTOMERS.ownAiCheck];
+  const keyList = ourAi ? KEY_LIST.filter((key) => key.id !== "ai") : KEY_LIST;
+  const fixes = ourAi ? [OUR_AI_FIX, ...FIXES.slice(1)] : FIXES;
   const { ai, meta, instagram: igSettings } = settings.data;
   const saved = {
     ai: ai.apiKeyConfigured,
@@ -172,10 +211,10 @@ export function SetupGuide() {
       <div className="max-w-3xl space-y-5">
         <AdminOnlyNote isAdmin={isAdmin} />
 
-        {finished === 0 ? (
+        {started ? null : (
           <SectionCard title="Have these ready">
             <ul className="space-y-2 text-sm">
-              {NEEDS.map(([what, why]) => (
+              {NEEDS.filter(([, , only]) => !only || only === (ourAi ? "ourAi" : "ownAi")).map(([what, why]) => (
                 <li key={what}>
                   <span className="font-medium">{what}</span>
                   <span className="block text-muted-foreground">{why}</span>
@@ -183,11 +222,17 @@ export function SetupGuide() {
               ))}
             </ul>
           </SectionCard>
-        ) : null}
+        )}
 
         <SectionCard
-          title={next ? "Your steps" : "Setup steps done"}
-          description={next ? `${finished} of ${required.length} done` : "Check the list below before real customers write to you."}
+          title={next ? "Your steps" : waiting ? "Your part is done" : "Setup steps done"}
+          description={
+            next
+              ? `${finished} of ${required.length} done`
+              : waiting
+                ? "We still have to switch on your AI. Until then it does not answer."
+                : "Check the list below before real customers write to you."
+          }
           contentClassName="px-0"
           className="pb-0"
         >
@@ -219,7 +264,7 @@ export function SetupGuide() {
         {next ? null : (
           <SectionCard title="Before real customers write to you" description="We cannot check these for you.">
             <ul className="list-disc space-y-1.5 pl-5 text-sm">
-              {BEFORE_CUSTOMERS.checks.map((check) => (
+              {checks.map((check) => (
                 <li key={check}>{check}</li>
               ))}
             </ul>
@@ -238,7 +283,7 @@ export function SetupGuide() {
           className="pb-0"
         >
           <ul className="-mt-4 divide-y">
-            {KEY_LIST.map((key) => (
+            {keyList.map((key) => (
               <li key={key.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
                 <div className="min-w-48 flex-1">
                   <p className="text-sm font-medium">{key.name}</p>
@@ -261,7 +306,7 @@ export function SetupGuide() {
 
         <SectionCard title="If something stops working" contentClassName="px-0" className="pb-0">
           <div className="-mt-4 divide-y">
-            {FIXES.map((fix) => (
+            {fixes.map((fix) => (
               <details key={fix.question} className="px-4 py-3">
                 <summary className="cursor-pointer text-sm font-medium">{fix.question}</summary>
                 <p className="mt-2 text-sm text-muted-foreground">{fix.answer}</p>

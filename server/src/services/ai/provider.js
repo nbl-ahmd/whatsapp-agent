@@ -236,7 +236,7 @@ export async function chatCompletion({
   return openAiCompletion({
     messages,
     tools,
-    model,
+    model: ai.modelFixed ? ai.model : model,
     temperature,
     maxTokens,
     fetchImpl,

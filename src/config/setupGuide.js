@@ -186,8 +186,8 @@ export const BEFORE_CUSTOMERS = {
     "The access token is a permanent one. A temporary token stops within about a day.",
     "Your Meta app is published.",
     "Your WhatsApp account has a payment method in Meta.",
-    "Billing is on at your AI provider.",
   ],
+  ownAiCheck: "Billing is on at your AI provider.",
   guides: ["realNumber", "permanentToken", "publish"],
 };
 

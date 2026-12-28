@@ -43,6 +43,11 @@ const STEPS = {
   },
 };
 
+const AI_WAITING = {
+  title: "We switch on the AI for you",
+  body: "You asked to use our AI. We check each request first. Carry on with the other steps.",
+};
+
 /** Setup checklist. The server decides what is done, from what really works. */
 export function GetStarted() {
   const { isAdmin } = useAuth();
@@ -51,7 +56,7 @@ export function GetStarted() {
   if (!data || data.complete || data.dismissed || hidden) return null;
 
   const done = data.steps.filter((step) => step.done).length;
-  const next = data.steps.find((step) => !step.done);
+  const next = data.steps.find((step) => !step.done && !(step.id === "ai" && data.aiWaiting));
 
   async function dismiss() {
     setHidden(true);
@@ -90,7 +95,9 @@ export function GetStarted() {
         </div>
         <ol className="divide-y">
           {data.steps.map((step) => {
-            const copy = STEPS[step.id];
+            const waiting = step.id === "ai" && data.aiWaiting;
+            const included = step.id === "ai" && data.accountType !== "byok";
+            const copy = waiting ? AI_WAITING : included ? { ...STEPS.ai, title: "AI included", body: "The last test failed. Test it again.", label: "Test it" } : STEPS[step.id];
             const current = step === next;
             return (
               <li key={step.id} className="flex items-center gap-3 px-4 py-3">
@@ -105,7 +112,7 @@ export function GetStarted() {
                   <p className={`text-sm font-medium ${step.done ? "text-muted-foreground" : ""}`}>{copy.title}</p>
                   {step.done ? null : <p className="text-sm text-muted-foreground">{copy.body}</p>}
                 </div>
-                {step.done ? null : (
+                {step.done || waiting ? null : (
                   <Button size="sm" variant={current ? "default" : "outline"} asChild>
                     <Link href={copy.href}>{copy.label}</Link>
                   </Button>

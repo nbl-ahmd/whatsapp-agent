@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { formatDateTime, titleCase } from "@/lib/format";
@@ -73,15 +73,13 @@ function TimeZone({ saved, isAdmin, reload }) {
 function AccountType({ onboarding, isAdmin, reload }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const managed = onboarding.accountType === "managed";
-  const requested = onboarding.managedRequestedAt;
 
-  async function join() {
+  async function ask(path, message) {
     setBusy(true);
     setError(null);
     try {
-      await api.post("/api/organizations/managed-request", {});
-      toast.success("You are on the list");
+      await api.post(path, {});
+      toast.success(message);
       reload();
     } catch (caught) {
       setError(caught);
@@ -92,63 +90,81 @@ function AccountType({ onboarding, isAdmin, reload }) {
 
   const options = [
     {
+      type: "byok",
       name: "Your own keys",
-      current: !managed,
       body: "You bring your Meta app and AI key. You pay Meta and your AI provider directly.",
     },
     {
+      type: "ai_included",
+      name: "Your Meta, our AI",
+      body: "You bring your Meta app and pay Meta directly. We provide the AI, so you need no AI key.",
+      note: "Needs our approval",
+      requestedAt: onboarding.aiRequestedAt,
+      requested: "Asked for on",
+      action: "Ask for this",
+      ask: () => ask("/api/organizations/ai-request", "Request sent"),
+    },
+    {
+      type: "managed",
       name: "Managed",
-      current: managed,
       body: "We handle the Meta app and the AI for you. You connect your number and start. Meta still charges you for messages.",
+      note: "Opening later",
+      requestedAt: onboarding.managedRequestedAt,
+      requested: "On the list since",
+      action: "Join the waiting list",
+      ask: () => ask("/api/organizations/managed-request", "You are on the list"),
     },
   ];
 
   return (
     <SectionCard title="Account type" contentClassName="space-y-3">
       <ErrorAlert error={error} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {options.map((option) => (
-          <div
-            key={option.name}
-            className={`flex flex-col gap-2 rounded-lg border p-4 ${option.current ? "border-primary" : ""}`}
-          >
-            <p className="flex items-center gap-2 text-sm font-medium">
-              {option.name}
-              {option.current ? (
-                <StatusBadge tone="indigo">
-                  <Check className="size-3" />
-                  Current
-                </StatusBadge>
-              ) : option.name === "Managed" ? (
-                <StatusBadge>Opening later</StatusBadge>
+      <div className="grid gap-3 md:grid-cols-3">
+        {options.map((option, index) => {
+          const current = option.type === onboarding.accountType;
+          // Only offer what adds to what the account already has.
+          const offered = option.ask && index > options.findIndex(({ type }) => type === onboarding.accountType);
+          return (
+            <div
+              key={option.type}
+              className={`flex flex-col gap-2 rounded-lg border p-4 ${current ? "border-primary" : ""}`}
+            >
+              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {option.name}
+                {current ? (
+                  <StatusBadge tone="indigo">
+                    <Check className="size-3" />
+                    Current
+                  </StatusBadge>
+                ) : offered ? (
+                  <StatusBadge>{option.note}</StatusBadge>
+                ) : null}
+              </p>
+              <p className="text-sm text-muted-foreground">{option.body}</p>
+              {current && option.type !== "managed" ? (
+                <Button size="sm" variant="outline" className="mt-auto w-fit" asChild>
+                  <Link href="/setup">Open the setup guide</Link>
+                </Button>
               ) : null}
-            </p>
-            <p className="text-sm text-muted-foreground">{option.body}</p>
-            {option.name === "Your own keys" && !managed ? (
-              <Button size="sm" variant="outline" className="mt-auto w-fit" asChild>
-                <Link href="/setup">Open the setup guide</Link>
-              </Button>
-            ) : null}
-            {option.name === "Managed" && !managed ? (
-              requested ? (
+              {offered && option.requestedAt ? (
                 <p className="mt-auto text-sm text-emerald-700 dark:text-emerald-300">
-                  On the list since {formatDateTime(requested)}
+                  {option.requested} {formatDateTime(option.requestedAt)}
                 </p>
-              ) : (
+              ) : null}
+              {offered && !option.requestedAt ? (
                 <Button
                   size="sm"
                   variant="outline"
                   className="mt-auto w-fit"
                   disabled={!isAdmin || busy}
-                  onClick={join}
+                  onClick={option.ask}
                 >
-                  {busy ? <Loader2 className="animate-spin" /> : null}
-                  Join the waiting list
+                  {option.action}
                 </Button>
-              )
-            ) : null}
-          </div>
-        ))}
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </SectionCard>
   );

@@ -29,6 +29,11 @@ const ACCOUNT_TYPES = [
     body: "You create a free Meta app and an AI key, and pay Meta and the AI provider directly. A guide shows you where to get each one. Ready today.",
   },
   {
+    value: "ai_included",
+    title: "My Meta, your AI",
+    body: "You create a free Meta app and pay Meta directly. We provide the AI. We approve each account first, and you can set up the rest while you wait.",
+  },
+  {
     value: "managed",
     title: "Managed for me",
     body: "We handle Meta and the AI. Not open yet: you join the waiting list and can use your own keys until then.",
@@ -71,6 +76,7 @@ export default function LoginPage() {
           email: form.email,
           password: form.password,
           wantsManaged: form.accountType === "managed",
+          wantsAi: form.accountType === "ai_included",
         });
       } else {
         destination.current = "/dashboard";

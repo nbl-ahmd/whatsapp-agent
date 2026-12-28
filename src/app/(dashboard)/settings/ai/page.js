@@ -40,6 +40,7 @@ function adviceFor(message = "") {
 export default function AiSettingsPage() {
   const { isAdmin } = useAuth();
   const settings = useResource("/api/settings");
+  const onboarding = useResource("/api/organizations/onboarding");
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -47,8 +48,9 @@ export default function AiSettingsPage() {
 
   if (settings.error) return <ErrorAlert error={settings.error} />;
   if (!settings.data) return <LoadingRows rows={4} />;
-  const { ai, accountType } = settings.data;
-  const included = accountType === "managed" && ai.source.apiKey === "env";
+  const { ai } = settings.data;
+  const included = ai.source.apiKey === "env";
+  const waiting = !ai.apiKeyConfigured && onboarding.data?.aiWaiting;
 
   // Nothing chosen yet: suggest the service that is quickest to start with.
   const fresh = !ai.apiKeyConfigured && !ai.stored.baseUrl;
@@ -206,6 +208,16 @@ export default function AiSettingsPage() {
               Test it
             </Button>
           }
+        >
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">Use your own key instead</summary>
+            <div className="mt-4">{form}</div>
+          </details>
+        </SectionCard>
+      ) : waiting ? (
+        <SectionCard
+          title="Waiting for our AI"
+          description="You asked to use our AI. We check each request first. Until it is on, the AI does not answer customers."
         >
           <details>
             <summary className="cursor-pointer text-sm font-medium">Use your own key instead</summary>

@@ -1,5 +1,5 @@
 import { dismissOnboarding, getOnboarding } from "../services/onboarding/index.js";
-import { getOrganization, requestManagedAccount, updateOrganization } from "../services/organizations/service.js";
+import { getOrganization, requestIncludedAi, requestManagedAccount, updateOrganization } from "../services/organizations/service.js";
 import { getPlanUsage } from "../services/plans/index.js";
 import { asString } from "../lib/validate.js";
 import { ok } from "../utils/http.js";
@@ -26,6 +26,11 @@ export async function updateOnboarding(req, res) {
 
 export async function requestManaged(req, res) {
   await requestManagedAccount({ organizationId: req.auth.organizationId, req });
+  return ok(res, await getOnboarding({ organizationId: req.auth.organizationId }));
+}
+
+export async function requestAi(req, res) {
+  await requestIncludedAi({ organizationId: req.auth.organizationId, req });
   return ok(res, await getOnboarding({ organizationId: req.auth.organizationId }));
 }
 

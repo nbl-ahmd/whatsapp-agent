@@ -11,6 +11,7 @@ export async function register(req, res) {
     email: req.body?.email,
     password: req.body?.password,
     wantsManaged: req.body?.wantsManaged === true,
+    wantsAi: req.body?.wantsAi === true,
     req,
   });
   return created(res, result);

@@ -429,7 +429,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     metadata: {
       agent: agent.name,
       provider: agent.provider,
-      model: agent.model,
+      model: (!aiConfig.modelFixed && agent.model) || aiConfig.model,
       triggerMessageId,
       replied: Boolean(sentMessage),
       spoken: sentMessage?.type === "audio",

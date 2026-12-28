@@ -85,7 +85,7 @@ export async function transcribe({ audio, contentType, model, config }) {
 
   const text =
     host === GOOGLE_HOST
-      ? await withGoogle({ audio, type, model: model || config.model, apiKey: config.apiKey })
+      ? await withGoogle({ audio, type, model: (!config.modelFixed && model) || config.model, apiKey: config.apiKey })
       : await withOpenAi({ audio, type, host, baseUrl: config.baseUrl, apiKey: config.apiKey });
   const words = String(text ?? "").trim();
   return words && !words.includes(NO_SPEECH) ? words : null;

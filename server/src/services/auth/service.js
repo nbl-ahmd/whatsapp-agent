@@ -62,6 +62,7 @@ export async function registerOrganization({
   email,
   password,
   wantsManaged = false,
+  wantsAi = false,
   req = null,
 }) {
   const orgName = asString(organizationName, "organizationName", { required: true, max: 120 });
@@ -79,8 +80,9 @@ export async function registerOrganization({
       name: orgName,
       slug,
       plan: "trial",
-      // A wish only: every new account starts on its own keys.
+      // Wishes only: every new account starts on its own keys.
       managedRequestedAt: wantsManaged === true ? new Date() : null,
+      settings: wantsAi === true ? { aiRequestedAt: new Date().toISOString() } : undefined,
       users: {
         create: {
           email: normalizedEmail,

@@ -120,6 +120,24 @@ export async function requestManagedAccount({ organizationId, req = null }) {
   });
 }
 
+/** Ask for our AI on the business's own Meta app. The operator decides here too. */
+export async function requestIncludedAi({ organizationId, req = null }) {
+  const count = await prisma.$executeRaw`
+    UPDATE "Organization"
+    SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object('aiRequestedAt', ${new Date().toISOString()}::text)
+    WHERE "id" = ${organizationId} AND "accountType" = 'byok'
+      AND COALESCE("settings", '{}'::jsonb)->>'aiRequestedAt' IS NULL
+  `;
+  if (!count) return;
+  await recordAudit({
+    organizationId,
+    action: "organization.ai_requested",
+    entityType: "Organization",
+    entityId: organizationId,
+    req,
+  });
+}
+
 export async function updateOrganization({ organizationId, data, req = null }) {
   const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
   if (!organization) throw new NotFoundError("Organization not found");

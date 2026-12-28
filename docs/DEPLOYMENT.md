@@ -90,10 +90,13 @@ The operator's name and contact address are in `src/config/operator.js`.
 
 These can be set as environment variables, or per organization in
 **WhatsApp → Connection** and **Settings → AI provider** (encrypted in
-PostgreSQL). Environment values are only used by *managed* organizations. An
+PostgreSQL). Environment values are only used by organizations you allow: *managed*
+ones use all of them, *ai_included* ones ("My Meta, your AI") only the AI key. An
 organization that brings its own keys (`byok`, the default for every sign-up)
 never falls back to them, so strangers cannot spend your credits. Change the
-type with `cd server && npm run account:set -- <slug> <byok|managed>`.
+type with `cd server && npm run account:set -- <slug> <byok|ai_included|managed>`.
+Without arguments it lists every business and who asked for what. On your AI key
+only `AI_MODEL` is used, whatever model the business or its agents had chosen.
 
 ```env
 WHATSAPP_VERIFY_TOKEN=

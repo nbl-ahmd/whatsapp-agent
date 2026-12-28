@@ -99,6 +99,8 @@ export default function AgentsPage() {
   const [notice, setNotice] = useState(null);
 
   const agents = list.data?.agents ?? [];
+  // With our AI included, one model serves every agent.
+  const modelFixed = list.data?.modelFixed === true;
   const toolOptions = useMemo(
     () => tools.data?.tools ?? list.data?.tools ?? [],
     [tools.data, list.data],
@@ -280,9 +282,9 @@ export default function AgentsPage() {
                               </StatusBadge>
                             </div>
                             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {agent.model || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
+                              {(!modelFixed && agent.model) || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
                             </p>
-                            {RETIRING_MODELS[agent.model] ? (
+                            {!modelFixed && RETIRING_MODELS[agent.model] ? (
                               <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
                                 {agent.model} stops working on {RETIRING_MODELS[agent.model].date}. Edit this agent and
                                 clear the model to use the one in Settings.
@@ -407,12 +409,13 @@ export default function AgentsPage() {
                   <Label htmlFor="agent-model">Model</Label>
                   <Input
                     id="agent-model"
-                    value={active.model}
+                    value={modelFixed ? "" : active.model}
+                    disabled={modelFixed}
                     onChange={(event) => setDraft({ ...active, model: event.target.value })}
-                    placeholder="Same as in Settings"
+                    placeholder={modelFixed ? "Included" : "Same as in Settings"}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Leave empty to use the one in Settings.
+                    {modelFixed ? "The AI is included in your account, so we choose the model." : "Leave empty to use the one in Settings."}
                   </p>
                 </div>
               </div>
