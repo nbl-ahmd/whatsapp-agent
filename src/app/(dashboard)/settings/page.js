@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
 function TimeZone({ saved, isAdmin, reload }) {
   const [draft, setDraft] = useState(null);
@@ -91,13 +92,13 @@ function AccountType({ onboarding, isAdmin, reload }) {
   const options = [
     {
       type: "byok",
-      name: "Your own keys",
-      body: "You bring your Meta app and AI key. You pay Meta and your AI provider directly.",
+      name: ACCOUNT_TYPE_NAMES.byok,
+      body: "You connect your own Meta and AI accounts, and pay each of them directly.",
     },
     {
       type: "ai_included",
-      name: "Your Meta, our AI",
-      body: "You bring your Meta app and pay Meta directly. We provide the AI, so you need no AI key.",
+      name: ACCOUNT_TYPE_NAMES.ai_included,
+      body: "You connect your own Meta account and pay Meta directly. The AI comes with your account.",
       note: "Needs our approval",
       requestedAt: onboarding.aiRequestedAt,
       requested: "Asked for on",
@@ -106,8 +107,8 @@ function AccountType({ onboarding, isAdmin, reload }) {
     },
     {
       type: "managed",
-      name: "Managed",
-      body: "We handle the Meta app and the AI for you. You connect your number and start. Meta still charges you for messages.",
+      name: ACCOUNT_TYPE_NAMES.managed,
+      body: "We do the setup and include the AI. You connect your number and start. Meta still charges you for messages.",
       note: "Opening later",
       requestedAt: onboarding.managedRequestedAt,
       requested: "On the list since",

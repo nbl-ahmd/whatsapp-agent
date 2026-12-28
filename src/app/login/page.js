@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
 /**
  * The way in. A brand panel states the promise; the card takes the credentials.
@@ -25,18 +26,18 @@ const PROMISES = [
 const ACCOUNT_TYPES = [
   {
     value: "byok",
-    title: "With my own keys",
-    body: "You create a free Meta app and an AI key, and pay Meta and the AI provider directly. A guide shows you where to get each one. Ready today.",
+    title: ACCOUNT_TYPE_NAMES.byok,
+    body: "Connect your own Meta and AI accounts with our step-by-step guide. You pay each of them directly. Ready today.",
   },
   {
     value: "ai_included",
-    title: "My Meta, your AI",
-    body: "You create a free Meta app and pay Meta directly. We provide the AI. We approve each account first, and you can set up the rest while you wait.",
+    title: ACCOUNT_TYPE_NAMES.ai_included,
+    body: "Connect your own Meta account, and the AI comes with it. You pay Meta directly. We approve each account first, and you can set up the rest while you wait.",
   },
   {
     value: "managed",
-    title: "Managed for me",
-    body: "We handle Meta and the AI. Not open yet: you join the waiting list and can use your own keys until then.",
+    title: ACCOUNT_TYPE_NAMES.managed,
+    body: "We do the setup and include the AI. Meta still charges you for messages. Not open yet: you join the waiting list and can set up yourself until then.",
   },
 ];
 
@@ -189,7 +190,7 @@ export default function LoginPage() {
                     />
                   </div>
                   <fieldset className="space-y-2">
-                    <legend className="mb-1.5 text-sm font-medium">How do you want to connect?</legend>
+                    <legend className="mb-1.5 text-sm font-medium">How do you want to get set up?</legend>
                     {ACCOUNT_TYPES.map((type) => (
                       <label
                         key={type.value}

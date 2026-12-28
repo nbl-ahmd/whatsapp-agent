@@ -168,9 +168,9 @@ export function SetupGuide() {
     return (
       <>
         <PageHeader title="Setup guide" />
-        <SectionCard title="Your keys are taken care of" className="max-w-3xl">
+        <SectionCard title="We do the setup for you" className="max-w-3xl">
           <p className="text-sm text-muted-foreground">
-            This is a managed account, so we look after the Meta app and the AI. You only connect your number.
+            We look after the technical side and the AI. You only connect your number.
           </p>
           <div className="mt-4">
             <GoTo href="/whatsapp/connection">Connect WhatsApp</GoTo>
