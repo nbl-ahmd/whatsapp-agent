@@ -55,17 +55,18 @@ export function isTemporary(error) {
  */
 export async function apiFetch(path, { method = "GET", body, headers, auth = true, ...rest } = {}) {
   const token = auth ? getToken() : null;
+  const isFile = body instanceof Blob; // sent as it is, under its own type
 
   let response;
   try {
     response = await fetch(apiUrl(path), {
       method,
       headers: {
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(body !== undefined ? { "content-type": isFile ? body.type : "application/json" } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined || isFile ? body : JSON.stringify(body),
       ...rest,
     });
   } catch {

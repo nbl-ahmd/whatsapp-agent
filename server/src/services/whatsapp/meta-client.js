@@ -133,7 +133,7 @@ export function uploadMedia(phoneNumberId, { data, type, filename }, options = {
   const formData = new FormData();
   formData.append("messaging_product", "whatsapp");
   formData.append("type", type);
-  formData.append("file", new Blob([data], { type }), filename);
+  formData.append("file", data instanceof Blob ? data : new Blob([data], { type }), filename);
   return callGraphApi(`/${phoneNumberId}/media`, { ...options, method: "POST", formData });
 }
 

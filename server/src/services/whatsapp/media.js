@@ -8,9 +8,9 @@ import { resolveAccessTokenForAccount } from "./credentials.js";
 import { getMedia } from "./meta-client.js";
 
 /**
- * Inbound media proxy.
+ * Media proxy, for what customers send and for files the team uploads.
  *
- * Meta webhooks only give us a media id. The bytes sit behind a short-lived
+ * Meta only gives us a media id. The bytes sit behind a short-lived
  * lookaside URL that requires the access token, so the browser can never read
  * them directly. This service resolves the id with the tenant's own token and
  * streams the bytes back through an authenticated API route; the token never
@@ -72,6 +72,10 @@ export async function openMessageMedia({ organizationId, messageId, download = f
   const mediaId = mediaIdOf(message);
   if (!mediaId) {
     throw new NotFoundError("This message does not have downloadable media");
+  }
+
+  if (message.phoneNumber?.providerMode === "simulator") {
+    throw new NotFoundError("This is a practice number, so the file itself is not kept.");
   }
 
   const token = await resolveAccessTokenForAccount(message.phoneNumber?.whatsappAccount);

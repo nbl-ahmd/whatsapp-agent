@@ -3,7 +3,10 @@ import { recordAudit } from "../../lib/audit.js";
 import { ValidationError } from "../../lib/errors.js";
 import { getConversationDetail, markConversationRead, setConversationMode } from "../conversations/service.js";
 import { asString } from "../../lib/validate.js";
+import { openTicket } from "./attachments.js";
 import { sendToConversation, showRead } from "./outbound.js";
+
+const CAPTION_MAX = 1024;
 
 /**
  * A human reply from the inbox.
@@ -29,6 +32,16 @@ export async function replyToConversation({
     const body = String(text ?? "").trim();
     if (!body) throw new ValidationError("Message text is required");
     if (body.length > 4096) throw new ValidationError("Message text must be at most 4096 characters");
+  }
+
+  if (media?.id) throw new ValidationError("Upload the file first, then send it");
+  if (String(media?.caption ?? "").length > CAPTION_MAX) {
+    throw new ValidationError(`A caption must be at most ${CAPTION_MAX} characters`);
+  }
+  if (media?.upload) {
+    const file = openTicket({ organizationId, conversationId, upload: media.upload });
+    type = file.type;
+    media = { id: file.id, caption: media.caption, filename: file.type === "document" ? media.filename : null };
   }
 
   // Whoever answers has read it.
