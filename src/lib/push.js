@@ -18,7 +18,7 @@ export const isApplePhone = () =>
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 let state = { support: "checking", on: false, canInstall: false, installed: false };
-let started = false;
+let startedFor = null; // the person this device last reported for
 let installPrompt = null;
 const listeners = new Set();
 const SERVER = state;
@@ -47,10 +47,13 @@ async function save(subscription) {
   set({ on: true, support: "ready" });
 }
 
-/** Once per page load. Signed in again, or another person: the device follows them. */
-export async function startPush() {
-  if (started) return;
-  started = true;
+/**
+ * Once per person. When somebody else signs in, without a reload even, the device
+ * goes over to them, so it never shows them the previous person's customers.
+ */
+export async function startPush(userId) {
+  if (startedFor === userId) return;
+  startedFor = userId;
   set({ support: support(), installed: isInstalled(), canInstall: Boolean(installPrompt) });
   if (!("serviceWorker" in navigator)) return;
   try {
@@ -60,6 +63,12 @@ export async function startPush() {
   } catch (error) {
     console.warn("Notifications could not start", error);
   }
+}
+
+/** A new password makes the server forget every device, this one included. */
+export function keepPush(userId) {
+  startedFor = null;
+  return startPush(userId);
 }
 
 if (typeof window !== "undefined") {
@@ -101,7 +110,7 @@ export async function turnOnPush() {
 export async function turnOffPush() {
   const endpoint = localStorage.getItem(ENDPOINT);
   localStorage.removeItem(ENDPOINT);
-  started = false;
+  startedFor = null;
   set({ on: false });
   // Started before anything waits, while the session is still there to prove who asks.
   const told = endpoint ? api.post("/api/push/devices/remove", { endpoint }).catch(() => {}) : null;

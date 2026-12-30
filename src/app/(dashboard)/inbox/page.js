@@ -1348,7 +1348,7 @@ function offeredOptions(message) {
 
 /** The same signs as WhatsApp: a clock, one tick sent, two delivered, blue once read. */
 const TICKS = {
-  pending: { icon: Clock, label: "Sending" },
+  queued: { icon: Clock, label: "Sending" },
   sent: { icon: Check, label: "Sent" },
   delivered: { icon: CheckCheck, label: "Delivered" },
   read: { icon: CheckCheck, label: "Read", tone: "text-sky-600 md:text-sky-500" },

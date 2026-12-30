@@ -23,7 +23,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { api, isTemporary } from "@/lib/api";
-import { turnOffPush } from "@/lib/push";
+import { keepPush, turnOffPush } from "@/lib/push";
 import { clearSession, readSession, subscribeSession, writeSession } from "@/lib/session";
 
 const AuthContext = createContext(null);
@@ -119,6 +119,7 @@ export function AuthProvider({ children }) {
     const session = readSession();
     flushSync(() => setVerification({ token: next, previous: session.token, state: "ok" }));
     writeSession({ ...session, token: next });
+    keepPush(session.user?.id);
   }, []);
 
   const value = useMemo(

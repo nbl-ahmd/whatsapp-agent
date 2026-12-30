@@ -11,6 +11,8 @@ const Toaster = ({
 
   return (
     <Sonner
+      // Below the bar on a phone, where the way back and the name are.
+      mobileOffset={{ top: "calc(env(safe-area-inset-top) + 4.25rem)", left: 12, right: 12 }}
       theme={theme}
       className="toaster group"
       icons={{

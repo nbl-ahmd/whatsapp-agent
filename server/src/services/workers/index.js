@@ -116,7 +116,8 @@ async function withSpokenWords(event) {
  * case exactly one responder has acted.
  */
 export async function processInboundEvent(received) {
-  if (received.type === EVENT_TYPE.MESSAGE_RECEIVED && received.messageId && received.conversationId) {
+  const wrote = [EVENT_TYPE.MESSAGE_RECEIVED, EVENT_TYPE.FLOW_COMPLETED].includes(received.type);
+  if (wrote && received.messageId && received.conversationId) {
     // A person has this chat, so nobody else is going to answer.
     const chat = await getConversation(received);
     if (chat?.mode === CONVERSATION_MODE.HUMAN) {

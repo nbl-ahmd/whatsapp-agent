@@ -94,6 +94,17 @@ test("nothing is sent once somebody has the chat, or the AI has it back", async 
   assert.equal(got.length, 0);
 });
 
+test("a later hand-over tells everyone, not only who had the chat before", async (t) => {
+  const { person, handOff, run, organizationId, conversationId } = await setup(t);
+  const [owner, agent] = [await person("owner"), await person("agent")];
+  const got = phones(t);
+  await setConversationMode({ organizationId, conversationId, mode: "human", userId: owner.id });
+  await setConversationMode({ organizationId, conversationId, mode: "ai", userId: owner.id });
+  await handOff();
+  await run();
+  assert.deepEqual(got.map(({ endpoint }) => endpoint).sort(), [owner.endpoint, agent.endpoint].sort());
+});
+
 test("a new message goes to whoever has the chat, once, and to nobody while the AI answers", async (t) => {
   const { person, run, organizationId, conversationId, contactId } = await setup(t);
   const owner = await person("owner");
@@ -110,6 +121,9 @@ test("a new message goes to whoever has the chat, once, and to nobody while the 
   await receive("m1"); // tried again by the queue
   assert.equal(await run(), 1);
   assert.deepEqual(got.map(({ endpoint, title, body }) => [endpoint, title, body]), [[owner.endpoint, "Asha", "Sent a new message"]]);
+
+  await processInboundEvent({ type: "FLOW_COMPLETED", organizationId, conversationId, contactId, messageId: "m2", flowResponse: { data: {} } });
+  assert.equal(await run(), 1);
 });
 
 test("an uninstalled app is forgotten and the others still hear", async (t) => {

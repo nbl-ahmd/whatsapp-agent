@@ -132,7 +132,7 @@ export default function AppShell({ children }) {
   // Notifications on this device, and opening the chat of one that was tapped.
   useEffect(() => {
     if (!user?.id) return undefined;
-    startPush();
+    startPush(user.id);
     const onMessage = ({ data }) => {
       if (data?.type === "open" && /^\/(?!\/)/.test(data.path)) router.push(data.path);
     };

@@ -24,7 +24,8 @@ export function NotificationSwitch() {
     try {
       if (next) {
         await turnOnPush();
-        await api.post("/api/push/test", {});
+        const { delivered } = await api.post("/api/push/test", {});
+        if (!delivered) throw new Error("It is on, but the test notification did not go out. Switch it off and on again.");
       } else {
         await turnOffPush();
       }
