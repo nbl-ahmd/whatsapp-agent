@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
+import { returnPath } from "@/lib/returnPath";
 
 /**
  * The way in. A brand panel states the promise; the card takes the credentials.
@@ -46,7 +47,7 @@ export default function LoginPage() {
   const { status, signIn, register } = useAuth();
   const [mode, setMode] = useState("signin");
   // A new account starts with the guide, because nothing works without its keys.
-  const destination = useRef("/dashboard");
+  const destination = useRef(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
   const [form, setForm] = useState({
@@ -58,7 +59,8 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    if (status === "signed-in") router.replace(destination.current);
+    if (status !== "signed-in") return;
+    router.replace(destination.current ?? returnPath(window.location.search, window.location.origin));
   }, [status, router]);
 
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -80,7 +82,7 @@ export default function LoginPage() {
           wantsAi: form.accountType === "ai_included",
         });
       } else {
-        destination.current = "/dashboard";
+        destination.current = returnPath(window.location.search, window.location.origin);
         await signIn(form.email, form.password);
       }
       router.replace(destination.current);

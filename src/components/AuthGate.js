@@ -4,19 +4,21 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageCircle } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { loginPath } from "@/lib/returnPath";
 
 /**
  * Holds the signed-in shell until the session is verified. A missing or expired
- * token lands on the sign-in screen instead of an empty desk.
+ * token lands on the sign-in screen, which leads back to the page asked for.
+ * Someone who chose to sign out gets the plain sign-in screen.
  */
 
 export default function AuthGate({ children }) {
-  const { status } = useAuth();
+  const { status, choseSignOut } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "signed-out") router.replace("/login");
-  }, [status, router]);
+    if (status === "signed-out") router.replace(choseSignOut ? "/login" : loginPath(window.location));
+  }, [status, choseSignOut, router]);
 
   if (status !== "signed-in") {
     return (

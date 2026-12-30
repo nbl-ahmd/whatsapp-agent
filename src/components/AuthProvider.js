@@ -109,7 +109,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(() => {
     turnOffPush().catch(() => {});
     clearSession();
-    setVerification({ token: null, state: "idle" });
+    setVerification({ token: null, state: "left" });
   }, []);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
@@ -125,6 +125,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       status,
+      choseSignOut: !token && verification.state === "left",
       user: session?.user ?? null,
       organization: session?.organization ?? null,
       isAdmin: ["OWNER", "ADMIN"].includes(session?.user?.role),
@@ -133,7 +134,7 @@ export function AuthProvider({ children }) {
       signOut,
       changePassword,
     }),
-    [status, session, signIn, register, signOut, changePassword],
+    [status, token, verification.state, session, signIn, register, signOut, changePassword],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
