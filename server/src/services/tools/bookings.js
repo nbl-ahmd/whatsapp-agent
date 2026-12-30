@@ -131,7 +131,7 @@ export const bookingTools = [
       const organization = await loadOrganization(context);
       return {
         ...describeBooking(booking, organizationTimezone(organization)),
-        ...(existing ? { note: "This is the booking made a moment ago; nothing was booked twice. If they want another one as well, tell them the team will add it and call handoff_to_human." } : {}),
+        ...(existing ? { note: "This is the booking made a moment ago; nothing was booked twice. If they want another one as well, call handoff_to_human." } : {}),
       };
     },
   },

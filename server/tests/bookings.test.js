@@ -20,6 +20,7 @@ import {
   updateBookingSettings,
   validateBookingSettings,
 } from "../src/services/bookings/settings.js";
+import { listWaiting } from "../src/services/conversations/service.js";
 import { tokenize, scoreDoc } from "../src/services/knowledge/index.js";
 import { normalizeChoices, sendToConversation } from "../src/services/messages/outbound.js";
 import { executeTool } from "../src/services/tools/index.js";
@@ -426,7 +427,7 @@ test("a greeting keeps its opening buttons even when the AI looks something up",
   assert.equal((await prisma.message.findUnique({ where: { id: messageId } })).type, "interactive");
 });
 
-test("when the AI breaks, the chat goes to a person and the customer is told once", async (t) => {
+test("when the AI breaks, the chat goes quietly to a person", async (t) => {
   const { organizationId, conversation, say } = await setUp(t);
   await addAgent(organizationId, []);
   const message = await say({ text: "hello there" });
@@ -435,8 +436,7 @@ test("when the AI breaks, the chat goes to a person and the customer is told onc
   assert.equal((await run()).handedOff, true);
   await run();
   const sent = await prisma.message.findMany({ where: { organizationId, direction: "outbound" } });
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /A person will reply/);
+  assert.equal(sent.length, 0);
   assert.equal((await prisma.conversation.findUnique({ where: { id: conversation.id } })).mode, "human");
 });
 
@@ -466,19 +466,23 @@ test("moving a booking keeps its reference, checks space and does nothing twice"
   assert.deepEqual([early.booking.units, Number(early.booking.total)], [5, 4000]);
 });
 
-test("a hand-off the AI leaves without words still tells the customer", async (t) => {
+test("a hand-off is quiet, whatever the AI wrote, and waits for the team", async (t) => {
   const { organizationId, conversation, say } = await setUp(t);
   await addAgent(organizationId, []);
+  await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
   const message = await say({ text: "a wedding for 80 people" });
   let turn = 0;
-  t.mock.method(globalThis, "fetch", async () => ((turn += 1) === 1 ? call("handoff_to_human") : words("")));
+  t.mock.method(globalThis, "fetch", async () => ((turn += 1) === 1 ? call("handoff_to_human", { reason: "Wedding" }) : words("I told the team.")));
   const result = await runAgentForConversation({
     organizationId,
     conversationId: conversation.id,
     triggerMessageId: message.id,
   });
-  assert.equal(result.replied, true);
-  assert.match(result.text, /passed this to our team/);
+  assert.deepEqual([result.replied, turn], [false, 1]);
+  assert.equal(await prisma.message.count({ where: { organizationId, direction: "outbound" } }), 0);
+  const { total, chats } = await listWaiting({ organizationId });
+  assert.deepEqual([total, chats[0].id, chats[0].reason], [1, conversation.id, "Wedding"]);
+
 });
 
 test("the booking form is sent when one is set up", async (t) => {
@@ -498,4 +502,20 @@ test("Malayalam words stay whole and match in their longer forms", () => {
   assert.ok(scoreDoc(doc, tokenize("മുറിയുടെ വാടക")) > 0);
   assert.ok(scoreDoc(doc, tokenize("cottages")) > 0);
   assert.equal(scoreDoc(doc, tokenize("pool")), 0);
+});
+
+test("a booking made just before stepping aside is still confirmed", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["create_booking"]);
+  const stay = { service: "Garden Cottage", date: day(4), nights: 1, guests: 2 };
+  const run = (message) =>
+    runAgentForConversation({ organizationId, conversationId: conversation.id, triggerMessageId: message.id });
+  // The first ask only quotes; booking needs a yes in a later message.
+  let answers = [call("create_booking", stay), words("5000. Shall I book it?")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  await run(await say({ text: "Book the cottage" }));
+  answers = [call("create_booking", stay), call("handoff_to_human"), words("Your cottage is booked.")];
+  const result = await run(await say({ text: "Yes, and I need to talk to someone" }));
+  assert.deepEqual([result.replied, result.text], [true, "Your cottage is booked."]);
+  assert.equal((await prisma.conversation.findUnique({ where: { id: conversation.id } })).mode, "human");
 });

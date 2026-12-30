@@ -6,12 +6,14 @@ import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { upsertContact, upsertInstagramContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
-import { sendPrivateReply, sendText as sendInstagramText } from "../instagram/api.js";
+import { sendPrivateReply, sendSenderAction, sendText as sendInstagramText } from "../instagram/api.js";
 import { decryptSecret } from "../../lib/crypto.js";
+import { logger } from "../../lib/logger.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import {
+  markRead as markWhatsAppRead,
   sendAudio as sendWhatsAppAudio,
   sendDocument as sendWhatsAppDocument,
   sendImage as sendWhatsAppImage,
@@ -129,6 +131,68 @@ export async function uploadVoice({ organizationId, phoneNumberId, audio }) {
     baseUrl: meta.graphApiBaseUrl,
     version: meta.graphApiVersion,
   });
+}
+
+const SIGN_TIMEOUT_MS = 5000;
+// WhatsApp takes "typing…" away after 25 seconds.
+const TYPING_AGAIN_MS = 20_000;
+
+/**
+ * Show the customer that their latest message was read, and that an answer is
+ * being written. A nicety: it never throws and never holds up a reply for long.
+ */
+export async function showRead({ organizationId, conversation, typing = false }) {
+  try {
+    const latest = await prisma.message.findFirst({
+      where: { conversationId: conversation.id, organizationId, direction: "inbound", externalMessageId: { not: null } },
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      include: { contact: true },
+    });
+    if (!latest) return;
+
+    if (conversation.channel === CHANNEL.INSTAGRAM) {
+      const account = await prisma.instagramAccount.findFirst({
+        where: { id: conversation.instagramAccountId, organizationId, status: "connected" },
+      });
+      if (!account) return;
+      const to = { igUserId: account.igUserId, accessToken: decryptSecret(account.accessToken), to: latest.contact.instagramId };
+      await sendSenderAction({ ...to, action: "mark_seen" });
+      if (typing) await sendSenderAction({ ...to, action: "typing_on" });
+      return;
+    }
+
+    const context = await resolveContext({ organizationId, phoneNumberId: conversation.phoneNumberId });
+    if (isBlockedNumber(context) || context.providerMode === PROVIDER_MODE.SIMULATOR) return;
+    const meta = await getMetaConfig({ organizationId });
+    await markWhatsAppRead({
+      phoneNumberId: context.phoneNumberId,
+      accessToken: resolveAccessToken(context.whatsappAccount, meta.accessToken),
+      messageId: latest.externalMessageId,
+      typing,
+      baseUrl: meta.graphApiBaseUrl,
+      version: meta.graphApiVersion,
+      timeoutMs: SIGN_TIMEOUT_MS,
+    });
+  } catch (error) {
+    logger.warn("Could not show a message as read", { conversationId: conversation.id, error: error.message });
+  }
+}
+
+/**
+ * Keep "typing…" on screen while an answer is made. Await the returned function
+ * before sending, or a late "typing…" could appear under the answer.
+ */
+export function keepTyping({ organizationId, conversation }) {
+  const show = () => showRead({ organizationId, conversation, typing: true });
+  let last = show();
+  const timer = setInterval(() => {
+    last = last.then(show);
+  }, TYPING_AGAIN_MS);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    return last;
+  };
 }
 
 function simulateDelivery(context) {

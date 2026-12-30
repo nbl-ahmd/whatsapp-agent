@@ -4,6 +4,7 @@ import {
   assignConversation,
   getConversationDetail,
   listConversations,
+  listWaiting,
   markConversationRead,
   setConversationMode,
   setConversationStatus,
@@ -24,6 +25,10 @@ export async function index(req, res) {
   });
 
   return ok(res, { conversations });
+}
+
+export async function waiting(req, res) {
+  return ok(res, await listWaiting({ organizationId: req.auth.organizationId }));
 }
 
 export async function show(req, res) {

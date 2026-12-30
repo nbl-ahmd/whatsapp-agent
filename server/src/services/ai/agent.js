@@ -9,11 +9,12 @@ import { extractFlowResponse } from "../webhooks/normalize.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
-import { sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
+import { keepTyping, sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
 import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
-import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
+import { isMedicalMessage, MEDICAL_REPLY, MEDICAL_RULE, wordsOf } from "./medical.js";
+import { LOOKED_AT } from "./look.js";
 import { env } from "../../config/env.js";
 import { getChannelSwitches } from "../channels/index.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
@@ -35,7 +36,15 @@ const MAX_STEPS = 6;
 // Well inside the time the queue gives a job, so nobody else starts it again.
 const MAX_ANSWER_MS = 150_000;
 const WRITE_NOW = "[Note from the system, not the customer] The tools are done. Write your reply to the customer now.";
-const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
+// Said last, so it wins over older agent instructions that announce a hand-over.
+const HANDOFF_RULE =
+  "When a person is needed, call handoff_to_human and write nothing. Never tell the customer that you are passing them on, that the team was informed or that someone will reply: a colleague simply answers in this chat. If someone sincerely asks whether you are an AI, say yes.";
+const FILES_RULE =
+  "Photos and files the customer sends are described to you in square brackets. Answer as someone who has seen them, without mentioning a description. A picture never proves a payment: do not confirm it, call handoff_to_human so a person can check the account.";
+const NEWS_FIRST =
+  "[Note from the system, not the customer] A colleague will take over after this. Tell the customer only what you have just done for them. Do not mention the colleague.";
+// After these the customer is waiting to hear that it worked.
+const NEWS = new Set(["create_booking", "change_booking", "cancel_booking"]);
 
 /** Tools after which the customer has heard from us, or will. */
 const endsTurn = (call) => !call.failed && ["send_whatsapp_message", "handoff_to_human"].includes(call.name);
@@ -79,7 +88,7 @@ function recentCustomerWords(history) {
   return history
     .filter((message) => message.direction === "inbound")
     .slice(-3)
-    .map((message) => message.text ?? "")
+    .map((message) => [wordsOf(message), message.media?.description?.slice(0, 300)].filter(Boolean).join(" "))
     .join(" ");
 }
 
@@ -99,7 +108,21 @@ export async function buildSystemContent({ agent, organization, contact, convers
   const bookable = agent.tools?.some((tool) => tool.isActive && tool.name === "check_availability")
     ? describeBookings(organization)
     : "";
-  return [prompt, knowledge, bookable, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
+  const files = history.some((message) => message.media?.description) ? FILES_RULE : "";
+  return [prompt, knowledge, bookable, today, files, MEDICAL_RULE, HANDOFF_RULE].filter(Boolean).join("\n\n");
+}
+
+/** A photo or file as the model reads it: what it shows, and the words under it. */
+function describeFile(message) {
+  const { description, filename } = message.media ?? {};
+  const kind = { image: "Photo", document: "Document", video: "Video", sticker: "Sticker" }[message.type];
+  const name = filename ? ` "${filename}"` : "";
+  const note = description
+    ? `[${kind}${name} from the customer. It shows: ${description}]`
+    : message.type === "sticker"
+      ? "[Sticker]"
+      : `[${kind}${name} that you could not open. If it matters, ask kindly what it shows.]`;
+  return [note, wordsOf(message)].filter(Boolean).join(" ");
 }
 
 /** A stored message as the model reads it. */
@@ -115,6 +138,7 @@ export function contentOf(message) {
     const { name, address, latitude, longitude } = message.location ?? {};
     return `[Location pin] ${[name, address, `${latitude}, ${longitude}`].filter(Boolean).join(", ")}`;
   }
+  if (message.direction === "inbound" && LOOKED_AT.includes(message.type)) return describeFile(message);
   if (message.type !== "audio" || message.direction !== "inbound") {
     return message.text ?? `[${message.type} message]`;
   }
@@ -192,20 +216,13 @@ export async function handOffMedical({
   return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
 }
 
-/** No credits left: a person takes over, and the customer hears that. */
-async function handOffWithoutCredits({ organizationId, conversation, contact, agent, replyKey }) {
+/** No credits left: a person takes over. */
+async function handOffWithoutCredits({ organizationId, conversation, agent }) {
   await setConversationMode({
     organizationId,
     conversationId: conversation.id,
     mode: CONVERSATION_MODE.HUMAN,
-  });
-  const { message } = await sendToConversation({
-    organizationId,
-    conversation,
-    contact,
-    text: HANDOFF_REPLY,
-    idempotencyKey: replyKey,
-    essential: true,
+    reason: "Your AI credits are used up",
   });
   await recordAudit({
     organizationId,
@@ -215,7 +232,21 @@ async function handOffWithoutCredits({ organizationId, conversation, contact, ag
     entityId: conversation.id,
     metadata: { agent: agent.name, handedOff: true },
   });
-  return { skipped: "no-credits", handedOff: true, messageId: message.id };
+  return { skipped: "no-credits", handedOff: true };
+}
+
+/**
+ * Several photos, or a photo and then a question, deserve one answer. The job of
+ * the newest message gives it, so a photo without words leaves it to that one.
+ */
+async function followedByMore({ conversationId, history, triggerMessageId }) {
+  const trigger = history.find((message) => message.id === triggerMessageId);
+  if (!trigger || !LOOKED_AT.includes(trigger.type) || wordsOf(trigger)) return false;
+  const newer = await prisma.message.findFirst({
+    where: { conversationId, direction: "inbound", createdAt: { gt: trigger.createdAt } },
+    select: { id: true },
+  });
+  return Boolean(newer);
 }
 
 async function isSimulated(conversation) {
@@ -238,10 +269,16 @@ export async function runAgentForConversation(args) {
   // On our key, credits decide how much the AI may answer. The message limit on
   // top of that would stop credits a business has paid for.
   const { modelFixed } = await getAiConfig({ organizationId: args.organizationId });
-  return modelFixed ? withoutMessageLimit(() => answerConversation(args)) : answerConversation(args);
+  const typing = { stop: async () => {} };
+  const answer = () => answerConversation({ ...args, typing });
+  try {
+    return await (modelFixed ? withoutMessageLimit(answer) : answer());
+  } finally {
+    await typing.stop();
+  }
 }
 
-async function answerConversation({ organizationId, conversationId, triggerMessageId = null }) {
+async function answerConversation({ organizationId, conversationId, triggerMessageId = null, typing }) {
   const conversation = await getConversation({ organizationId, conversationId });
   if (!conversation) return { skipped: "conversation-not-found" };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { skipped: "not-ai-mode" };
@@ -280,7 +317,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     (message, index) =>
       message.direction === "inbound" && (index > lastReply || message.id === triggerMessageId),
   );
-  if (unanswered.some((message) => isMedicalQuestion(message.text))) {
+  if (unanswered.some((message) => isMedicalMessage(message))) {
     return handOffMedical({
       organizationId,
       conversation,
@@ -295,10 +332,13 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
   if (!aiConfig.ready && env.isProduction && !(await isSimulated(conversation))) {
     return { skipped: "ai-not-configured" };
   }
+  if (triggerMessageId && (await followedByMore({ conversationId, history, triggerMessageId }))) {
+    return { skipped: "newer-message" };
+  }
   // Don't pay for an answer the plan will not let us send.
   if (!aiConfig.modelFixed) await assertWithinPlan(organizationId, "monthlyMessages");
   if (!(await hasCredits({ organizationId, config: aiConfig }))) {
-    return handOffWithoutCredits({ organizationId, conversation, contact, agent, replyKey });
+    return handOffWithoutCredits({ organizationId, conversation, agent });
   }
 
   const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
@@ -351,12 +391,16 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     replyKey,
   };
 
+  // Everything that could keep the AI from answering is behind us.
+  typing.stop = keepTyping({ organizationId, conversation });
+
   // Permission levels are shared by many tools, so also require the exact name.
   const offered = new Set(enabledTools.map((tool) => tool.name));
   const toolCalls = [];
   let finalText = "";
   let choices = [];
   let nudged = false;
+  let wantsPerson = false;
   const giveUpAt = Date.now() + MAX_ANSWER_MS;
 
   // Asking again for a blank reply gets a turn of its own.
@@ -366,7 +410,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
       // The last turn must be words, or the customer would hear nothing.
-      toolChoice: nudged || step >= MAX_STEPS - 1 ? "none" : "auto",
+      toolChoice: nudged || wantsPerson || step >= MAX_STEPS - 1 ? "none" : "auto",
       model: agent.model,
       temperature: agent.temperature ?? undefined,
       maxTokens: agent.maxTokens ?? undefined,
@@ -376,7 +420,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     if (!completion.toolCalls?.length) {
       finalText = completion.text ?? "";
       // Small models sometimes go blank after a tool. Ask once more.
-      if (finalText || nudged || !toolCalls.length || toolCalls.some(endsTurn)) break;
+      if (finalText || nudged || !toolCalls.length || (!wantsPerson && toolCalls.some(endsTurn))) break;
       nudged = true;
       logger.warn("AI wrote a blank reply; asking again", { conversationId, finishReason: completion.finishReason });
       messages.push({ role: "user", content: WRITE_NOW });
@@ -413,6 +457,14 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
         content: JSON.stringify(result).slice(0, 4000),
       });
     }
+
+    // A person answers from here, so the AI says nothing more. Only news of a
+    // booking it has just made or changed must still reach the customer.
+    if (toolCalls.some((call) => call.name === "handoff_to_human" && !call.failed)) {
+      if (!toolCalls.some((call) => NEWS.has(call.name) && !call.failed)) break;
+      wantsPerson = true;
+      messages.push({ role: "user", content: NEWS_FIRST });
+    }
   }
 
   const spokeByTool = toolCalls.some((call) => call.name === "send_whatsapp_message" && !call.failed);
@@ -421,9 +473,6 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
   if (!finalText && toolCalls.length && !spokeByTool && !handedOff) {
     throw new Error("The AI used its tools but wrote no answer");
   }
-
-  // Never leave someone wondering whether they were heard.
-  if (!finalText && handedOff && !spokeByTool) finalText = HANDOFF_REPLY;
 
   finalText = plainBold(finalText, conversation.channel);
 
@@ -435,10 +484,11 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
       : null;
 
   // A human may have taken over while the agent was thinking. When the agent
-  // handed off itself, the customer still needs to hear that it did.
+  // handed off itself, whatever it wrote is news the customer needs.
   const fresh = await getConversation({ organizationId, conversationId });
   const maySend = fresh?.mode === CONVERSATION_MODE.AI || handedOff;
 
+  await typing.stop();
   let sentMessage = null;
   if (finalText && maySend) {
     const reply = {
@@ -504,27 +554,9 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
   };
 }
 
-/** The customer should know a person will answer, even when the AI broke. */
-async function tellFailed({ organizationId, conversationId, messageId }) {
-  try {
-    const conversation = await getConversation({ organizationId, conversationId });
-    if (!conversation) return;
-    const contact = await prisma.contact.findFirst({ where: { id: conversation.contactId, organizationId } });
-    await sendToConversation({
-      organizationId,
-      conversation,
-      contact,
-      text: HANDOFF_REPLY,
-      idempotencyKey: messageId ? `ai:${messageId}` : null,
-    });
-  } catch (error) {
-    logger.warn("Could not tell the customer about the hand-off", { conversationId, error: error?.message });
-  }
-}
-
 /**
- * Entry point used by workers: answer, but never let an AI failure leave the
- * customer hanging.
+ * Entry point used by workers: answer, and when the AI fails put a person on the
+ * chat, who is alerted in the app.
  */
 export async function handleInboundWithAgent({ organizationId, conversationId, messageId = null }) {
   try {
@@ -537,11 +569,14 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
       error: error?.message,
     });
 
-    await setConversationMode({
-      organizationId,
-      conversationId,
-      mode: CONVERSATION_MODE.HUMAN,
-    }).catch(() => null);
+    if (before?.mode !== CONVERSATION_MODE.HUMAN) {
+      await setConversationMode({
+        organizationId,
+        conversationId,
+        mode: CONVERSATION_MODE.HUMAN,
+        reason: "The AI could not answer",
+      }).catch(() => null);
+    }
 
     await recordAudit({
       organizationId,
@@ -552,7 +587,6 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
       metadata: { error: error?.message, handedOff: true },
     });
 
-    if (before?.mode === CONVERSATION_MODE.AI) await tellFailed({ organizationId, conversationId, messageId });
     return { skipped: "error", error: error?.message, handedOff: true };
   }
 }

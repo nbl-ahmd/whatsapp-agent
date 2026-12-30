@@ -19,6 +19,7 @@ import { NAV_GROUPS, NAV_ITEMS, OPERATOR_GROUP, SUB_PAGES } from "@/config/navig
 import { OPERATOR } from "@/config/operator";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
+import { useWaiting } from "@/lib/useWaiting";
 import { usePaymentsWaiting } from "@/lib/usePaymentsWaiting";
 import { Notifications, attentionItems } from "@/components/Notifications";
 import { Tour } from "@/components/onboarding/Tour";
@@ -166,6 +167,7 @@ export default function AppShell({ children }) {
   const navGroups = user?.isOperator ? [...NAV_GROUPS, OPERATOR_GROUP] : NAV_GROUPS;
   const isCurrent = (href) => pathname === href || pathname.startsWith(`${href}/`);
   const paymentsWaiting = usePaymentsWaiting();
+  const waiting = useWaiting();
   const badges = { unread: overview?.conversations?.unread ?? 0, payments: paymentsWaiting };
 
   const health = (() => {
@@ -327,7 +329,7 @@ export default function AppShell({ children }) {
               {health.text}
             </span>
 
-            <Notifications channels={channels} paymentsWaiting={paymentsWaiting} />
+            <Notifications channels={channels} waiting={waiting} paymentsWaiting={paymentsWaiting} />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

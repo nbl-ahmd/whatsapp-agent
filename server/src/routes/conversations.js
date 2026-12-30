@@ -9,6 +9,7 @@ const router = Router();
 router.use(asyncHandler(requireAuth));
 
 router.get("/", asyncHandler(conversations.index));
+router.get("/waiting", asyncHandler(conversations.waiting));
 router.get("/:id", asyncHandler(conversations.show));
 router.get("/:id/messages", asyncHandler(conversations.messages));
 router.post("/:id/messages", replyLimiter, asyncHandler(conversations.reply));

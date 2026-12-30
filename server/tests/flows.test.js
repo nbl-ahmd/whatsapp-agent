@@ -95,5 +95,5 @@ test("a submitted Flow is answered once, and medical text goes to a person", asy
   const medical = await submit("15550019", { name: "Ravi", note: "which medicine for fever" });
   assert.equal(medical.result.ai.skipped, "medical-handoff");
   assert.equal(medical.texts.length, 1);
-  assert.match(medical.texts[0], /medical questions/);
+  assert.match(medical.texts[0], /health questions/);
 });

@@ -14,8 +14,10 @@ import {
 import { resumeReminders, sendReminder } from "../reminders/service.js";
 import { publishPost, resumePosts } from "../instagram/posts.js";
 import { hearVoiceMessage } from "../ai/voice.js";
+import { lookAtRecent } from "../ai/look.js";
+import { getConversation, setConversationMode } from "../conversations/service.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
-import { sendToConversation } from "../messages/outbound.js";
+import { sendToConversation, showRead } from "../messages/outbound.js";
 
 /**
  * Background processing.
@@ -124,6 +126,11 @@ export async function processInboundEvent(received) {
     return { automations: null, ai: { skipped: "medical-handoff" } };
   }
 
+  const medical =
+    event.type === EVENT_TYPE.MESSAGE_RECEIVED && event.messageId
+      ? (await lookAtRecent(event)) || isMedicalQuestion(event.text)
+      : isMedicalQuestion(event.text);
+
   const automated = await runAutomationsForEvent({
     organizationId: event.organizationId,
     event: {
@@ -138,12 +145,16 @@ export async function processInboundEvent(received) {
   });
 
   // An automated reply must not swallow a medical question; a person still has to see it.
-  if (automated.handoff || (automated.messaged && !isMedicalQuestion(event.text))) {
+  if (automated.handoff || (automated.messaged && !medical)) {
     logger.info("Skipping AI reply: automation already acted", {
       conversationId: event.conversationId,
       handoff: automated.handoff,
       messaged: automated.messaged,
     });
+    if (automated.messaged && event.conversationId) {
+      const conversation = await getConversation(event);
+      if (conversation) await showRead({ organizationId: event.organizationId, conversation });
+    }
     return { automations: automated, ai: { skipped: "automation-acted" } };
   }
 
@@ -166,10 +177,15 @@ export async function processInboundEvent(received) {
 export async function handOffFailedEvent(event, error) {
   if (!event?.conversationId) return;
   const { organizationId, conversationId } = event;
-  await prisma.conversation.updateMany({
-    where: { id: conversationId, organizationId, mode: CONVERSATION_MODE.AI },
-    data: { mode: CONVERSATION_MODE.HUMAN },
-  });
+  const conversation = await getConversation({ organizationId, conversationId });
+  if (conversation?.mode === CONVERSATION_MODE.AI) {
+    await setConversationMode({
+      organizationId,
+      conversationId,
+      mode: CONVERSATION_MODE.HUMAN,
+      reason: "The AI could not answer",
+    });
+  }
   await recordAudit({
     organizationId,
     actorType: "system",

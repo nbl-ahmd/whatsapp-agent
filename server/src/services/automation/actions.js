@@ -110,7 +110,12 @@ export async function executeAction(action, context) {
         const sent = await sendCommentReply({ organizationId, comment, text, essential: medical });
         if (medical) {
           const conversationId = sent.message.conversationId;
-          await setConversationMode({ organizationId, conversationId, mode: CONVERSATION_MODE.HUMAN });
+          await setConversationMode({
+            organizationId,
+            conversationId,
+            mode: CONVERSATION_MODE.HUMAN,
+            reason: "Medical question in a comment",
+          });
           // The comment is not a message, so show the question where the team looks.
           await recordConversationActivity(conversationId, {
             preview: `Medical comment: ${context.event.text}`,
@@ -179,6 +184,7 @@ export async function executeAction(action, context) {
         organizationId,
         conversationId: conversation.id,
         mode: CONVERSATION_MODE.HUMAN,
+        reason: action.note || "An auto-reply rule passed this on",
       });
       context.handoff = true;
       return { type: action.type, ok: true, note: action.note ?? null };

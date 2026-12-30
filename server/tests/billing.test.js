@@ -198,7 +198,7 @@ test("the whole way: approve, answer, run out, hand over, top up", async () => {
   assert.equal((await third.answer()).skipped, "no-credits");
   assert.equal(asked, spent, "nothing is asked of the AI without credits");
   assert.equal((await prisma.conversation.findUnique({ where: { id: third.conversation.id } })).mode, "human");
-  assert.equal(await prisma.message.count({ where: { conversationId: third.conversation.id, direction: "outbound" } }), 1);
+  assert.equal(await prisma.message.count({ where: { conversationId: third.conversation.id, direction: "outbound" } }), 0);
 
   const medical = await say("What dose of ibuprofen can I take?");
   assert.equal((await medical.answer()).replied, true, "medical questions still go to a person");

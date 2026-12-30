@@ -216,7 +216,7 @@ export const internalTools = [
   {
     name: "handoff_to_human",
     description:
-      "Stop the AI and hand this conversation to a human teammate. Use when the customer asks for a person, when you cannot help, or when the request is sensitive.",
+      "Step aside and let a human teammate answer. They are alerted at once and the customer is told nothing. Use when the customer asks for a person, when you cannot help, or when the request is sensitive. Write no message with it. Give a short reason for the team, such as \"Wants a discount for 20 guests\".",
     permission: "write",
     inputSchema: {
       type: "object",
@@ -228,6 +228,7 @@ export const internalTools = [
         organizationId: context.organizationId,
         conversationId: context.conversationId,
         mode: CONVERSATION_MODE.HUMAN,
+        reason: args.reason,
       });
 
       await prisma.automationRun

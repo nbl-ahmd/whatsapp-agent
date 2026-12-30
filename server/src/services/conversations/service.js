@@ -38,6 +38,10 @@ export async function findOrCreateConversation({
   return { conversation, created: true };
 }
 
+const HANDOFF = "handoff";
+// Older than this, a chat nobody closed is no longer someone waiting.
+const WAITING_DAYS = 7;
+
 /**
  * Update denormalized conversation activity after a message is persisted.
  */
@@ -129,11 +133,46 @@ export async function listConversations({
   return [...recent, ...waiting.filter((conversation) => !shown.has(conversation.id))];
 }
 
+/** Chats a person has to answer: handed over by the AI, or written in since. */
+export async function listWaiting({ organizationId, take = 20 }) {
+  const chats = await prisma.conversation.findMany({
+    where: {
+      organizationId,
+      mode: CONVERSATION_MODE.HUMAN,
+      status: { not: CONVERSATION_STATUS.CLOSED },
+      lastMessageAt: { gte: new Date(Date.now() - WAITING_DAYS * 24 * 60 * 60_000) },
+    },
+    select: {
+      id: true,
+      channel: true,
+      variables: true,
+      lastMessageAt: true,
+      lastMessagePreview: true,
+      contact: { select: { name: true, profileName: true, waId: true } },
+      messages: { orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }], take: 1, select: { direction: true } },
+    },
+    orderBy: { lastMessageAt: "desc" },
+    take: 200,
+  });
+  const waiting = chats.filter((chat) => chat.variables?.[HANDOFF] || chat.messages[0]?.direction === "inbound");
+  return {
+    total: waiting.length,
+    chats: waiting.slice(0, take).map((chat) => ({
+      id: chat.id,
+      channel: chat.channel,
+      name: chat.contact.name || chat.contact.profileName || (chat.contact.waId ? `+${chat.contact.waId}` : "Customer"),
+      reason: chat.variables?.[HANDOFF]?.reason ?? null,
+      preview: chat.lastMessagePreview,
+      at: chat.lastMessageAt,
+    })),
+  };
+}
+
 /**
  * Switch the active responder. This is the control that makes AI and humans
  * mutually exclusive for a conversation.
  */
-export async function setConversationMode({ organizationId, conversationId, mode, userId = null }) {
+export async function setConversationMode({ organizationId, conversationId, mode, userId = null, reason = null }) {
   if (!Object.values(CONVERSATION_MODE).includes(mode)) {
     throw new ValidationError(`mode must be one of: ${Object.values(CONVERSATION_MODE).join(", ")}`);
   }
@@ -146,8 +185,19 @@ export async function setConversationMode({ organizationId, conversationId, mode
   // Taking over is itself a status event: the conversation is being worked on.
   if (mode === CONVERSATION_MODE.HUMAN) {
     data.status = CONVERSATION_STATUS.PENDING;
-    data.unreadCount = 0;
-    if (userId) data.assignedUserId = conversation.assignedUserId ?? userId;
+    if (userId) {
+      data.unreadCount = 0;
+      data.assignedUserId = conversation.assignedUserId ?? userId;
+    }
+  }
+
+  // The customer is not told that the AI stepped aside, so the team must be.
+  // This note stays until a person answers, takes over or gives the chat back.
+  const { [HANDOFF]: waiting, ...variables } = conversation.variables ?? {};
+  if (mode === CONVERSATION_MODE.HUMAN && !userId) {
+    data.variables = { ...variables, [HANDOFF]: { reason: String(reason ?? "Needs a person").slice(0, 200), at: new Date().toISOString() } };
+  } else if (waiting) {
+    data.variables = variables;
   }
 
   return prisma.conversation.update({ where: { id: conversation.id }, data });

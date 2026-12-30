@@ -86,7 +86,7 @@ const LEVELS = [1, 2, 3, 4];
 const LEVEL_LABEL = { 1: "Urgent", 2: "Waiting", 3: "AI", 4: "Closed" };
 
 /** Say plainly whether the AI will answer this chat, and how to change that. */
-function WhoAnswers({ mode, channel, overview, busy, onMode }) {
+function WhoAnswers({ mode, handoff, channel, overview, busy, onMode }) {
   const state = overview?.[channel];
   const change = (label, next) => (
     <button
@@ -108,7 +108,9 @@ function WhoAnswers({ mode, channel, overview, busy, onMode }) {
   let action = change("Take over", "human");
   let quiet = true;
   if (mode === "human") {
-    text = "The AI is quiet in this chat because a person has it.";
+    text = handoff
+      ? `This chat needs you: ${handoff.reason}. The AI stepped aside and told the customer nothing.`
+      : "The AI is quiet in this chat because a person has it.";
     action = change("Let the AI answer again", "ai");
   } else if (mode === "paused") {
     text = "This chat is paused, so nobody answers automatically.";
@@ -161,6 +163,7 @@ function Inbox() {
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(linkedChat);
+  const [followed, setFollowed] = useState(linkedChat);
   const [detail, setDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesFor, setMessagesFor] = useState(null);
@@ -177,6 +180,12 @@ function Inbox() {
   const threadRef = useRef(null);
   const stickToBottom = useRef(true);
   const openChat = useRef(null);
+
+  // An alert opened while the inbox is already on screen only changes the address.
+  if (linkedChat !== followed) {
+    setFollowed(linkedChat);
+    if (linkedChat) setSelectedId(linkedChat);
+  }
 
   const needle = useDebounced(search.trim());
   const list = useResource(
@@ -680,6 +689,7 @@ function Inbox() {
                 <div className="border-t bg-card">
                   <WhoAnswers
                     mode={selected.mode}
+                    handoff={selected.variables?.handoff}
                     channel={selected.channel}
                     overview={channels.data}
                     busy={busy}
@@ -1203,7 +1213,7 @@ function MessageBubble({ message }) {
   const outbound = message.direction === "outbound";
   const media = message.media ?? null;
   const mediaLink = typeof media?.link === "string" ? media.link : null;
-  const caption = message.text ?? null;
+  const caption = message.text ?? media?.caption ?? null;
   const flowEntries = flowResponseEntries(message);
   const templateName = message.template?.name ?? null;
   const place = message.location?.latitude != null ? message.location : null;
@@ -1271,6 +1281,13 @@ function MessageBubble({ message }) {
           ) : null}
           {caption && media?.transcribed ? (
             <p className="text-xs opacity-70">Written down by the AI. Play it to check.</p>
+          ) : null}
+
+          {media?.description ? (
+            <details className="text-xs opacity-80">
+              <summary className="cursor-pointer">What the AI saw</summary>
+              <p className="mt-1 whitespace-pre-wrap">{media.description}</p>
+            </details>
           ) : null}
 
           {templateName ? (

@@ -88,6 +88,16 @@ export function sendText({ igUserId, accessToken, to, text, quickReplies = [] })
   });
 }
 
+/** "Seen" and "typing…" in the chat: `action` is `mark_seen` or `typing_on`. */
+export function sendSenderAction({ igUserId, accessToken, to, action }) {
+  return call(graph(`/${igUserId}/messages`), {
+    method: "POST",
+    timeoutMs: 5000,
+    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ recipient: { id: to }, sender_action: action }),
+  });
+}
+
 /** The sender's public name. Meta allows this only for people who messaged us. */
 export function getSender({ id, accessToken }) {
   return call(`${graph(`/${id}`)}?fields=name,username`, {

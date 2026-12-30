@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { canAlert, chatLink } from "@/lib/useWaiting";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 const NAMES = { whatsapp: "WhatsApp", instagram: "Instagram" };
@@ -12,14 +13,6 @@ const NAMES = { whatsapp: "WhatsApp", instagram: "Instagram" };
 export function attentionItems(channels) {
   if (!channels) return [];
   const items = [];
-  const waiting = channels.whatsapp.waitingForPerson + channels.instagram.waitingForPerson;
-  if (waiting) {
-    items.push({
-      id: "waiting",
-      text: `${waiting} ${waiting === 1 ? "chat is" : "chats are"} with your team, so the AI is quiet there`,
-      href: "/inbox",
-    });
-  }
   for (const [channel, name] of Object.entries(NAMES)) {
     const { accounts, connected, switches } = channels[channel];
     if (accounts.some((account) => ["reconnect_required", "FLAGGED"].includes(account.status))) {
@@ -39,9 +32,37 @@ export function attentionItems(channels) {
   return items;
 }
 
-export function Notifications({ channels, paymentsWaiting = 0 }) {
+const SHOWN = 5;
+
+/** Offered once, as an answer to a click: browsers refuse to ask otherwise. */
+function DesktopAlerts() {
+  const [permission, setPermission] = useState(() => (canAlert() ? Notification.permission : "denied"));
+  if (permission !== "default") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => Notification.requestPermission().then(setPermission)}
+      className="mt-1 block w-full rounded-md border-t px-2.5 py-2 text-left text-sm font-medium text-primary hover:bg-muted"
+    >
+      Also alert me when this tab is in the background
+    </button>
+  );
+}
+
+export function Notifications({ channels, waiting, paymentsWaiting = 0 }) {
   const [open, setOpen] = useState(false);
-  const items = attentionItems(channels);
+  const items = [
+    ...waiting.chats.slice(0, SHOWN).map((chat) => ({
+      id: chat.id,
+      text: `${chat.name} needs you`,
+      detail: chat.reason ?? chat.preview,
+      href: chatLink(chat),
+    })),
+    ...(waiting.total > SHOWN
+      ? [{ id: "more-waiting", text: `${waiting.total - SHOWN} more waiting for a person`, href: "/inbox" }]
+      : []),
+    ...attentionItems(channels),
+  ];
   if (paymentsWaiting) {
     items.unshift({
       id: "payments",
@@ -59,7 +80,13 @@ export function Notifications({ channels, paymentsWaiting = 0 }) {
           aria-label={items.length ? `Notifications, ${items.length} need attention` : "Notifications"}
         >
           <Bell />
-          {items.length ? <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rose-600" /> : null}
+          {waiting.total ? (
+            <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+              {waiting.total > 9 ? "9+" : waiting.total}
+            </span>
+          ) : items.length ? (
+            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rose-600" />
+          ) : null}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-1.5">
@@ -75,11 +102,13 @@ export function Notifications({ channels, paymentsWaiting = 0 }) {
                   className="block rounded-md px-2.5 py-2 text-sm hover:bg-muted"
                 >
                   {item.text}
+                  {item.detail ? <span className="block truncate text-muted-foreground">{item.detail}</span> : null}
                 </Link>
               </li>
             ))}
           </ul>
         )}
+        <DesktopAlerts />
       </PopoverContent>
     </Popover>
   );
