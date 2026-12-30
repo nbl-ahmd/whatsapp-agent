@@ -2,7 +2,7 @@ import { assertCredits, chargeAnswer, hasCredits } from "../billing/credits.js";
 import { assertWithinPlan, isSwitchedOff } from "../plans/index.js";
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
-import { ForbiddenError } from "../../lib/errors.js";
+import { ExternalServiceError, ForbiddenError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { describeNow } from "../../lib/timezone.js";
 import { extractFlowResponse } from "../webhooks/normalize.js";
@@ -361,7 +361,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
 
   // Asking again for a blank reply gets a turn of its own.
   for (let step = 0; step < MAX_STEPS + (nudged ? 1 : 0); step += 1) {
-    if (Date.now() > giveUpAt) throw new Error("The AI took too long to answer");
+    if (Date.now() > giveUpAt) throw new ExternalServiceError("The AI took too long to answer");
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
@@ -574,6 +574,8 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
   const config = await getAiConfig({ organizationId });
   await assertCredits({ organizationId, config });
   const completion = await chatCompletion({
+    // Someone is watching.
+    retrySlow: false,
     messages: [
       {
         role: "system",

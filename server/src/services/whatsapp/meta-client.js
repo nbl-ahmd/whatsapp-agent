@@ -89,7 +89,7 @@ export async function callGraphApi(path, options = {}) {
     });
     text = await response.text();
   } catch (error) {
-    throw unreachable("Meta", error);
+    throw unreachable("Meta", error, method);
   }
 
   let data;

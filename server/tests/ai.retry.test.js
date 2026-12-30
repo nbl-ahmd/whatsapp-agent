@@ -173,3 +173,10 @@ test("every refusal says what to do, and nothing technical", async () => {
   assert.match(ours, /write to us/);
   assert.doesNotMatch(ours, /quota|billing/);
 });
+
+test("Gemini's signature on a tool call is kept, or its next step is refused", async () => {
+  const extra = { google: { thought_signature: "abc" } };
+  const call = { id: "1", type: "function", extra_content: extra, function: { name: "ping", arguments: "{}" } };
+  const { toolCalls } = await talk({ answers: [() => Response.json({ choices: [{ message: { tool_calls: [call] } }] })] });
+  assert.deepEqual(toolCalls[0].extraContent, extra);
+});

@@ -16,7 +16,7 @@ async function call(url, { timeoutMs = 15_000, ...options } = {}) {
     response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
     text = await response.text();
   } catch (error) {
-    throw unreachable("Instagram", error);
+    throw unreachable("Instagram", error, options.method);
   }
   let body = {};
   try {

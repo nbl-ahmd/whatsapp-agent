@@ -78,7 +78,7 @@ async function callWebhook(action, context) {
 
     return { url: action.url, status: response.status, ok: response.ok };
   } catch (error) {
-    return { url: action.url, ok: false, error: unreachable("that address", error).message };
+    return { url: action.url, ok: false, error: unreachable("that address", error, action.method ?? "POST").message };
   } finally {
     clearTimeout(timeout);
   }

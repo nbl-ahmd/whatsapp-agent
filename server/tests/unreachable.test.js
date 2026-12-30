@@ -33,7 +33,7 @@ test("no outside service shows a technical error when it is slow or cannot be re
       const error = await call().then(() => null, (caught) => caught);
       assert.equal(error?.statusCode, 502, name);
       assert.match(error.message, new RegExp(words));
-      assert.match(error.message, new RegExp(name));
+      assert.match(error.message, new RegExp(name, "i"));
       assert.doesNotMatch(error.message, TECHNICAL);
       assert.equal(error.details.status, undefined, "an answer that never came is not a refusal");
     }
@@ -75,4 +75,16 @@ test("a slow moment at Meta does not mark a good number as flagged", async (t) =
   globalThis.fetch = async () => Response.json({ error: { code: 190, message: "expired" } }, { status: 401 });
   await verify();
   assert.equal((await number()).status, "FLAGGED");
+});
+
+test("when a send gets no answer, nobody is told to simply try again", async () => {
+  const send = (fetchImpl) =>
+    callGraphApi("/1/messages", { method: "POST", accessToken: "t", body: {}, fetchImpl }).then(() => null, (caught) => caught);
+  assert.match((await send(slow)).message, /may still have worked, so check before/);
+  assert.match((await send(offline)).message, /may still have worked/);
+  // It never left us, so trying again is safe.
+  const unknownHost = async () => {
+    throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+  };
+  assert.match((await send(unknownHost)).message, /could not reach Meta\. Try again/);
 });

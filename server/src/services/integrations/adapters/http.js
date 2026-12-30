@@ -27,7 +27,7 @@ export async function requestJson(
     });
     text = await response.text();
   } catch (error) {
-    throw unreachable("the connected service", error);
+    throw unreachable("the connected service", error, method);
   }
 
   let payload = null;
