@@ -16,16 +16,34 @@ export const AI_SERVICES = {
     label: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     model: "gemini-3.5-flash-lite",
-    modelNote: "It works with free and paid keys. Other models can be slower, and some need billing turned on at Google.",
+    // Checked against Google's price page on 30 December 2026.
+    models: [
+      { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" },
+      { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+      { id: "gemini-helium", name: "Gemini Helium" },
+      { id: "gemini-4-neon", name: "Gemini Neon", paid: true },
+      { id: "gemini-4-carbon", name: "Gemini Carbon", paid: true },
+    ],
     guide: "geminiKey",
   },
   openai: {
     label: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-6-luna",
+    // The bigger GPT-6 models refuse tools on the kind of request we make.
+    models: [
+      { id: "gpt-6-luna", name: "GPT-6 Luna", paid: true },
+      { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", paid: true },
+    ],
     guide: "openaiKey",
   },
   other: { label: "Another service", baseUrl: "", model: "" },
+};
+
+/** Which of these services an address belongs to. */
+export const serviceOf = (baseUrl) => {
+  const address = String(baseUrl ?? "").replace(/\/+$/, "");
+  return Object.keys(AI_SERVICES).find((key) => AI_SERVICES[key].baseUrl === address) ?? "other";
 };
 
 /** Models that stop working, so the AI page can warn before customers notice. */

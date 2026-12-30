@@ -11,11 +11,12 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import { RETIRING_MODELS } from "@/config/setupGuide";
+import { RETIRING_MODELS, serviceOf } from "@/config/setupGuide";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { personName, plural } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
+import { ModelSelect } from "@/components/ModelSelect";
 import {
   AdminOnly,
   AdminOnlyNote,
@@ -89,6 +90,7 @@ export default function AgentsPage() {
   const tools = useResource("/api/tools");
   const conversations = useResource("/api/conversations?limit=40");
   const channels = useResource("/api/channels");
+  const settings = useResource("/api/settings");
   const { isAdmin } = useAuth();
 
   const [draft, setDraft] = useState(null);
@@ -101,6 +103,7 @@ export default function AgentsPage() {
   const agents = list.data?.agents ?? [];
   // With our AI included, one model serves every agent.
   const modelFixed = list.data?.modelFixed === true;
+  const service = serviceOf(settings.data?.ai?.baseUrl);
   const toolOptions = useMemo(
     () => tools.data?.tools ?? list.data?.tools ?? [],
     [tools.data, list.data],
@@ -410,15 +413,20 @@ export default function AgentsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="agent-model">Model</Label>
-                  <Input
-                    id="agent-model"
-                    value={modelFixed ? "" : active.model}
-                    disabled={modelFixed}
-                    onChange={(event) => setDraft({ ...active, model: event.target.value })}
-                    placeholder={modelFixed ? "Included" : "Same as in Settings"}
-                  />
+                  {modelFixed ? (
+                    <Input id="agent-model" disabled placeholder="Included" />
+                  ) : (
+                    <ModelSelect
+                      key={`${active.id ?? "new"}-${service}`}
+                      id="agent-model"
+                      service={service}
+                      value={active.model}
+                      onChange={(model) => setDraft({ ...active, model })}
+                      emptyLabel="Same as in Settings"
+                    />
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    {modelFixed ? "The AI is included in your account, so we choose the model." : "Leave empty to use the one in Settings."}
+                    {modelFixed ? "The AI is included in your account, so we choose the model." : "Most agents should use the one in Settings."}
                   </p>
                 </div>
               </div>

@@ -7,8 +7,9 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
-import { AI_SERVICES, RETIRING_MODELS } from "@/config/setupGuide";
+import { AI_SERVICES, RETIRING_MODELS, serviceOf } from "@/config/setupGuide";
 import { HowTo } from "@/components/setup/HowTo";
+import { ModelSelect } from "@/components/ModelSelect";
 import { SecretField } from "@/components/SecretField";
 import { ErrorAlert, LoadingRows, SectionCard } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -17,8 +18,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const clean = (url) => String(url ?? "").replace(/\/+$/, "");
-const serviceOf = (baseUrl) =>
-  Object.keys(AI_SERVICES).find((key) => AI_SERVICES[key].baseUrl === clean(baseUrl)) ?? "other";
 
 /** Catch the usual mix-ups before the provider answers with a riddle. */
 function keyWarning(value = "", service) {
@@ -82,7 +81,7 @@ export default function AiSettingsPage() {
         ai: {
           provider: "openai",
           baseUrl,
-          model: model.trim() || suggested,
+          model: model.trim(),
           ...(draft.apiKey?.trim() ? { apiKey: draft.apiKey.trim() } : {}),
         },
       });
@@ -150,16 +149,16 @@ export default function AiSettingsPage() {
 
       <div className="space-y-1.5">
         <Label htmlFor="ai-model">Model</Label>
-        <Input
+        <ModelSelect
+          key={`${service}-${draft.picked ?? ""}`}
           id="ai-model"
-          required={!suggested}
+          service={service}
           value={model}
-          onChange={(event) => set({ model: event.target.value })}
-          placeholder={suggested || "The model's exact name, from your provider's list"}
+          onChange={(next) => set({ model: next })}
           disabled={!isAdmin}
         />
         <p className="text-xs text-muted-foreground">
-          {suggested ? `We suggest ${suggested}: quick and low cost. ${AI_SERVICES[service].modelNote ?? ""} ` : ""}
+          {suggested ? "The suggested model is quick and low cost. Bigger ones can be slower. " : ""}
           An agent can use a different model. Set that on{" "}
           <Link href="/ai-agents" className="font-medium text-primary hover:underline">
             AI agents
@@ -180,7 +179,7 @@ export default function AiSettingsPage() {
     <>
       <ErrorAlert error={error} />
       {modelTrouble && suggested && !included && model !== suggested ? (
-        <Button type="button" variant="outline" size="sm" disabled={!isAdmin} onClick={() => set({ model: suggested })}>
+        <Button type="button" variant="outline" size="sm" disabled={!isAdmin} onClick={() => set({ model: suggested, picked: suggested })}>
           Use {suggested} instead
         </Button>
       ) : null}
