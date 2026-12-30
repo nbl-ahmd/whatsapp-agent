@@ -214,6 +214,37 @@ test("the whole way: approve, answer, run out, hand over, top up", async () => {
   assert.deepEqual([now.extra, now.left], [2, 2]);
 });
 
+test("bought credits work even when the plan's messages are used up", async () => {
+  const { id } = await signUp("bought");
+  const say = await chatWith(id, "73");
+  await admin(`/clients/${id}`, {
+    method: "PATCH",
+    body: { accountType: "ai_included", limits: { aiCredits: 1, monthlyMessages: 1 } },
+  });
+  await admin(`/clients/${id}/credits`, { method: "POST", body: { amount: 3 } });
+  for (const text of ["Hello", "Where are you?", "Do you deliver?"]) {
+    assert.equal((await (await say(text)).answer()).replied, true);
+  }
+  assert.equal((await getCredits(id)).extra, 1);
+  const chat = await say("Hi");
+  await assert.rejects(
+    sendToConversation({ organizationId: id, conversation: chat.conversation, contact: chat.contact, text: "A rule" }),
+    /limit for messages/,
+  );
+});
+
+test("someone who runs the service can add another, and the AI and payment details can be set", async () => {
+  const email = `${run}-owner@example.com`;
+  const added = await admin("/operators", { method: "POST", body: { email, isOperator: true } });
+  assert.ok(added.data.operators.some((person) => person.email === email));
+  assert.equal((await call("/api/operator/clients", { token: owner.token })).status, 200);
+  await admin("/operators", { method: "POST", body: { email, isOperator: false } });
+  assert.equal((await call("/api/operator/clients", { token: owner.token })).status, 404);
+  const self = { email: `${run}-operator@example.com`, isOperator: false };
+  assert.equal((await admin("/operators", { method: "POST", body: self })).status, 400);
+  assert.equal((await admin("/test-ai", { method: "POST" })).data.text, "We open at nine.");
+});
+
 test("answers at the same moment never take extra credits twice or below zero", async () => {
   const { id: organizationId } = await signUp("race");
   await admin(`/clients/${organizationId}`, { method: "PATCH", body: { limits: { aiCredits: 0 } } });

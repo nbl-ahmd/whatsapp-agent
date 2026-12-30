@@ -31,6 +31,11 @@ export function formatDay(value) {
   return date.toLocaleDateString([], { month: "short", day: "2-digit" });
 }
 
+/** The last day something is paid for. It is saved as the end of that day in UTC. */
+export function formatPaidUntil(value) {
+  return value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+}
+
 /** A day that must not be misread, such as when a payment is due: "31 Jan 2027". */
 export function formatDate(value) {
   if (!value) return "—";

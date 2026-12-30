@@ -2,7 +2,7 @@
 
 import { OPERATOR } from "@/config/operator";
 import { METHOD_NAMES, PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
-import { formatDate } from "@/lib/format";
+import { formatPaidUntil, formatDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
@@ -74,7 +74,7 @@ export default function BillingPage() {
         description={data.price === null ? undefined : `${formatMoney(data.price, data.currency)} a month`}
         action={data.payment === "none" ? null : <StatusBadge tone={state.tone}>{state.label}</StatusBadge>}
       >
-        {data.paidUntil ? <p className="text-sm">Paid until {formatDate(data.paidUntil)}.</p> : null}
+        {data.paidUntil ? <p className="text-sm">Paid until {formatPaidUntil(data.paidUntil)}.</p> : null}
         {data.howToPay ? (
           <div className="mt-3 text-sm first:mt-0">
             <p className="font-medium">How to pay</p>
@@ -105,7 +105,7 @@ export default function BillingPage() {
                 <div className="min-w-0">
                   <p>
                     {payment.kind === "plan"
-                      ? `${PLAN_NAMES[payment.plan]} plan until ${formatDate(payment.paidUntil)}`
+                      ? `${PLAN_NAMES[payment.plan]} plan until ${formatPaidUntil(payment.paidUntil)}`
                       : `${payment.credits.toLocaleString()} AI credits`}
                   </p>
                   <p className="break-words text-muted-foreground">

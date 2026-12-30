@@ -35,6 +35,9 @@ import { markMessageFailed, markMessageSent, persistOutboundMessage } from "./se
 
 const unmetered = new AsyncLocalStorage();
 
+/** Everything sent inside `task` is outside the monthly message limit. */
+export const withoutMessageLimit = (task) => unmetered.run(true, task);
+
 export const PROVIDER_MODE = Object.freeze({ META: "meta", SIMULATOR: "simulator" });
 
 export const MESSAGE_TYPES = Object.freeze([

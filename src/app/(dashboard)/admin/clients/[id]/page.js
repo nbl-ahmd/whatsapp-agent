@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 import { LIMIT_NAMES, METHOD_NAMES, PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
 import { api } from "@/lib/api";
-import { formatDate, formatRelative } from "@/lib/format";
+import { formatPaidUntil, formatDate, formatRelative } from "@/lib/format";
 import { formatCost, formatMoney, fromMinor, toMinor } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
 import { Choice, Field, LimitFields } from "@/components/admin/fields";
@@ -143,7 +143,7 @@ function Payments({ client, busy, act }) {
   return (
     <SectionCard
       title="Payments"
-      description={client.paidUntil ? `Paid until ${formatDate(client.paidUntil)}` : "Nothing recorded yet"}
+      description={client.paidUntil ? `Paid until ${formatPaidUntil(client.paidUntil)}` : "Nothing recorded yet"}
       action={<StatusBadge tone={PAYMENT_STATES[client.payment].tone}>{PAYMENT_STATES[client.payment].label}</StatusBadge>}
     >
       <form
@@ -218,7 +218,7 @@ function Payments({ client, busy, act }) {
                 <p className="font-medium">
                   {formatMoney(payment.amount, payment.currency)} ·{" "}
                   {payment.kind === "plan"
-                    ? `${PLAN_NAMES[payment.plan]} until ${formatDate(payment.paidUntil)}`
+                    ? `${PLAN_NAMES[payment.plan]} until ${formatPaidUntil(payment.paidUntil)}`
                     : `${payment.credits.toLocaleString()} credits`}
                 </p>
                 <p className="break-words text-muted-foreground">

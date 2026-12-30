@@ -236,6 +236,8 @@ export async function sendToRecipient({ organizationId, recipientId }) {
   let outcome = { status: "sent", error: null };
   if (!contact.optedInAt || contact.optedOutAt) {
     outcome = { status: "skipped", error: "No longer opted in" };
+  } else if (await isSwitchedOff(organizationId, "campaigns")) {
+    outcome = { status: "skipped", error: "Campaigns are switched off" };
   } else {
     try {
       await sendTemplateMessage({

@@ -83,7 +83,7 @@ export async function hearVoiceMessage({ organizationId, messageId }) {
     if (!config.ready || !switches.ai || !agent) return null;
     if (await isSwitchedOff(organizationId, "ai")) return null;
     if (!(await hasCredits({ organizationId, config }))) return null;
-    await assertWithinPlan(organizationId, "monthlyMessages");
+    if (!config.modelFixed) await assertWithinPlan(organizationId, "monthlyMessages");
 
     const { audio, contentType } = await download({ organizationId, message });
     const words = await transcribe({ audio, contentType, model: agent.model, config });

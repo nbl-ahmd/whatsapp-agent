@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Search, Users } from "lucide-react";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 import { PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
-import { formatDate, formatRelative } from "@/lib/format";
+import { formatPaidUntil, formatRelative } from "@/lib/format";
 import { formatCost, formatMoney } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
 import { EmptyState, ErrorAlert, LoadingRows, StatusBadge } from "@/components/ui";
@@ -129,7 +129,7 @@ export default function ClientsPage() {
                   <TableCell>
                     <StatusBadge tone={PAYMENT_STATES[client.payment].tone}>{PAYMENT_STATES[client.payment].label}</StatusBadge>
                     {client.paidUntil ? (
-                      <p className="mt-1 text-xs text-muted-foreground">until {formatDate(client.paidUntil)}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">until {formatPaidUntil(client.paidUntil)}</p>
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right tabular-nums max-lg:hidden">

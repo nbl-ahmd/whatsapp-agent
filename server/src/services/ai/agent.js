@@ -9,7 +9,7 @@ import { extractFlowResponse } from "../webhooks/normalize.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
-import { sendToConversation } from "../messages/outbound.js";
+import { sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
 import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
@@ -232,7 +232,14 @@ async function isSimulated(conversation) {
  * registered tool. If anything fails we hand the conversation to a human rather
  * than leaving the customer without a reply.
  */
-export async function runAgentForConversation({ organizationId, conversationId, triggerMessageId = null }) {
+export async function runAgentForConversation(args) {
+  // On our key, credits decide how much the AI may answer. The message limit on
+  // top of that would stop credits a business has paid for.
+  const { modelFixed } = await getAiConfig({ organizationId: args.organizationId });
+  return modelFixed ? withoutMessageLimit(() => answerConversation(args)) : answerConversation(args);
+}
+
+async function answerConversation({ organizationId, conversationId, triggerMessageId = null }) {
   const conversation = await getConversation({ organizationId, conversationId });
   if (!conversation) return { skipped: "conversation-not-found" };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { skipped: "not-ai-mode" };
@@ -287,7 +294,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     return { skipped: "ai-not-configured" };
   }
   // Don't pay for an answer the plan will not let us send.
-  await assertWithinPlan(organizationId, "monthlyMessages");
+  if (!aiConfig.modelFixed) await assertWithinPlan(organizationId, "monthlyMessages");
   if (!(await hasCredits({ organizationId, config: aiConfig }))) {
     return handOffWithoutCredits({ organizationId, conversation, contact, agent, replyKey });
   }
