@@ -179,7 +179,7 @@ test(
     assert.equal(runs[0].status, "success");
     assert.deepEqual(
       runs[0].result.actions.map((action) => action.type),
-      ["handoff_human", "send_message"],
+      ["handoff_human"],
     );
   },
 );

@@ -59,8 +59,7 @@ export async function bootstrapOrganizationDefaults({ organizationId }) {
       trigger: "MESSAGE_RECEIVED",
       conditions: [{ type: "contains", value: "refund" }],
       actions: [
-        { type: "handoff_human", note: "Refund request keyword" },
-        { type: "send_message", text: "Thanks for flagging that - a teammate will pick this up shortly." },
+        { type: "handoff_human", note: "Asks about a refund" },
       ],
     },
   ];

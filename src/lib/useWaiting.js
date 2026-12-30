@@ -53,7 +53,15 @@ export function useWaiting() {
       const title = `${chat.name} needs you`;
       const text = chat.reason ?? chat.preview ?? "Open the chat to reply";
       const open = () => router.push(chatLink(chat));
-      toast(title, { id: `waiting-${chat.id}`, description: text, duration: 15_000, action: { label: "Open chat", onClick: open } });
+      toast(title, {
+        id: `waiting-${chat.id}`,
+        description: text,
+        duration: 15_000,
+        // Clear of the bell, which lists the same chats.
+        position: "top-center",
+        classNames: { description: "!text-muted-foreground" },
+        action: { label: "Open chat", onClick: open },
+      });
       if (canAlert() && Notification.permission === "granted" && document.visibilityState !== "visible") {
         try {
           const alert = new Notification(title, { body: text, tag: chat.id });

@@ -109,7 +109,7 @@ function WhoAnswers({ mode, handoff, channel, overview, busy, onMode }) {
   let quiet = true;
   if (mode === "human") {
     text = handoff
-      ? `This chat needs you: ${handoff.reason}. The AI stepped aside and told the customer nothing.`
+      ? `This chat needs you: ${handoff.reason}. The AI has stepped aside, so please reply.`
       : "The AI is quiet in this chat because a person has it.";
     action = change("Let the AI answer again", "ai");
   } else if (mode === "paused") {
