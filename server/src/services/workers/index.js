@@ -16,6 +16,7 @@ import { publishPost, resumePosts } from "../instagram/posts.js";
 import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
+import { notifyAboutChat, pushAboutChat } from "../push/index.js";
 import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
 import { sendToConversation, showRead } from "../messages/outbound.js";
@@ -115,6 +116,14 @@ async function withSpokenWords(event) {
  * case exactly one responder has acted.
  */
 export async function processInboundEvent(received) {
+  if (received.type === EVENT_TYPE.MESSAGE_RECEIVED && received.messageId && received.conversationId) {
+    // A person has this chat, so nobody else is going to answer.
+    const chat = await getConversation(received);
+    if (chat?.mode === CONVERSATION_MODE.HUMAN) {
+      await notifyAboutChat({ ...received, kind: "message", key: received.messageId });
+    }
+  }
+
   const event = await withSpokenWords(received);
 
   // A consent keyword gets one fixed confirmation: no automation, no AI.
@@ -206,6 +215,7 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.REMINDER_SEND, sendReminder);
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
   queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
+  queue.register(QUEUE_TOPIC.PUSH_SEND, pushAboutChat);
   queue.start();
   Promise.all([resumeCampaigns(), resumeReminders(), resumePosts()]).catch((error) =>
     logger.warn("Could not resume scheduled work", { error: error.message }),

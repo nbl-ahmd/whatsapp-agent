@@ -116,6 +116,13 @@ export function rankConversations(conversations = []) {
   });
 }
 
+/** As a messaging app shows them: chats that need a person on top, then the newest. */
+export function newestFirst(conversations = []) {
+  const needsYou = (chat) => (acuityOf(chat).level === 1 ? 1 : 0);
+  const at = (chat) => new Date(chat.lastMessageAt || chat.createdAt || 0).getTime();
+  return [...conversations].sort((a, b) => needsYou(b) - needsYou(a) || at(b) - at(a));
+}
+
 export function countByAcuity(conversations = []) {
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
   for (const conversation of conversations) counts[acuityOf(conversation).level] += 1;

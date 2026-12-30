@@ -4,9 +4,11 @@ import {
   ListChecks,
   CalendarCheck,
   Camera,
+  House,
   Inbox,
   LayoutDashboard,
   Megaphone,
+  Menu,
   MessageCircle,
   Plug,
   ScrollText,
@@ -62,6 +64,22 @@ export const OPERATOR_GROUP = Object.freeze({
   label: "Our service",
   items: [{ label: "Admin", href: "/admin", icon: ShieldCheck, badge: "payments" }],
 });
+
+/** The bar at the bottom of a phone, and what is left for its last tab. */
+const byHref = (href) => NAV_GROUPS.flatMap((group) => group.items).find((item) => item.href === href);
+export const PHONE_TABS = Object.freeze([
+  { ...byHref("/inbox"), label: "Chats", icon: MessageCircle },
+  byHref("/bookings"),
+  byHref("/contacts"),
+  { ...byHref("/dashboard"), label: "Home", icon: House },
+  { label: "More", href: "/more", icon: Menu, badge: "payments" },
+]);
+export const MORE_GROUPS = Object.freeze(
+  NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !PHONE_TABS.some((tab) => tab.href === item.href)),
+  })),
+);
 
 export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items));
 

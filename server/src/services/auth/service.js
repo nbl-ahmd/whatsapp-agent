@@ -192,7 +192,9 @@ export async function changePassword({ userId, organizationId, currentPassword, 
     data: { passwordHash: await hashPassword(newPassword ?? ""), sessionVersion: { increment: 1 } },
   });
 
-  // Every other session is signed out; this one goes on with a new token.
+  // Every other session is signed out; this one goes on with a new token. The same
+  // for notifications: this device adds itself again the next time the app opens.
+  await prisma.pushDevice.deleteMany({ where: { userId: user.id } });
   return {
     changed: true,
     token: createToken({ userId: user.id, organizationId, role: user.role, sessionVersion }),

@@ -12,6 +12,7 @@ import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { InstallApp, NotificationSwitch } from "@/components/DeviceAlerts";
 import { Switch } from "@/components/ui/switch";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
@@ -270,6 +271,10 @@ export default function BusinessSettingsPage() {
         isAdmin={isAdmin}
         reload={organization.reload}
       />
+      <SectionCard title="This device" contentClassName="space-y-5">
+        <NotificationSwitch />
+        <InstallApp />
+      </SectionCard>
       <WaitingEmails
         on={organization.data.organization.settings?.waitingEmails === true}
         available={organization.data.emailEnabled}

@@ -105,4 +105,5 @@ export const QUEUE_TOPIC = Object.freeze({
   AUTOMATION_RUN: "automation.run",
   OUTBOUND_MESSAGE: "outbound.message",
   WAITING_EMAIL: "waiting.email",
+  PUSH_SEND: "push.send",
 });

@@ -23,6 +23,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { api, isTemporary } from "@/lib/api";
+import { turnOffPush } from "@/lib/push";
 import { clearSession, readSession, subscribeSession, writeSession } from "@/lib/session";
 
 const AuthContext = createContext(null);
@@ -106,6 +107,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOut = useCallback(() => {
+    turnOffPush().catch(() => {});
     clearSession();
     setVerification({ token: null, state: "idle" });
   }, []);

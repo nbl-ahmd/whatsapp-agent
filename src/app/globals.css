@@ -23,6 +23,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chat: var(--chat);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -58,6 +59,7 @@
 
 :root {
   --radius: 0.625rem;
+  --chat: #edecf4;
 
   --background: #f7f7f8;
   --foreground: #18181b;
@@ -146,6 +148,19 @@
   html {
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  /* A quick second tap on a button is not a wish to zoom. */
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  /* Moving to a field or a link must not leave it behind the phone's fixed bars. */
+  @media (max-width: 767px) {
+    html {
+      scroll-padding-block: 4rem 5.5rem;
+    }
   }
 
   body {

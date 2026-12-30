@@ -93,6 +93,7 @@ export async function resetPassword({ token, newPassword, req = null }) {
       where: { userId, purpose: "reset", usedAt: null },
       data: { usedAt: new Date() },
     });
+    await tx.pushDevice.deleteMany({ where: { userId } });
     const { emailVerifiedAt } = await tx.user.findUnique({ where: { id: userId } });
     return tx.user.update({
       where: { id: userId },

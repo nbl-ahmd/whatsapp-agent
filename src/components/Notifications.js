@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Bell } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { canAlert, chatLink } from "@/lib/useWaiting";
+import { turnOnPush, usePush } from "@/lib/push";
+import { chatLink } from "@/lib/useWaiting";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 const NAMES = { whatsapp: "WhatsApp", instagram: "Instagram" };
@@ -34,17 +36,24 @@ export function attentionItems(channels) {
 
 const SHOWN = 5;
 
-/** Offered once, as an answer to a click: browsers refuse to ask otherwise. */
-function DesktopAlerts() {
-  const [permission, setPermission] = useState(() => (canAlert() ? Notification.permission : "denied"));
-  if (permission !== "default") return null;
+/** Until this device gets notifications. Where it cannot, Settings says why. */
+function DeviceAlerts({ onDone }) {
+  const { support, on } = usePush();
+  if (on || support !== "ready") return null;
   return (
     <button
       type="button"
-      onClick={() => Notification.requestPermission().then(setPermission)}
+      onClick={() =>
+        turnOnPush()
+          .then(() => {
+            toast.success("Notifications are on for this device");
+            onDone();
+          })
+          .catch((error) => toast.error(error.message))
+      }
       className="mt-1 block w-full rounded-md border-t px-2.5 py-2 text-left text-sm font-medium text-primary hover:bg-muted"
     >
-      Also alert me when this tab is in the background
+      Also notify me when the app is closed
     </button>
   );
 }
@@ -108,7 +117,7 @@ export function Notifications({ channels, waiting, paymentsWaiting = 0 }) {
             ))}
           </ul>
         )}
-        <DesktopAlerts />
+        <DeviceAlerts onDone={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

@@ -67,6 +67,10 @@ export default function PrivacyPage() {
           includes the messages themselves.
         </li>
         <li>
+          <strong>Google, Apple, Mozilla or Microsoft</strong>, when a team member switches on notifications. They pass
+          on an encrypted note with the customer&apos;s name and a short reason. Only that person&apos;s device can read it.
+        </li>
+        <li>
           <strong>Services the business connects itself</strong>, such as its shop or customer system.
         </li>
         <li>Authorities, when the law requires it.</li>

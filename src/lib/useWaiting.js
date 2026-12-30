@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { pushIsOn } from "@/lib/push";
 
 /**
  * Chats waiting for a person. The AI steps aside without telling the customer,
@@ -68,7 +69,7 @@ export function useWaiting() {
         classNames: { description: "!text-muted-foreground" },
         action: { label: "Open chat", onClick: open },
       });
-      if (canAlert() && Notification.permission === "granted" && document.visibilityState !== "visible") {
+      if (!pushIsOn() && canAlert() && Notification.permission === "granted" && document.visibilityState !== "visible") {
         try {
           const alert = new Notification(title, { body: text, tag: chat.id });
           alert.onclick = () => {

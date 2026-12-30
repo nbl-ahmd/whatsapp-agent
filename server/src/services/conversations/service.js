@@ -3,6 +3,7 @@ import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { prisma } from "../../db/prisma.js";
+import { notifyAboutChat } from "../push/index.js";
 
 /**
  * Conversation lifecycle. A conversation is owned by exactly one responder at a
@@ -159,6 +160,7 @@ async function scheduleWaitingEmail({ organizationId, conversationId, at }) {
 
 /** Chats a person has to answer: handed over by the AI, or written in since. */
 export async function listWaiting({ organizationId, take = 20 }) {
+  const unread = await prisma.conversation.count({ where: { organizationId, unreadCount: { gt: 0 } } });
   const chats = await prisma.conversation.findMany({
     where: {
       organizationId,
@@ -181,6 +183,7 @@ export async function listWaiting({ organizationId, take = 20 }) {
   const waiting = chats.filter((chat) => chat.variables?.[HANDOFF] || chat.messages[0]?.direction === "inbound");
   return {
     total: waiting.length,
+    unread,
     chats: waiting.slice(0, take).map((chat) => ({
       id: chat.id,
       channel: chat.channel,
@@ -229,7 +232,10 @@ export async function setConversationMode({ organizationId, conversationId, mode
     data.variables = variables;
   }
 
-  return prisma.conversation.update({ where: { id: conversation.id }, data });
+  const updated = await prisma.conversation.update({ where: { id: conversation.id }, data });
+  const at = updated.variables?.[HANDOFF]?.at;
+  if (at && at !== waiting?.at) await notifyAboutChat({ organizationId, conversationId, kind: "handoff", key: `${conversationId}:${at}` });
+  return updated;
 }
 
 export async function assignConversation({ organizationId, conversationId, userId }) {
