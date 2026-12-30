@@ -28,6 +28,8 @@ export const AI_PROVIDERS = Object.freeze(["mock", "openai"]);
 const DEFAULT_GRAPH_URL = "https://graph.facebook.com";
 const DEFAULT_AI_URL = "https://api.openai.com/v1";
 const DEFAULT_AI_MODEL = "gpt-6-luna";
+// Works with free Google keys as well as paid ones.
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const NO_KEYS = Object.freeze({});
 
 const META_SECRET_FIELDS = ["metaAppSecret", "metaVerifyToken", "metaAccessToken"];
@@ -92,6 +94,8 @@ function buildAiConfig(row, included) {
   // platform's model: a tenant's leftover choice could fail there or cost more.
   const usesPlatformKey = !storedKey && Boolean(apiKey);
   const own = usesPlatformKey ? null : row;
+  const baseUrl = own?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL;
+  const defaultModel = baseUrl.includes("generativelanguage.googleapis.com") ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL;
   const provider = own?.aiProvider || platform.provider || (apiKey ? "openai" : "mock");
 
   return {
@@ -99,8 +103,8 @@ function buildAiConfig(row, included) {
     apiKey,
     /** False means a real customer must not get an AI reply yet. */
     ready: provider === "openai" && Boolean(apiKey),
-    baseUrl: own?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL,
-    model: own?.aiModel || platform.model || DEFAULT_AI_MODEL,
+    baseUrl,
+    model: own?.aiModel || platform.model || defaultModel,
     /** True means an agent's own model choice is ignored. */
     modelFixed: usesPlatformKey,
     source: {

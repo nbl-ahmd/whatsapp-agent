@@ -102,6 +102,9 @@ function aiProblem({ status, reason, detail, model, ours }) {
     message = `The AI service did not accept your key. Copy the whole key again. A new key can take a minute to work.${said}`;
   } else if (status === 404) {
     message = `The model "${model}" was not found. Check the name, or use the one we suggest.${said}`;
+  } else if (status === 429 && /limit: 0(?![.\d])/.test(detail ?? "")) {
+    // How Google says a model is not part of the free tier.
+    message = `The model "${model}" does not work with a free key. Use the model we suggest, or turn on billing at Google.`;
   } else if (status === 402 || status === 429) {
     message = `Your AI account has reached its limit or has no credit left. Check its billing page, or try again later.${said}`;
   } else if (status >= 500) {

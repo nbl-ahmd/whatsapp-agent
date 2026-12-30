@@ -158,6 +158,8 @@ test("every refusal says what to do, and nothing technical", async () => {
   assert.match(await say(401, "Incorrect API key provided"), /did not accept your key/);
   assert.match(await say(404, "models/m is not found"), /"m" was not found/);
   assert.match(await say(402, "no credit"), /no credit left/);
+  assert.match(await say(429, "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: m"), /"m" does not work with a free key/);
+  assert.match(await say(429, "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: m"), /reached its limit/);
   // This used to be read as a wrong model name.
   assert.match(await say(503, "The model is overloaded."), /too busy right now/);
   const network = await talk({ answers: [() => { throw new TypeError("fetch failed"); }, () => { throw new TypeError("fetch failed"); }] });

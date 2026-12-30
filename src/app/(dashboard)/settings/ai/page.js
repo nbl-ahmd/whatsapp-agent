@@ -50,9 +50,9 @@ export default function AiSettingsPage() {
   const baseUrl = draft.baseUrl ?? (draft.service || fresh ? AI_SERVICES[service].baseUrl : ai.baseUrl);
   const model = draft.model ?? (fresh ? AI_SERVICES[service].model : ai.model);
   const suggested = AI_SERVICES[service].model;
-  // Another model helps only when this one is slow, unknown or overloaded.
+  // Another model helps only when this one is slow, unknown, overloaded or out of quota.
   const { reason, status } = error?.details ?? {};
-  const modelTrouble = reason === "timeout" || status === 404 || status >= 500;
+  const modelTrouble = reason === "timeout" || status === 404 || status === 429 || status >= 500;
   const retiring = RETIRING_MODELS[ai.model];
   const set = (values) => setDraft((current) => ({ ...current, ...values }));
 
@@ -82,7 +82,7 @@ export default function AiSettingsPage() {
         ai: {
           provider: "openai",
           baseUrl,
-          model,
+          model: model.trim() || suggested,
           ...(draft.apiKey?.trim() ? { apiKey: draft.apiKey.trim() } : {}),
         },
       });
@@ -152,14 +152,14 @@ export default function AiSettingsPage() {
         <Label htmlFor="ai-model">Model</Label>
         <Input
           id="ai-model"
-          required
+          required={!suggested}
           value={model}
           onChange={(event) => set({ model: event.target.value })}
-          placeholder="The model's exact name, from your provider's list"
+          placeholder={suggested || "The model's exact name, from your provider's list"}
           disabled={!isAdmin}
         />
         <p className="text-xs text-muted-foreground">
-          {suggested ? `We suggest ${suggested}: quick and low cost. ` : ""}
+          {suggested ? `We suggest ${suggested}: quick and low cost. ${AI_SERVICES[service].modelNote ?? ""} ` : ""}
           An agent can use a different model. Set that on{" "}
           <Link href="/ai-agents" className="font-medium text-primary hover:underline">
             AI agents

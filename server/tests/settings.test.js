@@ -289,3 +289,14 @@ test("a signature speaks only for the numbers of whoever holds the secret", asyn
   assert.deepEqual([...mixed.untrusted], [numbers.victim]);
   assert.equal((await deliver([numbers.victim])).ok, false);
 });
+
+test("a Google key with no model chosen uses the one that works with free keys", async () => {
+  const organization = await createTenant("free-gemini");
+  const save = (ai) => updateCredentialSettings({ organizationId: organization.id, data: { ai } });
+  const model = async () => (await getAiConfig({ organizationId: organization.id })).model;
+  await save({ provider: "openai", apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" });
+  assert.equal(await model(), "gemini-3.5-flash-lite");
+  // A paid key can use a bigger one.
+  await save({ model: "gemini-helium" });
+  assert.equal(await model(), "gemini-helium");
+});

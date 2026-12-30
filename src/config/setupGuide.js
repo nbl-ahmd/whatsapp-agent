@@ -16,6 +16,7 @@ export const AI_SERVICES = {
     label: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     model: "gemini-3.5-flash-lite",
+    modelNote: "It works with free and paid keys. Other models can be slower, and some need billing turned on at Google.",
     guide: "geminiKey",
   },
   openai: {
