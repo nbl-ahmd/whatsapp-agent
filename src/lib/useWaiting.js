@@ -38,6 +38,12 @@ function chime() {
   }
 }
 
+/** Someone looking at the chat already sees the new message arrive. */
+const isOpen = (chat) =>
+  document.visibilityState === "visible" &&
+  window.location.pathname === "/inbox" &&
+  new URLSearchParams(window.location.search).get("chat") === chat.id;
+
 export const chatLink = (chat) => `/inbox?chat=${chat.id}`;
 
 export function useWaiting() {
@@ -81,7 +87,7 @@ export function useWaiting() {
       try {
         const next = await api.get("/api/conversations/waiting");
         if (!active) return;
-        const fresh = known.current ? next.chats.filter((chat) => !known.current.has(chat.id)) : [];
+        const fresh = known.current ? next.chats.filter((chat) => !known.current.has(chat.id) && !isOpen(chat)) : [];
         known.current = new Set(next.chats.map((chat) => chat.id));
         setWaiting(next);
         fresh.slice(0, 3).forEach(announce);

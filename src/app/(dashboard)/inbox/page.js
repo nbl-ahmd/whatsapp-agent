@@ -184,7 +184,21 @@ function Inbox() {
   // An alert opened while the inbox is already on screen only changes the address.
   if (linkedChat !== followed) {
     setFollowed(linkedChat);
-    if (linkedChat) setSelectedId(linkedChat);
+    if (linkedChat && linkedChat !== selectedId) switchTo(linkedChat);
+  }
+
+  /** Nothing prepared for one customer may follow you to another. */
+  function switchTo(conversationId) {
+    setAttachment(null);
+    setThreadLimit(THREAD_STEP);
+    setError(null);
+    setSelectedId(conversationId);
+  }
+
+  /** Keep the address on the open chat, so an alert for another one always changes it. */
+  function choose(conversationId) {
+    window.history.replaceState(null, "", conversationId ? `/inbox?chat=${conversationId}` : "/inbox");
+    setSelectedId(conversationId);
   }
 
   const needle = useDebounced(search.trim());
@@ -213,7 +227,7 @@ function Inbox() {
 
   /** Starting a reply settles which chat is open, so a re-ranked list cannot swap it. */
   function holdChat() {
-    if (activeId && !selectedId) setSelectedId(activeId);
+    if (activeId && !selectedId) choose(activeId);
   }
 
   function setDraft(text) {
@@ -222,10 +236,8 @@ function Inbox() {
   }
 
   function openConversation(conversationId) {
-    setAttachment(null);
-    setThreadLimit(THREAD_STEP);
-    setError(null);
-    setSelectedId(conversationId);
+    switchTo(conversationId);
+    choose(conversationId);
   }
 
   const loadThread = useCallback((conversationId) => {
@@ -606,7 +618,7 @@ function Inbox() {
               <>
                 <header className="flex items-center gap-3 border-b px-4 py-3">
                   {narrow ? (
-                    <Button variant="ghost" size="icon-sm" onClick={() => setSelectedId(null)} aria-label="Back to queue">
+                    <Button variant="ghost" size="icon-sm" onClick={() => choose(null)} aria-label="Back to queue">
                       <ArrowLeft />
                     </Button>
                   ) : null}

@@ -184,6 +184,12 @@ export async function handOffMedical({
   replyKey = null,
   silent = false,
 }) {
+  // A photo and the question after it can both land here. Only one may answer.
+  const { count } = await prisma.conversation.updateMany({
+    where: { id: conversation.id, organizationId, mode: CONVERSATION_MODE.AI },
+    data: { mode: CONVERSATION_MODE.HUMAN },
+  });
+  if (!count) return { skipped: "medical-handoff", handedOff: true };
   await executeTool({
     name: "handoff_to_human",
     args: { reason: "Medical question" },

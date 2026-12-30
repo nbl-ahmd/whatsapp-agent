@@ -54,7 +54,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>An AI provider</strong>, when a business has AI replies switched on. It receives the recent messages
-          of the chat, including voice messages so they can be written down, what
+          of the chat, including voice messages so they can be written down, photos, videos and documents so they can be described, what
           the business wrote for its AI, and contact details when a reply needs them. It also turns replies into speech
           when a business has voice replies switched on. The business chooses the provider, or we do when AI is included in its account, for example Google or OpenAI, and that provider&apos;s own terms apply.
         </li>

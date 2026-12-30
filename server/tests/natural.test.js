@@ -192,6 +192,14 @@ test("a photo of medicine goes to a person without typing or an AI answer", asyn
   }
 });
 
+test("a medicine photo and a question right after it get one safety message", async (t) => {
+  const { receive } = await setup(t);
+  const [first, second] = [await receive(photo()), await receive({ text: "Do you sell this?" })];
+  const calls = fakeNetwork(t, { seen: "MEDICAL: A box of capsules." });
+  await Promise.all([processInboundEvent(first.event), processInboundEvent(second.event)]);
+  assert.deepEqual(calls.log, ["send"]);
+});
+
 test("words under a photo count for the medical check", async (t) => {
   const { receive, chat } = await setup(t);
   const { event } = await receive(photo({ caption: "price of this tablet?" }));
