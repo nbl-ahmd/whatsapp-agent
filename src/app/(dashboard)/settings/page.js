@@ -271,7 +271,7 @@ export default function BusinessSettingsPage() {
         reload={organization.reload}
       />
       <WaitingEmails
-        on={organization.data.organization.settings?.waitingEmails !== false}
+        on={organization.data.organization.settings?.waitingEmails === true}
         available={organization.data.emailEnabled}
         isAdmin={isAdmin}
         reload={organization.reload}

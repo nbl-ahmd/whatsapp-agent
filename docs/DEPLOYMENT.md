@@ -67,7 +67,8 @@ Password reset, email verification and alerts about waiting chats use
 Without them the app runs, but these features are off.
 
 A waiting-chat alert goes to the active team when the AI handed a chat over and
-nobody replied within 5 minutes. Each business can switch it off in Settings.
+nobody replied within 5 minutes. It is off until a business switches it on in
+Settings.
 
 | Variable | Notes |
 | --- | --- |

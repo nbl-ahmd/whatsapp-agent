@@ -37,7 +37,7 @@ function mailbox(t, { failures = 0 } = {}) {
 async function setup(t) {
   const suffix = Math.random().toString(36).slice(2, 10);
   const { id: organizationId } = await prisma.organization.create({
-    data: { name: "Waiting Org", slug: `waiting-${suffix}`, plan: "unlimited" },
+    data: { name: "Waiting Org", slug: `waiting-${suffix}`, plan: "unlimited", settings: { waitingEmails: true } },
   });
   t.after(() => prisma.organization.deleteMany({ where: { id: organizationId } }));
   const person = (label, isActive = true) =>
@@ -190,6 +190,15 @@ test("switched off means no email, and other settings do not switch it back on",
   await updateOrganization({ organizationId, data: { waitingEmails: true } });
   await later();
   assert.equal(sent.length, 1);
+});
+
+test("a business that never touched the switch gets no email", async (t) => {
+  const { organizationId, handOff, later } = await setup(t);
+  await prisma.organization.update({ where: { id: organizationId }, data: { settings: {} } });
+  const sent = mailbox(t);
+  await handOff();
+  await later();
+  assert.equal(sent.length, 0);
 });
 
 test("nothing is sent without an email service, or about a hand-off from long ago", async (t) => {

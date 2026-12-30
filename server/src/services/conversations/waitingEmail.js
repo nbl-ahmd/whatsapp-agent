@@ -14,8 +14,8 @@ const MAX_RECIPIENTS = 50;
 
 const oneLine = (value, max) => String(value).replace(/\s+/g, " ").trim().slice(0, max);
 
-/** On until somebody switches it off. */
-export const waitingEmailsOn = (settings) => settings?.waitingEmails !== false;
+/** Off until an admin switches it on. */
+export const waitingEmailsOn = (settings) => settings?.waitingEmails === true;
 
 /**
  * An inbox reply clears the hand-off note only after it was sent, and the
