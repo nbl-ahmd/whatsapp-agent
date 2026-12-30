@@ -222,7 +222,7 @@ export default function AppShell({ children }) {
                     <MessageCircle className="size-4" />
                   </span>
                   <span className="grid min-w-0 flex-1 leading-tight">
-                    <span className="truncate text-sm font-semibold">WhatsApp Agent</span>
+                    <span className="truncate text-sm font-semibold">Relura</span>
                     <span className="truncate text-xs text-muted-foreground">
                       {organization?.name ?? "Operator desk"}
                     </span>
@@ -315,7 +315,7 @@ export default function AppShell({ children }) {
           {/* An installed app has no browser buttons, so pages behind a tab bring their own way back. */}
           {tab ? (
             <span className="min-w-0 truncate pl-1 text-xl font-bold tracking-tight md:hidden">
-              {tab.href === "/inbox" ? <h1>Chats</h1> : (organization?.name ?? "WhatsApp Agent")}
+              {tab.href === "/inbox" ? <h1>Chats</h1> : (organization?.name ?? "Relura")}
             </span>
           ) : (
             <Button

@@ -4,7 +4,7 @@ import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
   title: "Privacy policy",
-  description: "What WhatsApp Agent stores, who receives it, and how to have it deleted.",
+  description: "What Relura stores, who receives it, and how to have it deleted.",
 };
 
 export default function PrivacyPage() {

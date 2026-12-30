@@ -11,9 +11,9 @@ const sans = Figtree({
 });
 
 export const metadata = {
-  title: { template: "%s — WhatsApp Agent", default: "WhatsApp Agent" },
-  applicationName: "WhatsApp Agent",
-  appleWebApp: { capable: true, title: "Agent", statusBarStyle: "default" },
+  title: { template: "%s — Relura", default: "Relura" },
+  applicationName: "Relura",
+  appleWebApp: { capable: true, title: "Relura", statusBarStyle: "default" },
   icons: { apple: "/icons/apple-180.png" },
   description: "Answer every customer on WhatsApp and Instagram from one inbox, with an AI that hands over to you.",
 };

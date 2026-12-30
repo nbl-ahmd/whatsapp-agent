@@ -4,7 +4,7 @@ import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
   title: "Terms of use",
-  description: "The terms for using WhatsApp Agent.",
+  description: "The terms for using Relura.",
 };
 
 export default function TermsPage() {

@@ -12,7 +12,7 @@ export default function AccountLayout({ children }) {
             <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
               <MessageCircle className="size-4" />
             </span>
-            <span className="text-sm font-semibold">WhatsApp Agent</span>
+            <span className="text-sm font-semibold">Relura</span>
           </div>
           {children}
         </CardContent>

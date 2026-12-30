@@ -19,14 +19,14 @@ const KINDS = {
     path: "/reset-password",
     subject: "Reset your password",
     text: (link) =>
-      `Someone asked to reset the password of your WhatsApp Agent account.\n\nChoose a new password here (works once, for one hour):\n${link}\n\nIf this was not you, ignore this email. Your password stays the same.`,
+      `Someone asked to reset the password of your Relura account.\n\nChoose a new password here (works once, for one hour):\n${link}\n\nIf this was not you, ignore this email. Your password stays the same.`,
   },
   verify: {
     ttlMs: 48 * HOUR,
     path: "/verify-email",
     subject: "Confirm your email address",
     text: (link) =>
-      `Confirm that this is your email address, so you can reset your password if you ever need to.\n\nThe link works once, for two days:\n${link}\n\nIf you did not create a WhatsApp Agent account, ignore this email.`,
+      `Confirm that this is your email address, so you can reset your password if you ever need to.\n\nThe link works once, for two days:\n${link}\n\nIf you did not create a Relura account, ignore this email.`,
   },
 };
 

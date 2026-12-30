@@ -105,7 +105,7 @@ export default function LoginPage() {
             <MessageCircle className="size-4.5" />
           </span>
           <div className="leading-tight">
-            <p className="text-sm font-semibold">WhatsApp Agent</p>
+            <p className="text-sm font-semibold">Relura</p>
             <p className="text-xs text-white/60">WhatsApp and Instagram, answered</p>
           </div>
         </div>
@@ -143,7 +143,7 @@ export default function LoginPage() {
               <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
                 <MessageCircle className="size-4" />
               </span>
-              <span className="text-sm font-semibold">WhatsApp Agent</span>
+              <span className="text-sm font-semibold">Relura</span>
             </div>
 
             <div>

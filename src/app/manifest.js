@@ -1,8 +1,8 @@
 export default function manifest() {
   return {
     id: "/",
-    name: "WhatsApp Agent",
-    short_name: "Agent",
+    name: "Relura",
+    short_name: "Relura",
     description: "Answer every customer on WhatsApp and Instagram from one inbox.",
     start_url: "/inbox",
     scope: "/",

@@ -73,7 +73,7 @@ Settings.
 | Variable | Notes |
 | --- | --- |
 | `RESEND_API_KEY` | A key with sending access only |
-| `EMAIL_FROM` | A sender on the verified domain, e.g. `WhatsApp Agent <hello@example.com>` |
+| `EMAIL_FROM` | A sender on the verified domain, e.g. `Relura <hello@example.com>` |
 
 Links point at the first `FRONTEND_URL` without a wildcard.
 

@@ -4,7 +4,7 @@ import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
   title: "Data deletion",
-  description: "How to have your data deleted from WhatsApp Agent.",
+  description: "How to have your data deleted from Relura.",
 };
 
 export default function DataDeletionPage() {
