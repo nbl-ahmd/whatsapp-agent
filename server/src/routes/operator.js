@@ -16,6 +16,11 @@ router.delete("/clients/:id/payments/:paymentId", asyncHandler(operator.removePa
 router.post("/clients/:id/credits", asyncHandler(operator.credits));
 router.patch("/clients/:id/users/:userId", asyncHandler(operator.updateUser));
 
+router.get("/payment-requests", asyncHandler(operator.paymentRequests));
+router.get("/payment-requests/count", asyncHandler(operator.paymentRequestCount));
+router.post("/payment-requests/:id/approve", asyncHandler(operator.approveRequest));
+router.post("/payment-requests/:id/reject", asyncHandler(operator.rejectRequest));
+
 router.get("/platform", asyncHandler(operator.platform));
 router.patch("/platform", asyncHandler(operator.updatePlatform));
 router.patch("/plans/:name", asyncHandler(operator.updatePlan));

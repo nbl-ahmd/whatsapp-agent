@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { OPERATOR } from "@/config/operator";
 import { METHOD_NAMES, PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
 import { formatPaidUntil, formatDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
+import { Pay } from "@/components/billing/PayForm";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Progress } from "@/components/ui/progress";
 
@@ -25,7 +27,7 @@ function Meter({ label, used, limit }) {
   );
 }
 
-function Credits({ credits }) {
+function Credits({ credits, canBuy }) {
   const { left, used, monthly, extra } = credits;
   return (
     <SectionCard title="AI credits" description="One credit is one answer from the AI. Your team's own replies are free.">
@@ -42,7 +44,7 @@ function Credits({ credits }) {
       </p>
       {left === 0 ? (
         <p className="mt-3 text-sm">
-          Your credits are used up, so new chats go to your team. Contact us for more. In chats your team took over, switch the AI
+          Your credits are used up, so new chats go to your team. {canBuy ? "You can buy more above." : "Contact us for more."} In chats your team took over, switch the AI
           back on in the Inbox when you are ready.
         </p>
       ) : credits.low ? (
@@ -54,13 +56,16 @@ function Credits({ credits }) {
 
 export default function BillingPage() {
   const { isAdmin } = useAuth();
-  const { data, error } = useResource("/api/organizations/billing", { enabled: isAdmin });
+  const { data: loaded, error } = useResource("/api/organizations/billing", { enabled: isAdmin });
+  const [changed, setChanged] = useState(null);
+  const data = changed ?? loaded;
   if (!isAdmin) {
     return <p className="text-sm text-muted-foreground">Only the owner and admins can see the plan and payments.</p>;
   }
   if (error) return <ErrorAlert error={error} />;
   if (!data) return <LoadingRows rows={4} />;
   const state = PAYMENT_STATES[data.payment];
+  const canPay = data.pay.plans.length > 0 || Boolean(data.pay.creditPrice);
 
   return (
     <>
@@ -75,21 +80,22 @@ export default function BillingPage() {
         action={data.payment === "none" ? null : <StatusBadge tone={state.tone}>{state.label}</StatusBadge>}
       >
         {data.paidUntil ? <p className="text-sm">Paid until {formatPaidUntil(data.paidUntil)}.</p> : null}
-        {data.howToPay ? (
+        {canPay || !data.howToPay ? null : (
           <div className="mt-3 text-sm first:mt-0">
             <p className="font-medium">How to pay</p>
             <p className="mt-1 break-words whitespace-pre-line text-muted-foreground">{data.howToPay}</p>
           </div>
-        ) : null}
+        )}
         <p className="mt-3 text-sm text-muted-foreground first:mt-0">
-          To change your plan, buy AI credits or ask about a payment, write to{" "}
+          {canPay ? "Questions about your plan or a payment? Write to" : "To change your plan, buy AI credits or ask about a payment, write to"}{" "}
           <a href={`mailto:${OPERATOR.email}`} className="font-medium text-primary hover:underline">
             {OPERATOR.email}
           </a>
           . Meta charges you separately for WhatsApp messages.
         </p>
       </SectionCard>
-      {data.credits ? <Credits credits={data.credits} /> : null}
+      <Pay data={data} onDone={setChanged} />
+      {data.credits ? <Credits credits={data.credits} canBuy={Boolean(data.pay.creditPrice)} /> : null}
       <SectionCard title="Your use" description={data.credits ? undefined : "You pay your AI company directly, so there are no credits to buy."}>
         <dl className="space-y-4 text-sm">
           {data.usage.items.map((item) => (

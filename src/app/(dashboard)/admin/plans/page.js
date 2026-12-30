@@ -4,7 +4,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PLAN_NAMES } from "@/config/plans";
 import { api } from "@/lib/api";
-import { fromMinor, toMinor } from "@/lib/money";
+import { creditsFor } from "@/lib/billing";
+import { formatMoney, fromMinor, toMinor } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { Field, LimitFields } from "@/components/admin/fields";
@@ -85,23 +86,42 @@ function PlanForm({ plan, currency, reload }) {
 function HowToPay({ platform, reload }) {
   const [currency, setCurrency] = useState(platform.currency);
   const [howToPay, setHowToPay] = useState(platform.howToPay);
+  const [creditPrice, setCreditPrice] = useState(fromMinor(platform.creditPrice, platform.currency));
+  const per500 = creditsFor(toMinor("500", platform.currency), toMinor(creditPrice, platform.currency));
   const { busy, error, run } = useSave();
 
   async function save(event) {
     event.preventDefault();
-    if (await run(() => api.patch("/api/operator/platform", { currency, howToPay }), "Saved")) reload();
+    if (await run(() => api.patch("/api/operator/platform", { currency, howToPay, creditPrice: toMinor(creditPrice, currency) }), "Saved")) reload();
   }
 
   return (
-    <SectionCard title="How clients pay you" description="Clients see this on their Plan and payments page.">
+    <SectionCard title="How clients pay you" description="Clients see this on their Plan and payments page, and tell you there when they have paid.">
       <form className="space-y-4" onSubmit={save}>
         <ErrorAlert error={error} />
         <Field id="how-to-pay" label="Instructions" hint="For example your UPI ID, bank details, or a payment link. No passwords.">
           <Textarea id="how-to-pay" rows={4} maxLength={2000} value={howToPay} onChange={(event) => setHowToPay(event.target.value)} />
         </Field>
-        <Field id="currency" label="Currency" hint="Three letters, such as INR" className="max-w-40">
-          <Input id="currency" required maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            id="credit-price"
+            label={`Price of one AI credit (${currency})`}
+            hint={per500 ? `${formatMoney(toMinor("500", currency), currency)} gives ${per500.toLocaleString()} credits` : "One credit is one AI answer. Empty: clients cannot buy credits."}
+          >
+            <Input
+              id="credit-price"
+              inputMode="decimal"
+              pattern="[0-9,]*([.][0-9]{1,2})?"
+              title="An amount, such as 0.50"
+              placeholder="Not set"
+              value={creditPrice}
+              onChange={(event) => setCreditPrice(event.target.value)}
+            />
+          </Field>
+          <Field id="currency" label="Currency" hint="Three letters, such as INR">
+            <Input id="currency" required maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
+          </Field>
+        </div>
         <div className="flex justify-end">
           <Button type="submit" size="sm" disabled={busy}>
             Save

@@ -130,6 +130,10 @@ test("only people who run the service can use the operator routes", async () => 
     ["DELETE", `/clients/${owner.id}/payments/x`],
     ["POST", `/clients/${owner.id}/credits`],
     ["PATCH", `/clients/${owner.id}/users/${owner.userId}`],
+    ["GET", "/payment-requests"],
+    ["GET", "/payment-requests/count"],
+    ["POST", "/payment-requests/x/approve"],
+    ["POST", "/payment-requests/x/reject"],
     ["GET", "/platform"],
     ["PATCH", "/platform"],
     ["PATCH", "/plans/trial"],
@@ -274,6 +278,90 @@ test("a plan payment sets the plan and date, and removing it puts both back", as
 
   for (const bad of [{ ...body, amount: undefined }, { ...body, amount: -1 }, { ...body, paidUntil: "" }, { ...body, plan: "gold" }]) {
     assert.equal((await admin(`/clients/${id}/payments`, { method: "POST", body: bad })).status, 400);
+  }
+});
+
+test("a business reports a payment, and nothing changes until it is approved", async () => {
+  const saved = { plan: await prisma.plan.findUnique({ where: { name: "growth" } }), platform: await prisma.platformSetting.findUnique({ where: { id: 1 } }) };
+  try {
+    await admin("/plans/growth", { method: "PATCH", body: { price: 500000 } });
+    await admin("/platform", { method: "PATCH", body: { creditPrice: 50 } });
+    const { id, token } = await signUp("reporter");
+    const other = await signUp("stranger");
+    await admin(`/clients/${id}`, { method: "PATCH", body: { accountType: "ai_included" } });
+    let count = 0;
+    const report = (body, who = token) =>
+      call("/api/organizations/billing/requests", {
+        token: who,
+        method: "POST",
+        body: { method: "upi", reference: `R${run}${count}`, requestId: `${run}-r${(count += 1)}`, ...body },
+      });
+    const waiting = async () => (await admin("/payment-requests")).data.waiting.filter((entry) => entry.organizationId === id);
+
+    // The price comes from us, whatever the browser says.
+    const plan = await report({ kind: "plan", plan: "growth", months: 2, amount: 1, credits: 999999 });
+    assert.equal(plan.status, 200);
+    assert.equal(plan.data.requests[0].amount, 1000000);
+    const twice = { kind: "credits", amount: 25030, credits: 999999, requestId: `${run}-same`, reference: `utr ${run}-7` };
+    assert.equal((await report(twice)).status, 200);
+    assert.equal((await report(twice)).data.requests.length, 2, "pressing twice sends one");
+    assert.equal((await report(twice, other.token)).status, 400, "own keys buy no credits");
+    assert.equal(plan.data.plan, "trial");
+    assert.equal((await getCredits(id)).extra, 0);
+    for (const bad of [{ kind: "plan", plan: "unlimited" }, { kind: "plan", plan: "growth", months: 0 }, { kind: "credits", amount: 49 }, { kind: "credits", amount: 100, reference: "" }, { kind: "gift" }]) {
+      assert.equal((await report(bad)).status, 400, JSON.stringify(bad));
+    }
+
+    const [planRequest, creditRequest] = await waiting();
+    assert.equal(creditRequest.credits, 500);
+    assert.equal((await admin("/clients")).data.clients.find((client) => client.id === id).toCheck, 2);
+
+    // A price change later does not change what they already paid for.
+    await admin("/platform", { method: "PATCH", body: { creditPrice: 100 } });
+    const approve = (request, body = {}) => admin(`/payment-requests/${request.id}/approve`, { method: "POST", body });
+    const both = await Promise.all([approve(creditRequest), approve(creditRequest)]);
+    assert.deepEqual(both.map((result) => result.status).sort(), [200, 409]);
+    assert.equal((await getCredits(id)).extra, 500, "approving twice adds credits once");
+
+    assert.equal((await approve(planRequest)).status, 400, "a plan needs an end date");
+    assert.equal((await waiting()).length, 1, "a failed approval still waits");
+    assert.equal((await approve(planRequest, { paidUntil: "2099-03-01" })).status, 200);
+    const now = await call("/api/organizations/billing", { token });
+    assert.equal(now.data.plan, "growth");
+    assert.equal(now.data.payments.length, 2);
+    assert.equal(now.data.requests.length, 0);
+
+    // The same reference again is marked; less money arrived, so fewer credits.
+    await report({ kind: "credits", amount: 20000, reference: `UTR-${run} 7` });
+    const [again] = await waiting();
+    assert.equal(again.seenBefore, true);
+    const stranger = await call(`/api/organizations/billing/requests/${again.id}`, { token: other.token, method: "DELETE" });
+    assert.equal(stranger.status, 404);
+    await approve(again, { amount: 10000 });
+    assert.equal((await getCredits(id)).extra, 600);
+
+    await report({ kind: "credits", amount: 10000 });
+    const [refused] = await waiting();
+    assert.equal(refused.seenBefore, false);
+    assert.equal((await admin(`/payment-requests/${refused.id}/reject`, { method: "POST", body: {} })).status, 400);
+    assert.equal((await admin(`/payment-requests/${refused.id}/reject`, { method: "POST", body: { reason: "No money arrived" } })).status, 200);
+    assert.equal((await call(`/api/organizations/billing/requests/${refused.id}`, { token, method: "DELETE" })).status, 409);
+    const told = (await call("/api/organizations/billing", { token })).data;
+    assert.equal(told.requests[0].reason, "No money arrived");
+    assert.ok(!JSON.stringify(told).includes(`${run}-operator@`), "who decided is not shown");
+
+    for (let index = 0; index < 5; index += 1) assert.equal((await report({ kind: "credits", amount: 10000 })).status, 200);
+    assert.equal((await report({ kind: "credits", amount: 10000 })).status, 409, "no more than five wait");
+
+    // Money written down by us: rupees in, credits worked out.
+    const direct = await admin(`/clients/${id}/payments`, { method: "POST", body: { kind: "credits", amount: 50000, method: "cash" } });
+    assert.equal(direct.data.payments[0].credits, 500);
+    assert.equal((await admin("/platform", { method: "PATCH", body: { creditPrice: 0 } })).status, 400);
+  } finally {
+    await prisma.plan.deleteMany({ where: { name: "growth" } });
+    if (saved.plan) await prisma.plan.create({ data: saved.plan });
+    await prisma.platformSetting.deleteMany();
+    if (saved.platform) await prisma.platformSetting.create({ data: saved.platform });
   }
 });
 

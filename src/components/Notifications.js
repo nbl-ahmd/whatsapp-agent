@@ -39,9 +39,16 @@ export function attentionItems(channels) {
   return items;
 }
 
-export function Notifications({ channels }) {
+export function Notifications({ channels, paymentsWaiting = 0 }) {
   const [open, setOpen] = useState(false);
   const items = attentionItems(channels);
+  if (paymentsWaiting) {
+    items.unshift({
+      id: "payments",
+      text: `${paymentsWaiting} ${paymentsWaiting === 1 ? "payment" : "payments"} from clients to check`,
+      href: "/admin/payments",
+    });
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

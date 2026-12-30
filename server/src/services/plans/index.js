@@ -102,3 +102,13 @@ export async function getPlanUsage(organizationId) {
   );
   return { plan: name, items };
 }
+
+/** Every plan as it is now, with the changes made in Admin. */
+export async function listPlans() {
+  const saved = new Map((await prisma.plan.findMany()).map((plan) => [plan.name, plan]));
+  return Object.entries(PLANS).map(([name, limits]) => ({
+    name,
+    price: saved.get(name)?.price ?? null,
+    limits: { ...limits, ...(saved.get(name)?.limits ?? {}) },
+  }));
+}

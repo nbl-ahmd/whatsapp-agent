@@ -6,8 +6,9 @@ import { asBoolean, asEnum, asString } from "../../lib/validate.js";
 import { chatCompletion } from "../ai/provider.js";
 import { MAX_AMOUNT, asDay, getPlatformSetting, paymentState, recordPayment, voidPayment } from "../billing/index.js";
 import { changeCredits, getCredits } from "../billing/credits.js";
+import { approvePaymentRequest, countWaiting, listPaymentRequests, rejectPaymentRequest } from "../billing/requests.js";
 import { getOnboarding } from "../onboarding/index.js";
-import { LIMIT_KEYS, PLANS, getPlanUsage, monthStart, planFor, planName } from "../plans/index.js";
+import { LIMIT_KEYS, PLANS, getPlanUsage, listPlans, monthStart, planFor, planName } from "../plans/index.js";
 import { ACCOUNT_TYPE, getCredentialSettings } from "../settings/index.js";
 
 /**
@@ -43,7 +44,7 @@ const requestOf = ({ accountType, settings, managedRequestedAt }) => {
 
 export async function listClients() {
   const since = monthStart();
-  const [organizations, plans, platform, sent, costs, unpriced, answers, last, numbers, received] = await Promise.all([
+  const [organizations, plans, platform, sent, costs, unpriced, answers, last, numbers, received, claims] = await Promise.all([
     prisma.organization.findMany({
       include: {
         billing: true,
@@ -76,6 +77,7 @@ export async function listClients() {
       where: { voidedAt: null, paidAt: { gte: since } },
       _sum: { amount: true },
     }),
+    prisma.paymentRequest.groupBy({ by: ["organizationId"], where: { status: "pending" }, _count: { _all: true } }),
   ]);
   const by = (rows, pick) => new Map(rows.map((row) => [row.organizationId, pick(row)]));
   const sentBy = by(sent, (row) => row._count._all);
@@ -83,6 +85,7 @@ export async function listClients() {
   const usedBy = by(answers, (row) => Math.abs(row._sum.amount ?? 0));
   const lastBy = by(last, (row) => row._max.createdAt);
   const numbersBy = by(numbers, (row) => row._count._all);
+  const claimsBy = by(claims, (row) => row._count._all);
 
   const clients = organizations.map((organization) => {
     const { id, name, slug, accountType, billing, users, createdAt } = organization;
@@ -100,6 +103,7 @@ export async function listClients() {
       request: requestOf(organization),
       payment: paymentState({ billing, price }),
       paidUntil: billing?.paidUntil ?? null,
+      toCheck: claimsBy.get(id) ?? 0,
       paused: Boolean(billing?.pausedAt),
       aiOff: Boolean(billing?.disabled.includes("ai")),
       messages: sentBy.get(id) ?? 0,
@@ -125,7 +129,7 @@ export async function listClients() {
 export async function getClient({ organizationId }) {
   const organization = await findOrganization(organizationId);
   const since = monthStart();
-  const [plan, usage, credits, onboarding, keys, users, payments, changes, costs, numbers, instagram, lastLive, platform] =
+  const [plan, usage, credits, onboarding, keys, users, payments, changes, costs, numbers, instagram, lastLive, platform, toCheck] =
     await Promise.all([
       planFor(organizationId),
       getPlanUsage(organizationId),
@@ -160,6 +164,7 @@ export async function getClient({ organizationId }) {
         select: { createdAt: true },
       }),
       getPlatformSetting(),
+      countWaiting({ organizationId }),
     ]);
 
   const done = Object.fromEntries(onboarding.steps.map((step) => [step.id, step.done]));
@@ -175,6 +180,8 @@ export async function getClient({ organizationId }) {
     planPrice: plan.price,
     price: billing?.price ?? null,
     currency: platform.currency,
+    creditPrice: platform.creditPrice,
+    toCheck,
     paidUntil: billing?.paidUntil ?? null,
     payment: paymentState({ billing, price: plan.price }),
     limits: billing?.limits ?? {},
@@ -287,6 +294,23 @@ export async function removePayment({ organizationId, paymentId, req }) {
   return getClient({ organizationId });
 }
 
+/** Payments that businesses say they made. */
+export const getPaymentRequests = () => listPaymentRequests();
+
+export const getWaitingCount = async () => ({ waiting: await countWaiting() });
+
+export async function approveRequest({ id, data, req }) {
+  const payment = await approvePaymentRequest({ id, data, decidedBy: req.auth.user.email });
+  await audit(req, "payment_approved", payment.organizationId, { requestId: id, paymentId: payment.id, amount: payment.amount, kind: payment.kind });
+  return listPaymentRequests();
+}
+
+export async function rejectRequest({ id, data, req }) {
+  const request = await rejectPaymentRequest({ id, data, decidedBy: req.auth.user.email });
+  await audit(req, "payment_rejected", request.organizationId, { requestId: id });
+  return listPaymentRequests();
+}
+
 export async function adjustCredits({ organizationId, data, req }) {
   await findOrganization(organizationId);
   const amount = Number(data.amount);
@@ -309,15 +333,6 @@ export async function updateClientUser({ organizationId, userId, data, req }) {
   await prisma.user.update({ where: { id: user.id }, data: { isActive, sessionVersion: { increment: 1 } } });
   await audit(req, "user_updated", organizationId, { userId, isActive, signOut: data.signOut === true });
   return getClient({ organizationId });
-}
-
-export async function listPlans() {
-  const saved = new Map((await prisma.plan.findMany()).map((plan) => [plan.name, plan]));
-  return Object.entries(PLANS).map(([name, limits]) => ({
-    name,
-    price: saved.get(name)?.price ?? null,
-    limits: { ...limits, ...(saved.get(name)?.limits ?? {}) },
-  }));
 }
 
 export async function getPlatform() {
@@ -346,6 +361,10 @@ export async function updatePlan({ name, data, req }) {
 export async function updatePlatform({ data, req }) {
   const values = {};
   if (data.howToPay !== undefined) values.howToPay = asString(data.howToPay ?? "", "howToPay", { max: 2000 }) || null;
+  if (data.creditPrice !== undefined) {
+    values.creditPrice = asPrice(data.creditPrice);
+    if (values.creditPrice === 0) throw new ValidationError("A credit cannot cost 0. Leave it empty to stop selling credits.");
+  }
   if (data.currency !== undefined) {
     const currency = asString(data.currency, "currency", { required: true, max: 3 }).toUpperCase();
     if (!Intl.supportedValuesOf("currency").includes(currency)) throw new ValidationError("currency is not known");

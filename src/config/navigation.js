@@ -60,7 +60,7 @@ export const NAV_GROUPS = Object.freeze([
 /** Only for the people who run the whole service. The server checks this again. */
 export const OPERATOR_GROUP = Object.freeze({
   label: "Our service",
-  items: [{ label: "Admin", href: "/admin", icon: ShieldCheck }],
+  items: [{ label: "Admin", href: "/admin", icon: ShieldCheck, badge: "payments" }],
 });
 
 export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items));

@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 const FILTERS = {
   all: { label: "All", test: () => true },
   waiting: { label: "Waiting for approval", test: (client) => client.request },
+  check: { label: "Payment to check", test: (client) => client.toCheck > 0 },
   payment: { label: "Payment due", test: (client) => ["unpaid", "due_soon", "overdue"].includes(client.payment) },
   credits: { label: "Out of credits", test: (client) => client.creditsLeft === 0 },
 };
@@ -117,6 +118,7 @@ export default function ClientsPage() {
                       {client.request ? (
                         <StatusBadge tone="amber">Asked for {ACCOUNT_TYPE_NAMES[client.request]}</StatusBadge>
                       ) : null}
+                      {client.toCheck ? <StatusBadge tone="amber">Says they paid</StatusBadge> : null}
                       {client.paused ? <StatusBadge tone="red">Paused</StatusBadge> : null}
                       {client.aiOff ? <StatusBadge tone="amber">AI off</StatusBadge> : null}
                       {client.connected ? null : <StatusBadge>No number yet</StatusBadge>}

@@ -157,6 +157,7 @@ model Organization {
   instagramPosts    InstagramPost[]
   billing           OrganizationBilling?
   payments          Payment[]
+  paymentRequests   PaymentRequest[]
   creditEntries     CreditEntry[]
   aiUsage           AiUsage[]
 }
@@ -180,6 +181,8 @@ model PlatformSetting {
   id           Int      @id @default(1)
   currency     String   @default("INR")
   howToPay     String?
+  /// Price of one extra AI credit in the smallest unit. Null until decided.
+  creditPrice  Int?
   updatedAt    DateTime @updatedAt
 }
 
@@ -229,6 +232,39 @@ model Payment {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, paidAt])
+}
+
+/// A business says it has paid. It gives nothing until the operator approves it.
+model PaymentRequest {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// "plan" or "credits"
+  kind           String
+  plan           String?
+  months         Int?
+  amount         Int
+  currency       String
+  /// Credits this pays for, at the price of that moment.
+  credits        Int?
+  creditPrice    Int?
+  method         String
+  reference      String?
+  /// "pending", "approved", "rejected" or "cancelled"
+  status         String    @default("pending")
+  /// Why it was rejected, shown to the business.
+  reason         String?
+  /// Sent by the form, so pressing the button twice sends one request.
+  requestId      String    @unique
+  requestedBy    String
+  decidedBy      String?
+  decidedAt      DateTime?
+  paymentId      String?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([organizationId, createdAt])
 }
 
 /// Every change of a business's AI credits.

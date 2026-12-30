@@ -20,3 +20,8 @@ export const updatePlan = async (req, res) =>
 export const setOperator = async (req, res) =>
   ok(res, await operator.setOperator({ email: req.body?.email, isOperator: req.body?.isOperator === true, req }));
 export const testAi = async (_req, res) => ok(res, await operator.testPlatformAi());
+
+export const paymentRequests = async (_req, res) => ok(res, await operator.getPaymentRequests());
+export const paymentRequestCount = async (_req, res) => ok(res, await operator.getWaitingCount());
+export const approveRequest = async (req, res) => ok(res, await operator.approveRequest({ id: req.params.id, data: req.body ?? {}, req }));
+export const rejectRequest = async (req, res) => ok(res, await operator.rejectRequest({ id: req.params.id, data: req.body ?? {}, req }));

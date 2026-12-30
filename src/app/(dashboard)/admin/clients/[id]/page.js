@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 import { LIMIT_NAMES, METHOD_NAMES, PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
 import { api } from "@/lib/api";
+import { addMonths, creditsFor } from "@/lib/billing";
 import { formatPaidUntil, formatDate, formatRelative } from "@/lib/format";
 import { formatCost, formatMoney, fromMinor, toMinor } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
@@ -26,15 +27,6 @@ const FEATURES = {
   campaigns: { label: "Campaigns", hint: "Off: no messages to many people at once." },
 };
 const COST_KINDS = { chat: "Answers", hear: "Listening to voice messages", speak: "Speaking" };
-
-/** The day a month after the paid period ends, or after today. */
-function nextMonth(paidUntil) {
-  const from = paidUntil && new Date(paidUntil) > new Date() ? new Date(paidUntil) : new Date();
-  const next = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
-  const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-  next.setUTCDate(Math.min(from.getUTCDate(), lastDay));
-  return next.toISOString().slice(0, 10);
-}
 
 function Ready({ steps }) {
   const left = steps.filter((step) => !step.done).length;
@@ -129,16 +121,32 @@ function PlanAndType({ client, busy, save }) {
   );
 }
 
-function Payments({ client, busy, act }) {
-  const [kind, setKind] = useState("plan");
+function Payments({ client, busy, act, kind, setKind }) {
   const [plan, setPlan] = useState(client.plan === "trial" ? "starter" : client.plan);
-  const [amount, setAmount] = useState(client.plan === "trial" ? "" : fromMinor(client.planPrice, client.currency));
+  const planAmount = client.plan === "trial" ? "" : fromMinor(client.planPrice, client.currency);
+  const [amount, setAmount] = useState(kind === "plan" ? planAmount : "");
   const [method, setMethod] = useState("upi");
   const [reference, setReference] = useState("");
-  const [paidUntil, setPaidUntil] = useState(nextMonth(client.paidUntil));
+  const [paidUntil, setPaidUntil] = useState(addMonths(client.paidUntil));
   const [credits, setCredits] = useState("");
   // The same request sent twice is written down once.
   const [requestId] = useState(() => crypto.randomUUID());
+  const amountField = (
+    <Field id="pay-amount" label={`Amount (${client.currency})`}>
+      <Input
+        id="pay-amount"
+        required
+        inputMode="decimal"
+        pattern="[0-9,]+([.][0-9]{1,2})?"
+        title="An amount, such as 1999"
+        value={amount}
+        onChange={(event) => {
+          setAmount(event.target.value);
+          if (client.creditPrice) setCredits(String(creditsFor(toMinor(event.target.value, client.currency), client.creditPrice) || ""));
+        }}
+      />
+    </Field>
+  );
 
   return (
     <SectionCard
@@ -181,21 +189,18 @@ function Payments({ client, busy, act }) {
               </Field>
             </>
           ) : (
-            <Field id="pay-credits" label="Credits to add">
-              <Input id="pay-credits" type="number" min={1} required value={credits} onChange={(event) => setCredits(event.target.value)} />
-            </Field>
+            <>
+              {amountField}
+              <Field
+                id="pay-credits"
+                label="Credits to add"
+                hint={client.creditPrice ? `Worked out at ${formatMoney(client.creditPrice, client.currency)} each. You can change it.` : "Set a credit price in Plans and setup to fill this in for you."}
+              >
+                <Input id="pay-credits" type="number" min={1} required value={credits} onChange={(event) => setCredits(event.target.value)} />
+              </Field>
+            </>
           )}
-          <Field id="pay-amount" label={`Amount (${client.currency})`}>
-            <Input
-              id="pay-amount"
-              required
-              inputMode="decimal"
-              pattern="[0-9,]+([.][0-9]{1,2})?"
-              title="An amount, such as 1999"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-          </Field>
+          {kind === "plan" ? amountField : null}
           <Field id="pay-method" label="How">
             <Choice id="pay-method" value={method} onChange={setMethod} options={METHOD_NAMES} />
           </Field>
@@ -250,7 +255,7 @@ function Payments({ client, busy, act }) {
   );
 }
 
-function Credits({ client, busy, act }) {
+function Credits({ client, busy, act, sell }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const { monthly, used, extra, left } = client.credits;
@@ -264,7 +269,15 @@ function Credits({ client, busy, act }) {
     );
   }
   return (
-    <SectionCard title="AI credits" description="One credit is one AI answer. Monthly credits are used first, extra ones do not expire.">
+    <SectionCard
+      title="AI credits"
+      description="One credit is one AI answer. Monthly credits are used first, extra ones do not expire."
+      action={
+        <Button variant="outline" size="sm" onClick={sell}>
+          Add for money received
+        </Button>
+      }
+    >
       <dl className="grid grid-cols-3 gap-4">
         {[
           ["Left", left?.toLocaleString() ?? "No limit"],
@@ -290,7 +303,7 @@ function Credits({ client, busy, act }) {
           act(() => api.post(`/api/operator/clients/${client.id}/credits`, { amount: Number(amount), note }), "Credits changed");
         }}
       >
-        <Field id="credit-amount" label="Give or take credits">
+        <Field id="credit-amount" label="Give or take, no money">
           <Input id="credit-amount" type="number" required placeholder="100 or -100" value={amount} onChange={(event) => setAmount(event.target.value)} />
         </Field>
         <Field id="credit-note" label="Why">
@@ -482,6 +495,7 @@ export default function ClientPage() {
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [payKind, setPayKind] = useState("plan");
   const client = changed ?? data;
 
   /** Every change answers with the client as it is now. */
@@ -524,6 +538,16 @@ export default function ClientPage() {
         </p>
       </div>
       <ErrorAlert error={error} />
+      {client.toCheck ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+          <p className="text-sm">
+            <strong>They say they have paid.</strong> Check that the money arrived, then approve it.
+          </p>
+          <Button size="sm" asChild>
+            <Link href="/admin/payments">Check payment</Link>
+          </Button>
+        </div>
+      ) : null}
       {client.request ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
           <p className="text-sm">
@@ -540,8 +564,16 @@ export default function ClientPage() {
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-5">
           <PlanAndType key={fresh("plan")} {...shared} />
-          <Payments key={fresh("payments")} {...shared} />
-          <Credits key={fresh("credits")} {...shared} />
+          <Payments key={`${fresh("payments")}-${payKind}`} {...shared} kind={payKind} setKind={setPayKind} />
+          <Credits
+            key={fresh("credits")}
+            {...shared}
+            sell={() => {
+              setPayKind("credits");
+              // The form is drawn again for credits first.
+              setTimeout(() => document.getElementById("pay-amount")?.focus(), 50);
+            }}
+          />
           <People {...shared} />
         </div>
         <div className="space-y-5">

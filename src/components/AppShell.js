@@ -19,6 +19,7 @@ import { NAV_GROUPS, NAV_ITEMS, OPERATOR_GROUP, SUB_PAGES } from "@/config/navig
 import { OPERATOR } from "@/config/operator";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
+import { usePaymentsWaiting } from "@/lib/usePaymentsWaiting";
 import { Notifications, attentionItems } from "@/components/Notifications";
 import { Tour } from "@/components/onboarding/Tour";
 import { VerifyEmailNotice } from "@/components/VerifyEmailNotice";
@@ -164,7 +165,8 @@ export default function AppShell({ children }) {
 
   const navGroups = user?.isOperator ? [...NAV_GROUPS, OPERATOR_GROUP] : NAV_GROUPS;
   const isCurrent = (href) => pathname === href || pathname.startsWith(`${href}/`);
-  const unread = overview?.conversations?.unread ?? 0;
+  const paymentsWaiting = usePaymentsWaiting();
+  const badges = { unread: overview?.conversations?.unread ?? 0, payments: paymentsWaiting };
 
   const health = (() => {
     if (!channels) return { tone: "idle", text: "Checking channels" };
@@ -236,9 +238,9 @@ export default function AppShell({ children }) {
                             <span>{item.label}</span>
                           </Link>
                         </SidebarMenuButton>
-                        {item.badge === "unread" && unread > 0 ? (
+                        {badges[item.badge] > 0 ? (
                           <SidebarMenuBadge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                            {unread}
+                            {badges[item.badge]}
                           </SidebarMenuBadge>
                         ) : null}
                       </SidebarMenuItem>
@@ -325,7 +327,7 @@ export default function AppShell({ children }) {
               {health.text}
             </span>
 
-            <Notifications channels={channels} />
+            <Notifications channels={channels} paymentsWaiting={paymentsWaiting} />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

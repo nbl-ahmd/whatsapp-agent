@@ -97,6 +97,11 @@ under **Admin → Plans and setup**.
 npm run operator:set -- someone@example.com
 ```
 
+Until there is a payment gateway, clients pay outside the app and report it under
+**Settings → Plan and payments**. It gives them nothing until someone approves it
+under **Admin → Payments to check**. Set the price of one AI credit first; without
+it only plans can be paid for.
+
 An operator can change every business, so use a login that no client shares.
 Payments are only written down there; nothing charges a card. One AI credit is
 one answer on the server's own AI key. Costs are estimates from
