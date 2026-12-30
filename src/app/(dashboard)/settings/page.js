@@ -12,6 +12,7 @@ import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
 function TimeZone({ saved, isAdmin, reload }) {
@@ -66,6 +67,52 @@ function TimeZone({ saved, isAdmin, reload }) {
           Your AI uses this to know what &ldquo;today&rdquo; and &ldquo;tomorrow&rdquo; mean.
         </p>
       </form>
+    </SectionCard>
+  );
+}
+
+function WaitingEmails({ on, available, isAdmin, reload }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function flip(next) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch("/api/organizations", { waitingEmails: next });
+      toast.success(next ? "Switched on" : "Switched off");
+      reload();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SectionCard title="Email alerts" contentClassName="space-y-3">
+      <ErrorAlert error={error} />
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label htmlFor="waiting-emails">Email us when a customer is waiting</Label>
+          <p id="waiting-emails-hint" className="mt-1 text-sm text-muted-foreground">
+            If the AI passes a chat to your team and nobody replies within 5 minutes, everyone on your team gets one
+            email. It has the customer&apos;s name, the reason and a link to the chat, not their messages.
+          </p>
+        </div>
+        <Switch
+          id="waiting-emails"
+          aria-describedby="waiting-emails-hint"
+          checked={on}
+          disabled={!isAdmin || busy}
+          onCheckedChange={flip}
+        />
+      </div>
+      {available ? null : (
+        <p className="text-sm text-amber-700 dark:text-amber-300">
+          Email is not set up on this server yet, so no emails are sent for now.
+        </p>
+      )}
     </SectionCard>
   );
 }
@@ -220,6 +267,12 @@ export default function BusinessSettingsPage() {
       </SectionCard>
       <TimeZone
         saved={organization.data.organization.settings?.timezone ?? "Asia/Kolkata"}
+        isAdmin={isAdmin}
+        reload={organization.reload}
+      />
+      <WaitingEmails
+        on={organization.data.organization.settings?.waitingEmails !== false}
+        available={organization.data.emailEnabled}
         isAdmin={isAdmin}
         reload={organization.reload}
       />

@@ -104,4 +104,5 @@ export const QUEUE_TOPIC = Object.freeze({
   INSTAGRAM_PUBLISH: "instagram.publish",
   AUTOMATION_RUN: "automation.run",
   OUTBOUND_MESSAGE: "outbound.message",
+  WAITING_EMAIL: "waiting.email",
 });

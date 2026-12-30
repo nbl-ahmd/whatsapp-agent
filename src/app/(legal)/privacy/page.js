@@ -62,7 +62,9 @@ export default function PrivacyPage() {
           <strong>Hosting companies</strong>: Vercel for the website, Render for the server and Neon for the database.
         </li>
         <li>
-          <strong>Resend</strong>, which sends password and confirmation emails to business users.
+          <strong>Resend</strong>, which sends emails to business users: password and confirmation links, and alerts about
+          a waiting chat. An alert has the customer&apos;s name, or their phone number when there is no name, and a short reason. It never
+          includes the messages themselves.
         </li>
         <li>
           <strong>Services the business connects itself</strong>, such as its shop or customer system.

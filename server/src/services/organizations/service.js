@@ -142,6 +142,10 @@ export async function updateOrganization({ organizationId, data, req = null }) {
   if (!organization) throw new NotFoundError("Organization not found");
 
   const timezone = data.timezone === undefined ? undefined : asTimezone(data.timezone);
+  const changes = {
+    ...(timezone === undefined ? {} : { timezone }),
+    ...(data.waitingEmails === undefined ? {} : { waitingEmails: data.waitingEmails }),
+  };
   const updated = await prisma.$transaction(async (tx) => {
     // Locked, because the channel switches live in the same settings.
     await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
@@ -153,7 +157,7 @@ export async function updateOrganization({ organizationId, data, req = null }) {
       where: { id: organizationId },
       data: {
         name: data.name,
-        settings: timezone === undefined ? undefined : { ...(settings ?? {}), timezone },
+        settings: Object.keys(changes).length ? { ...(settings ?? {}), ...changes } : undefined,
       },
     });
   });

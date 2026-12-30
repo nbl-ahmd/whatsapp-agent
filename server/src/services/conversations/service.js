@@ -1,5 +1,7 @@
-import { CONVERSATION_MODE, CONVERSATION_STATUS } from "../../lib/constants.js";
+import { CONVERSATION_MODE, CONVERSATION_STATUS, QUEUE_TOPIC } from "../../lib/constants.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
+import { logger } from "../../lib/logger.js";
+import { queue } from "../../lib/queue.js";
 import { prisma } from "../../db/prisma.js";
 
 /**
@@ -39,6 +41,8 @@ export async function findOrCreateConversation({
 }
 
 const HANDOFF = "handoff";
+/** How long the team has to answer before they get an email. */
+export const WAITING_EMAIL_AFTER_MS = 5 * 60_000;
 // Older than this, a chat nobody closed is no longer someone waiting.
 const WAITING_DAYS = 7;
 
@@ -133,6 +137,26 @@ export async function listConversations({
   return [...recent, ...waiting.filter((conversation) => !shown.has(conversation.id))];
 }
 
+export const customerName = (contact) =>
+  contact.name || contact.profileName || (contact.waId ? `+${contact.waId}` : "Customer");
+
+/** Look at this hand-off again in a few minutes (see waitingEmail.js). */
+async function scheduleWaitingEmail({ organizationId, conversationId, at }) {
+  try {
+    await queue.enqueue(
+      QUEUE_TOPIC.WAITING_EMAIL,
+      { organizationId, conversationId, at },
+      {
+        dedupeKey: `waiting-email:${conversationId}:${at}`,
+        runAt: new Date(Date.parse(at) + WAITING_EMAIL_AFTER_MS),
+      },
+    );
+  } catch (error) {
+    // The hand-off matters more than the email about it.
+    logger.warn("Could not schedule the email about a waiting chat", { conversationId, error: error.message });
+  }
+}
+
 /** Chats a person has to answer: handed over by the AI, or written in since. */
 export async function listWaiting({ organizationId, take = 20 }) {
   const chats = await prisma.conversation.findMany({
@@ -160,7 +184,7 @@ export async function listWaiting({ organizationId, take = 20 }) {
     chats: waiting.slice(0, take).map((chat) => ({
       id: chat.id,
       channel: chat.channel,
-      name: chat.contact.name || chat.contact.profileName || (chat.contact.waId ? `+${chat.contact.waId}` : "Customer"),
+      name: customerName(chat.contact),
       reason: chat.variables?.[HANDOFF]?.reason ?? null,
       preview: chat.lastMessagePreview,
       at: chat.lastMessageAt,
@@ -195,7 +219,12 @@ export async function setConversationMode({ organizationId, conversationId, mode
   // This note stays until a person answers, takes over or gives the chat back.
   const { [HANDOFF]: waiting, ...variables } = conversation.variables ?? {};
   if (mode === CONVERSATION_MODE.HUMAN && !userId) {
-    data.variables = { ...variables, [HANDOFF]: { reason: String(reason ?? "Needs a person").slice(0, 200), at: new Date().toISOString() } };
+    // Asked for again while still waiting: the same hand-off, so the same start.
+    const since = conversation.mode === CONVERSATION_MODE.HUMAN ? waiting?.at : null;
+    const at = since ?? new Date().toISOString();
+    data.variables = { ...variables, [HANDOFF]: { reason: String(reason ?? "Needs a person").slice(0, 200), at } };
+    // First, so that stopping between the two never loses the email.
+    if (!since) await scheduleWaitingEmail({ organizationId, conversationId, at });
   } else if (waiting) {
     data.variables = variables;
   }

@@ -16,6 +16,7 @@ import { publishPost, resumePosts } from "../instagram/posts.js";
 import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
+import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
 import { sendToConversation, showRead } from "../messages/outbound.js";
 
@@ -204,6 +205,7 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.CAMPAIGN_START, startScheduledCampaign);
   queue.register(QUEUE_TOPIC.REMINDER_SEND, sendReminder);
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
+  queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
   queue.start();
   Promise.all([resumeCampaigns(), resumeReminders(), resumePosts()]).catch((error) =>
     logger.warn("Could not resume scheduled work", { error: error.message }),

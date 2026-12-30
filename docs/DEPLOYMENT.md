@@ -60,11 +60,14 @@ unreachable. Use `/health/ready` for the platform health check.
 
 `PORT` is injected by Render. Do not set it. `HOST` defaults to `0.0.0.0`.
 
-### Account emails (optional)
+### Emails (optional)
 
-Password reset and email verification use [Resend](https://resend.com). Verify
-a domain there, then set both values. Without them the app runs, but both
-features are off.
+Password reset, email verification and alerts about waiting chats use
+[Resend](https://resend.com). Verify a domain there, then set both values.
+Without them the app runs, but these features are off.
+
+A waiting-chat alert goes to the active team when the AI handed a chat over and
+nobody replied within 5 minutes. Each business can switch it off in Settings.
 
 | Variable | Notes |
 | --- | --- |

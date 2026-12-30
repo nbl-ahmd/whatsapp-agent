@@ -3,15 +3,16 @@ import { getOrganization, requestIncludedAi, requestManagedAccount, updateOrgani
 import { getOwnBilling } from "../services/billing/index.js";
 import { cancelPaymentRequest, createPaymentRequest } from "../services/billing/requests.js";
 import { tellOperators } from "../services/billing/notify.js";
+import { emailEnabled } from "../services/email/index.js";
 import { getPlanUsage } from "../services/plans/index.js";
 import { recordAudit } from "../lib/audit.js";
-import { asString } from "../lib/validate.js";
+import { asBoolean, asString } from "../lib/validate.js";
 import { ok } from "../utils/http.js";
 
 export async function show(req, res) {
   const organization = await getOrganization({ organizationId: req.auth.organizationId });
   const usage = await getPlanUsage(req.auth.organizationId);
-  return ok(res, { organization, usage });
+  return ok(res, { organization, usage, emailEnabled: emailEnabled() });
 }
 
 export async function billing(req, res) {
@@ -65,6 +66,7 @@ export async function update(req, res) {
     data: {
       name: req.body?.name === undefined ? undefined : asString(req.body.name, "name", { max: 120 }),
       timezone: req.body?.timezone,
+      waitingEmails: asBoolean(req.body?.waitingEmails, "waitingEmails"),
     },
     req,
   });

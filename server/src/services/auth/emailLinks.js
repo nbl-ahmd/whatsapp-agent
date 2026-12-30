@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, RateLimitError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { hashPassword } from "../../lib/password.js";
-import { emailEnabled, sendEmail } from "../email/index.js";
+import { appUrl, emailEnabled, sendEmail } from "../email/index.js";
 
 /**
  * Links sent by email: password reset and address verification. Each token is
@@ -32,16 +31,6 @@ const KINDS = {
 };
 
 const hash = (token) => createHash("sha256").update(token).digest("hex");
-
-/** Never taken from the request: a forged Host header must not aim the link. */
-function appUrl() {
-  const origin = env.frontendUrl
-    .split(",")
-    .map((value) => value.trim())
-    .find((value) => value && !value.includes("*"));
-  if (!origin) throw new Error("FRONTEND_URL needs a full address for email links");
-  return origin.replace(/\/+$/, "");
-}
 
 /** @returns {Promise<boolean>} false when this person was sent too many already */
 async function sendLink(user, purpose) {
