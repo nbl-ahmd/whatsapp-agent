@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { weSetUp } from "@/config/accountTypes";
 import { api } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
@@ -10,6 +11,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { CopyField } from "@/components/CopyField";
 import { SecretField } from "@/components/SecretField";
 import { HowTo } from "@/components/setup/HowTo";
+import { FullStepsToggle, WeDoThisNote } from "@/components/setup/WeDoThis";
 import { SetupStep } from "@/components/SetupStep";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -29,16 +31,19 @@ export function InstagramConnection() {
   const { isAdmin } = useAuth();
   const accounts = useResource("/api/instagram/accounts");
   const settings = useResource("/api/settings");
+  const onboarding = useResource("/api/organizations/onboarding");
+  const [technical, setTechnical] = useState(false);
   const [app, setApp] = useState({});
   const [newToken, setNewToken] = useState("");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
   if (accounts.error || settings.error) return <ErrorAlert error={accounts.error ?? settings.error} />;
-  if (!accounts.data || !settings.data) return <LoadingRows rows={4} />;
+  if (!accounts.data || !settings.data || (!onboarding.data && !onboarding.error)) return <LoadingRows rows={4} />;
 
   const { instagram, accountType } = settings.data;
   const managed = accountType === "managed";
+  const assisted = weSetUp(onboarding.data);
   const { configured, redirectUri, callbackUrl } = accounts.data;
   const list = accounts.data.accounts;
   const connected = list.some((account) => account.status === "connected");
@@ -144,7 +149,21 @@ export function InstagramConnection() {
         </SectionCard>
       ) : null}
 
-      {managed ? null : (
+      {assisted && !technical ? (
+        <WeDoThisNote
+          title={connected ? "We look after the connection" : "We connect Instagram for you"}
+          body={
+            connected
+              ? "Want to change something? Tell us, and we do it with you."
+              : "Tell us if you want Instagram too. You need a Business or Creator account, which is free."
+          }
+        >
+          {configured && !connected ? connectButton : null}
+        </WeDoThisNote>
+      ) : null}
+      {assisted ? <FullStepsToggle open={technical} onToggle={() => setTechnical(!technical)} /> : null}
+
+      {managed || (assisted && !technical) ? null : (
         <SectionCard
           title="Connect with your own Meta app"
           description="You need a free Meta developer account and an Instagram Business or Creator account."

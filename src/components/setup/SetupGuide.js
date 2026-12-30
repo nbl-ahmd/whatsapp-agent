@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Compass } from "lucide-react";
+import { weSetUp } from "@/config/accountTypes";
 import { BEFORE_CUSTOMERS, FIXES, KEY_LIST } from "@/config/setupGuide";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
+import { ClientGuide } from "@/components/setup/ClientGuide";
 import { HowTo } from "@/components/setup/HowTo";
+import { FullStepsToggle } from "@/components/setup/WeDoThis";
 import { SetupStep } from "@/components/SetupStep";
 import { AdminOnlyNote, ErrorAlert, LoadingRows, PageHeader, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -14,7 +18,8 @@ import { Progress } from "@/components/ui/progress";
 /**
  * The whole setup for a business that brings its own Meta app, in order. It
  * brings its own AI key too, unless our AI is included or asked for. Ticks come
- * from the server. It cannot see everything (a token that will expire, an app
+ * from the server. When we do the Meta side, the client sees ClientGuide first.
+ * It cannot see everything (a token that will expire, an app
  * that is not published), so a finished list still ends with checks to make.
  */
 
@@ -138,6 +143,7 @@ function buildSteps({ settings, numbers, webhook, onboarding, instagram, ourAi }
 
 export function SetupGuide() {
   const { isAdmin } = useAuth();
+  const [technical, setTechnical] = useState(false);
   const settings = useResource("/api/settings");
   const numbers = useResource("/api/whatsapp/numbers");
   const onboarding = useResource("/api/organizations/onboarding");
@@ -188,6 +194,27 @@ export function SetupGuide() {
     instagram: instagram.data.accounts,
     ourAi,
   });
+  const assisted = weSetUp(onboarding.data);
+  if (assisted && !technical) {
+    return (
+      <>
+        <PageHeader
+          title="Setup guide"
+          description="A few simple things from you. We do the technical part."
+          actions={
+            <Button variant="outline" size="sm" onClick={startTour}>
+              <Compass />
+              Tour the app
+            </Button>
+          }
+        />
+        <div className="max-w-3xl space-y-5">
+          <ClientGuide steps={steps} onShowSteps={() => setTechnical(true)} />
+        </div>
+      </>
+    );
+  }
+
   const required = steps.filter((step) => !step.optional);
   const finished = required.filter((step) => step.done).length;
   const next = required.find((step) => !step.done && !step.waiting);
@@ -209,6 +236,7 @@ export function SetupGuide() {
     <>
       {header}
       <div className="max-w-3xl space-y-5">
+        {assisted ? <FullStepsToggle open onToggle={() => setTechnical(false)} /> : null}
         <AdminOnlyNote isAdmin={isAdmin} />
 
         {started ? null : (

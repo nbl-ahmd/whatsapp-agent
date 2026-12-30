@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
+import { weSetUp } from "@/config/accountTypes";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
@@ -46,6 +47,22 @@ const STEPS = {
 const AI_WAITING = {
   title: "We switch on the AI for you",
   body: "You asked to use our AI. We check each request first. Carry on with the other steps.",
+};
+
+// When we do the Meta side, these two are ours.
+const OURS = {
+  connect: {
+    title: "We connect your number",
+    body: "There are a few things we need from you first.",
+    href: "/setup",
+    label: "See your part",
+  },
+  replies: {
+    title: "We switch on automatic replies",
+    body: "You can switch them off or on at any time.",
+    href: "/whatsapp",
+    label: "See replies",
+  },
 };
 
 /** Setup checklist. The server decides what is done, from what really works. */
@@ -97,7 +114,7 @@ export function GetStarted() {
           {data.steps.map((step) => {
             const waiting = step.id === "ai" && data.aiWaiting;
             const included = step.id === "ai" && data.accountType !== "byok";
-            const copy = waiting ? AI_WAITING : included ? { ...STEPS.ai, title: "AI included", body: "The last test failed. Test it again.", label: "Test it" } : STEPS[step.id];
+            const copy = waiting ? AI_WAITING : included ? { ...STEPS.ai, title: "AI included", body: "The last test failed. Test it again.", label: "Test it" } : ((weSetUp(data) && OURS[step.id]) || STEPS[step.id]);
             const current = step === next;
             return (
               <li key={step.id} className="flex items-center gap-3 px-4 py-3">

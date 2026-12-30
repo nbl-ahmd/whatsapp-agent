@@ -33,6 +33,27 @@ export const RETIRING_MODELS = {
 };
 
 export const GUIDES = {
+  clientPortfolio: {
+    title: "How to open it",
+    link: { href: "https://business.facebook.com", label: "Open Meta Business" },
+    steps: [
+      "Log in with your normal **Facebook** account.",
+      "Create a **business portfolio**: enter your business name, your name and your email.",
+      "Press **Create**, then confirm the email Meta sends you.",
+    ],
+    note: "Already have one for your Facebook page or adverts? Use that.",
+  },
+  clientInvite: {
+    title: "How to invite us",
+    link: META_BUSINESS,
+    steps: [
+      "Open **Settings**, then **People**.",
+      "Press **Invite people** and enter the email we sent you.",
+      "Choose **Full control**, so we can do the setup.",
+      "Send the invitation.",
+    ],
+    note: "The account stays yours, and you can remove us at any time. Never send anyone your password, not even us.",
+  },
   geminiKey: {
     title: "How to get a Google Gemini key",
     link: { href: "https://aistudio.google.com/apikey", label: "Open Google AI Studio" },
@@ -190,6 +211,14 @@ export const BEFORE_CUSTOMERS = {
   ownAiCheck: "Billing is on at your AI provider.",
   guides: ["realNumber", "permanentToken", "publish"],
 };
+
+/** What a client has ready when we do the Meta side for them. */
+export const CLIENT_NEEDS = [
+  ["Your Facebook account", "The normal one you log in with."],
+  ["A phone number", "One that is not on WhatsApp. A new SIM is best."],
+  ["A bank card", "Meta charges you directly for messages."],
+  ["A link to your privacy policy", "Meta asks for it. No website? Tell us before the call."],
+];
 
 /** What each saved key is, how long it lasts and where to change it. */
 export const KEY_LIST = [
