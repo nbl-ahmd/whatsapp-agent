@@ -98,12 +98,20 @@ export async function recordPayment({ organizationId, data, recordedBy, tx = nul
   }
 
   const apply = async (tx) => {
+      // One plan payment at a time, so the second sees the date the first one set.
+      await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
       const organization = await tx.organization.findUnique({ where: { id: organizationId }, include: { billing: true } });
       if (!organization) throw new NotFoundError("Business not found");
+      const current = { plan: planName(organization.plan), paidUntil: organization.billing?.paidUntil ?? null, price: organization.billing?.price ?? null };
+      if (plan && data.currentPaidUntil !== undefined && (current.paidUntil?.toISOString() ?? null) !== data.currentPaidUntil) {
+        throw new ConflictError("This client's paid date has changed. Reload the page and check the new date.");
+      }
+      // An agreed price belongs to the plan it was agreed for.
+      const endsPrice = Boolean(plan) && current.price !== null && current.plan !== "trial" && current.plan !== plan;
       const payment = await tx.payment.create({
         data: {
           organizationId, kind, amount, currency, method, reference, plan, paidUntil, credits, requestId, recordedBy, paidAt,
-          before: plan ? { plan: organization.plan, paidUntil: organization.billing?.paidUntil ?? null } : undefined,
+          before: plan ? { plan: organization.plan, paidUntil: current.paidUntil, ...(endsPrice ? { price: current.price } : {}) } : undefined,
         },
       });
       if (plan) {
@@ -111,7 +119,7 @@ export async function recordPayment({ organizationId, data, recordedBy, tx = nul
         await tx.organizationBilling.upsert({
           where: { organizationId },
           create: { organizationId, paidUntil },
-          update: { paidUntil },
+          update: { paidUntil, ...(endsPrice ? { price: null } : {}) },
         });
       } else {
         await changeCredits({ organizationId, amount: credits, kind: "topup", note: reference, tx });
@@ -150,6 +158,9 @@ export async function voidPayment({ organizationId, paymentId }) {
       await tx.organizationBilling.update({ where: { organizationId }, data: { paidUntil: paidUntil ? new Date(paidUntil) : null } });
       if (current.plan === payment.plan) {
         await tx.organization.update({ where: { id: organizationId }, data: { plan: planName(payment.before?.plan) } });
+        if (payment.before?.price !== undefined && current.billing.price === null) {
+          await tx.organizationBilling.update({ where: { organizationId }, data: { price: payment.before.price } });
+        }
       }
     }
   });

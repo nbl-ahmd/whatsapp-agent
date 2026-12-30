@@ -365,6 +365,58 @@ test("a business reports a payment, and nothing changes until it is approved", a
   }
 });
 
+test("paid time and agreed prices stay with the plan they were for", async () => {
+  const saved = await prisma.plan.findMany();
+  const platform = await prisma.platformSetting.findUnique({ where: { id: 1 } });
+  try {
+    await admin("/plans/starter", { method: "PATCH", body: { price: 199900 } });
+    await admin("/plans/growth", { method: "PATCH", body: { price: 499900 } });
+    await admin("/platform", { method: "PATCH", body: { creditPrice: 50 } });
+    const { id, token } = await signUp("mover");
+    const own = async () => (await call("/api/organizations/billing", { token })).data;
+    const setup = (body) => admin(`/clients/${id}`, { method: "PATCH", body });
+    const price = (data, plan) => data.pay.plans.find(({ name }) => name === plan)?.price;
+
+    await setup({ accountType: "ai_included", price: 99900 });
+    assert.equal(price(await own(), "trial"), undefined, "the trial is never sold");
+    await setup({ plan: "starter" });
+    assert.equal(price(await own(), "starter"), 99900);
+    assert.equal(price(await own(), "growth"), 499900);
+
+    // Two payments that wait at once: the second must see the date the first one set.
+    for (const index of [1, 2]) {
+      const body = { kind: "plan", plan: "starter", months: 1, method: "upi", reference: `M${run}${index}`, requestId: `${run}-m${index}` };
+      assert.equal((await call("/api/organizations/billing/requests", { token, method: "POST", body })).status, 200);
+    }
+    const [first, second] = (await admin("/payment-requests")).data.waiting.filter((entry) => entry.organizationId === id);
+    const approve = (request, body) => admin(`/payment-requests/${request.id}/approve`, { method: "POST", body });
+    const fromOldPage = { paidUntil: "2099-01-30", currentPaidUntil: null };
+    const both = await Promise.all([approve(first, fromOldPage), approve(second, fromOldPage)]);
+    assert.deepEqual(both.map(({ status }) => status).sort(), [200, 409], "an old date is never used twice");
+    const left = (await admin("/payment-requests")).data.waiting.find((entry) => entry.organizationId === id);
+    assert.equal(left.paidUntil, "2099-01-30T23:59:59.000Z");
+    assert.equal((await approve(left, { paidUntil: "2099-02-28", currentPaidUntil: left.paidUntil })).status, 200);
+
+    // Moving up ends the old agreed price, and removing the payment brings it back.
+    const up = { kind: "plan", plan: "growth", amount: 499900, method: "upi", paidUntil: "2099-03-01" };
+    const { data } = await admin(`/clients/${id}/payments`, { method: "POST", body: up });
+    assert.equal(data.price, null);
+    assert.equal(price(await own(), "growth"), 499900);
+    const payment = data.payments.find((entry) => entry.plan === "growth");
+    const undone = await admin(`/clients/${id}/payments/${payment.id}`, { method: "DELETE" });
+    assert.deepEqual([undone.data.plan, undone.data.price], ["starter", 99900]);
+
+    assert.equal((await own()).pay.creditPrice, 50);
+    await setup({ limits: { aiCredits: null } });
+    assert.equal((await own()).pay.creditPrice, null, "nothing to buy without a limit");
+  } finally {
+    await prisma.plan.deleteMany();
+    await prisma.plan.createMany({ data: saved });
+    await prisma.platformSetting.deleteMany();
+    if (platform) await prisma.platformSetting.create({ data: platform });
+  }
+});
+
 test("limits, switches and pause take effect, and a person can always reply", async () => {
   const { id } = await signUp("limits");
   const say = await chatWith(id, "72");

@@ -135,7 +135,7 @@ export function Pay({ data, onDone }) {
   if (!canPay && !data.requests.length) return null;
 
   async function cancel(request) {
-    if (!window.confirm("Cancel this? Do it only if you have not paid. If you have, we will still check it.")) return;
+    if (!window.confirm("Cancel this? If you have paid, keep it, so we can check it.")) return;
     setCancelling(true);
     try {
       onDone(await api.del(`/api/organizations/billing/requests/${request.id}`));

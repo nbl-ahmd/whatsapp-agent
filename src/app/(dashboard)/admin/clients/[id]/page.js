@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 import { LIMIT_NAMES, METHOD_NAMES, PAYMENT_STATES, PLAN_NAMES } from "@/config/plans";
 import { api } from "@/lib/api";
-import { addMonths, creditsFor } from "@/lib/billing";
+import { creditsFor, suggestUntil } from "@/lib/billing";
 import { formatPaidUntil, formatDate, formatRelative } from "@/lib/format";
 import { formatCost, formatMoney, fromMinor, toMinor } from "@/lib/money";
 import { useResource } from "@/lib/useResource";
@@ -89,7 +89,7 @@ function PlanAndType({ client, busy, save }) {
           <Field id="client-plan" label="Plan">
             <Choice id="client-plan" value={plan} onChange={setPlan} options={PLAN_NAMES} />
           </Field>
-          <Field id="client-price" label={`Agreed price (${client.currency})`}>
+          <Field id="client-price" label={`Agreed price (${client.currency})`} hint="For the plan chosen here">
             <Input
               id="client-price"
               inputMode="decimal"
@@ -127,7 +127,9 @@ function Payments({ client, busy, act, kind, setKind }) {
   const [amount, setAmount] = useState(kind === "plan" ? planAmount : "");
   const [method, setMethod] = useState("upi");
   const [reference, setReference] = useState("");
-  const [paidUntil, setPaidUntil] = useState(addMonths(client.paidUntil));
+  const [chosenUntil, setPaidUntil] = useState(null);
+  const suggested = suggestUntil({ plan, currentPlan: client.plan, paidUntil: client.paidUntil });
+  const paidUntil = chosenUntil ?? suggested;
   const [credits, setCredits] = useState("");
   // The same request sent twice is written down once.
   const [requestId] = useState(() => crypto.randomUUID());
@@ -166,7 +168,7 @@ function Payments({ client, busy, act, kind, setKind }) {
                 method,
                 reference,
                 requestId,
-                ...(kind === "plan" ? { plan, paidUntil } : { credits: Number(credits) }),
+                ...(kind === "plan" ? { plan, paidUntil, currentPaidUntil: client.paidUntil } : { credits: Number(credits) }),
               }),
             "Payment recorded",
           );
@@ -184,7 +186,7 @@ function Payments({ client, busy, act, kind, setKind }) {
               <Field id="pay-plan" label="Plan">
                 <Choice id="pay-plan" value={plan} onChange={setPlan} options={PLAN_NAMES} />
               </Field>
-              <Field id="pay-until" label="Paid until">
+              <Field id="pay-until" label="Paid until" hint={suggested ? undefined : `Still has ${PLAN_NAMES[client.plan]} time left. Choose the date yourself.`}>
                 <Input id="pay-until" type="date" required value={paidUntil} onChange={(event) => setPaidUntil(event.target.value)} />
               </Field>
             </>

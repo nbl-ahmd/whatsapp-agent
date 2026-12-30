@@ -6,7 +6,7 @@ import { CircleCheck } from "lucide-react";
 import { toast } from "sonner";
 import { METHOD_NAMES, PLAN_NAMES } from "@/config/plans";
 import { api } from "@/lib/api";
-import { addMonths, creditsFor } from "@/lib/billing";
+import { creditsFor, suggestUntil } from "@/lib/billing";
 import { formatDate, formatPaidUntil, formatRelative } from "@/lib/format";
 import { formatMoney, fromMinor, toMinor } from "@/lib/money";
 import { paymentsWaitingChanged } from "@/lib/usePaymentsWaiting";
@@ -25,7 +25,9 @@ function Waiting({ request, onDone }) {
   const [amount, setAmount] = useState(fromMinor(request.amount, request.currency));
   const [credits, setCredits] = useState(String(request.credits ?? ""));
   const [plan, setPlan] = useState(request.plan);
-  const [paidUntil, setPaidUntil] = useState(addMonths(request.paidUntil, request.months ?? 1));
+  const [chosenUntil, setPaidUntil] = useState(null);
+  const suggested = suggestUntil({ plan, currentPlan: request.clientPlan, paidUntil: request.paidUntil, months: request.months ?? 1 });
+  const paidUntil = chosenUntil ?? suggested;
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,7 +118,7 @@ function Waiting({ request, onDone }) {
                 "approve",
                 {
                   amount: toMinor(amount, request.currency),
-                  ...(request.kind === "plan" ? { plan, paidUntil } : { credits: Number(credits) }),
+                  ...(request.kind === "plan" ? { plan, paidUntil, currentPaidUntil: request.paidUntil } : { credits: Number(credits) }),
                 },
                 `Approved for ${request.client}`,
               );
@@ -142,7 +144,7 @@ function Waiting({ request, onDone }) {
                   <Field id={id("plan")} label="Plan">
                     <Choice id={id("plan")} value={plan} onChange={setPlan} options={PLAN_NAMES} />
                   </Field>
-                  <Field id={id("until")} label="Paid until" hint={request.paidUntil ? `Now ${formatPaidUntil(request.paidUntil)}` : undefined}>
+                  <Field id={id("until")} label="Paid until" hint={request.paidUntil ? `Now ${PLAN_NAMES[request.clientPlan]} until ${formatPaidUntil(request.paidUntil)}` : undefined}>
                     <Input id={id("until")} type="date" required value={paidUntil} onChange={(event) => setPaidUntil(event.target.value)} />
                   </Field>
                 </>
@@ -152,6 +154,12 @@ function Waiting({ request, onDone }) {
                 </Field>
               )}
             </div>
+            {request.kind === "plan" && !suggested ? (
+              <p className="text-sm">
+                They still have paid time on {PLAN_NAMES[request.clientPlan]}, at another price. Choose the new end date yourself. A
+                price you agreed for the old plan ends.
+              </p>
+            ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setRejecting(true)}>
                 Reject
@@ -180,7 +188,7 @@ export default function PaymentsPage() {
         Clients who say they have paid. Look in your bank or UPI app first. Nothing changes for them until you approve.
       </p>
       {data.waiting.length ? (
-        data.waiting.map((request) => <Waiting key={request.id} request={request} onDone={setChanged} />)
+        data.waiting.map((request) => <Waiting key={`${request.id}-${request.clientPlan}-${request.paidUntil}`} request={request} onDone={setChanged} />)
       ) : (
         <EmptyState icon={CircleCheck} title="Nothing to check" description="Payments that clients report show up here." />
       )}

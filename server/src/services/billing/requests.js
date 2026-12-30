@@ -1,7 +1,7 @@
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { asEnum, asInt, asString } from "../../lib/validate.js";
-import { listPlans, planFor } from "../plans/index.js";
+import { listPlans, planFor, planName } from "../plans/index.js";
 import { MAX_AMOUNT, METHODS, creditsFor, getPlatformSetting, recordPayment } from "./index.js";
 
 /**
@@ -28,8 +28,9 @@ export async function getPayOptions(organizationId) {
     // The agreed price is for the plan they are on.
     plans: plans
       .map(({ name, price }) => ({ name, price: name === own.name ? own.price : price }))
-      .filter(({ price }) => price > 0),
-    creditPrice: organization.accountType === "byok" ? null : platform.creditPrice,
+      .filter(({ name, price }) => name !== "trial" && price > 0),
+    // Without a monthly limit, extra credits would be paid for and never used.
+    creditPrice: organization.accountType === "byok" || own.limits.aiCredits === null ? null : platform.creditPrice,
     currency: platform.currency,
   };
 }
@@ -132,7 +133,7 @@ export async function listPaymentRequests() {
   const shape = ({ organization, requestId: _requestId, ...request }) => ({
     ...request,
     client: organization.name,
-    clientPlan: organization.plan,
+    clientPlan: planName(organization.plan),
     ownKey: organization.accountType === "byok",
     paidUntil: organization.billing?.paidUntil ?? null,
     seenBefore: again.has(request.id),
@@ -158,6 +159,7 @@ export async function approvePaymentRequest({ id, data, decidedBy }) {
         amount: data.amount ?? request.amount,
         credits: data.credits,
         paidUntil: data.paidUntil,
+        currentPaidUntil: data.currentPaidUntil,
         method: request.method,
         reference: request.reference,
         paidAt: request.createdAt.toISOString(),

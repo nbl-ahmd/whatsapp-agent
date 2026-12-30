@@ -9,3 +9,12 @@ export function addMonths(paidUntil, months = 1) {
 
 /** Whole credits that an amount buys. The server works this out again. */
 export const creditsFor = (amount, creditPrice) => (creditPrice && amount > 0 ? Math.floor(amount / creditPrice) : 0);
+
+/**
+ * The end date to suggest for a plan payment. Empty when they move to another plan
+ * with time left: that time was paid at another price, so a person must decide.
+ */
+export function suggestUntil({ plan, currentPlan, paidUntil, months = 1 }) {
+  const timeLeft = paidUntil && new Date(paidUntil) > new Date();
+  return timeLeft && plan !== currentPlan ? "" : addMonths(paidUntil, months);
+}
