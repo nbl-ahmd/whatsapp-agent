@@ -26,6 +26,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ACCEPTED_FILES, prepareAttachment } from "@/lib/attachments";
 import { useResource } from "@/lib/useResource";
@@ -69,6 +70,7 @@ import {
 const NO_MESSAGES = [];
 const LIST_STEP = 100;
 const THREAD_STEP = 80;
+const CAPTION_MAX = 1024; // WhatsApp's own limit
 const MOST = 500; // the API returns no more than this in one go
 
 function useDebounced(value, delayMs = 300) {
@@ -210,6 +212,8 @@ function Inbox() {
   const filePicker = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Apart from `error`: the thread reloads every few seconds and may clear only its own.
+  const [threadError, setThreadError] = useState(null);
   const threadRef = useRef(null);
   const stickToBottom = useRef(true);
   const openChat = useRef(null);
@@ -234,6 +238,7 @@ function Inbox() {
     setAttachment(null);
     setThreadLimit(THREAD_STEP);
     setError(null);
+    setThreadError(null);
     setSelectedId(conversationId);
   }
 
@@ -312,10 +317,10 @@ function Inbox() {
         setDetail(detailResult.conversation);
         setMessages(messagesResult.messages ?? []);
         setMessagesFor(conversationId);
-        setError(null);
+        setThreadError(null);
       })
       .catch((caught) => {
-        if (openChat.current === conversationId) setError(caught?.message ?? "Could not open that conversation");
+        if (openChat.current === conversationId) setThreadError(caught?.message ?? "Could not open that conversation");
       });
   }, [threadLimit]);
 
@@ -463,8 +468,15 @@ function Inbox() {
       }
     }
 
+    // Checked before a large file is uploaded for nothing.
+    if (hasFile && text.length > CAPTION_MAX) {
+      setError(`A caption must be at most ${CAPTION_MAX} characters`);
+      return;
+    }
+
     setBusy(true);
     setError(null);
+    let handedOver = false; // from here on the customer may have it
     try {
       let upload = attachment?.upload;
       if (hasFile && !upload) {
@@ -496,6 +508,7 @@ function Inbox() {
       if (pendingSend.current?.signature !== signature) {
         pendingSend.current = { signature, id: crypto.randomUUID() };
       }
+      handedOver = true;
       const result = await api.post(`/api/conversations/${activeId}/messages`, {
         ...payload,
         clientMessageId: pendingSend.current.id,
@@ -519,7 +532,16 @@ function Inbox() {
       // The upload itself may be what was refused, so the next try starts afresh.
       if (caught?.status === 400) setAttachment((current) => (current?.upload ? { ...current, upload: null } : current));
       const reason = caught?.message ?? "The message did not send";
-      setError(openChat.current === activeId ? reason : `Not sent to ${personName(selectedContact)}: ${reason}`);
+      if (openChat.current === activeId) setError(reason);
+      else {
+        // They have moved on, and the file with them: say it where they are, until they close it.
+        const who = personName(selectedContact);
+        const refused = !handedOver || (caught?.code && caught.status >= 400 && caught.status < 500 && caught.status !== 409);
+        toast.error(
+          refused ? `Not sent to ${who}. ${reason}` : `We could not confirm your message to ${who}. Check that chat before sending it again.`,
+          { duration: Infinity, closeButton: true },
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -863,7 +885,7 @@ function Inbox() {
                     <ArrowLeft className="size-5" />
                   </Button>
                   <p className="py-4 text-sm text-muted-foreground" role="status">
-                    {error ?? "Opening the chat…"}
+                    {error ?? threadError ?? "Opening the chat…"}
                   </p>
                 </header>
               </>
@@ -918,11 +940,19 @@ function Inbox() {
                   </div>
                 </header>
 
-                {error ? (
+                {error || threadError ? (
                   <div className="flex items-center gap-2 border-b bg-rose-50 px-4 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
                     <CircleAlert className="size-4" />
-                    {error}
-                    <button type="button" className="ml-auto" onClick={() => setError(null)} aria-label="Dismiss">
+                    {error ?? threadError}
+                    <button
+                      type="button"
+                      className="ml-auto"
+                      onClick={() => {
+                        setError(null);
+                        setThreadError(null);
+                      }}
+                      aria-label="Dismiss"
+                    >
                       <X className="size-4" />
                     </button>
                   </div>
@@ -1110,7 +1140,7 @@ function Inbox() {
                       <Textarea
                         aria-label={attachment ? "Caption" : `Reply to ${personName(selectedContact)}`}
                         value={draft}
-                        maxLength={attachment ? 1024 : undefined}
+                        maxLength={attachment ? CAPTION_MAX : undefined}
                         onChange={(event) => setDraft(event.target.value)}
                         onKeyDown={(event) => {
                           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
