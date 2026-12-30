@@ -1,6 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { ExternalServiceError } from "../../lib/errors.js";
 import { encodeOggOpus } from "../../lib/oggOpus.js";
+import { recordAiUsage } from "../billing/usage.js";
 
 /**
  * Text to speech. Google only for now: its speech models work with the same key
@@ -72,7 +73,16 @@ export async function requestSpeech({ text, config, model, timeoutMs }) {
     .flatMap((step) => step.content ?? [])
     .findLast((part) => part.type === "audio" && part.data);
   if (!audio) throw new ExternalServiceError("The speech service returned no audio");
-  return Buffer.from(audio.data, "base64");
+  const pcm = Buffer.from(audio.data, "base64");
+  await recordAiUsage({
+    config,
+    kind: "speak",
+    model,
+    // Close enough for the cheap side; the audio is 25 tokens a second.
+    inputTokens: Math.ceil(text.length / 2),
+    outputTokens: Math.ceil((pcm.length / 2 / SAMPLE_RATE) * 25),
+  });
+  return pcm;
 }
 
 /**

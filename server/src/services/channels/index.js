@@ -1,3 +1,5 @@
+import { getCredits } from "../billing/credits.js";
+import { isSwitchedOff } from "../plans/index.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { CHANNEL } from "../../lib/constants.js";
@@ -104,6 +106,7 @@ export async function getChannelOverview({ organizationId }) {
     prisma.aIAgent.count({ where: { organizationId, isActive: true } }),
   ]);
 
+  const credits = ai.modelFixed ? await getCredits(organizationId) : null;
   const waitingOn = (channel) => waiting.find((row) => row.channel === channel)?._count._all ?? 0;
   const rulesOn = (channel) =>
     rules.filter(
@@ -116,6 +119,9 @@ export async function getChannelOverview({ organizationId }) {
       // Asked for our AI, not switched on yet: nothing the business can do about it.
       waiting: !ai.ready && organization?.accountType === "byok" && Boolean(organization.settings?.aiRequestedAt),
       activeAgent: activeAgents > 0,
+      // Switched off by the operator, or out of credits: the AI does not answer.
+      switchedOff: await isSwitchedOff(organizationId, "ai"),
+      credits: credits && { left: credits.left, low: credits.low },
       canSpeak: canSpeak(ai),
     },
     whatsapp: {

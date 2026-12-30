@@ -3,6 +3,7 @@ import authRouter from "./auth.js";
 import automationsRouter from "./automations.js";
 import bookingsRouter from "./bookings.js";
 import campaignsRouter from "./campaigns.js";
+import operatorRouter from "./operator.js";
 import otpRouter from "./otp.js";
 import channelsRouter from "./channels.js";
 import contactsRouter from "./contacts.js";
@@ -29,6 +30,7 @@ export function registerRoutes(app) {
 
   app.use("/api/auth", authRouter);
   app.use("/api/organizations", organizationsRouter);
+  app.use("/api/operator", operatorRouter);
   app.use("/api/settings", settingsRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/channels", channelsRouter);

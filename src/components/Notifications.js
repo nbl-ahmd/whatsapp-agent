@@ -29,6 +29,13 @@ export function attentionItems(channels) {
       items.push({ id: `${channel}-ai`, text: `AI replies are on for ${name}, but ${channels.ai.waiting ? "we still have to switch on the AI" : "there is no AI key"}`, href: "/settings/ai" });
     }
   }
+  const { credits, switchedOff } = channels.ai;
+  if (credits?.left === 0) {
+    items.push({ id: "credits", text: "Your AI credits are used up, so new chats go to your team", href: "/settings/billing" });
+  } else if (credits?.low) {
+    items.push({ id: "credits", text: `Only ${credits.left} AI credits left`, href: "/settings/billing" });
+  }
+  if (switchedOff) items.push({ id: "switched-off", text: "AI replies are switched off for your account. Contact us", href: "/settings/billing" });
   return items;
 }
 

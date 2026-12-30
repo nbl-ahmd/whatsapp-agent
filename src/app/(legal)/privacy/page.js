@@ -37,6 +37,7 @@ export default function PrivacyPage() {
         <li>Name, email address, role and a protected (hashed) password</li>
         <li>Connected WhatsApp numbers and Instagram accounts, and keys for Meta, AI and other services, encrypted</li>
         <li>Settings, automatic replies and the knowledge the business writes for its AI</li>
+        <li>Your plan and payments: amount, date, method and reference number, but never card or bank details</li>
         <li>A log of important actions, with IP address and browser type, for security</li>
       </ul>
 

@@ -159,7 +159,8 @@ export async function getMetaConfig({ organizationId }) {
 /** Effective AI configuration: the organization's own, or the platform's when it is included. */
 export async function getAiConfig({ organizationId }) {
   const { row, aiIncluded } = await getRow(organizationId);
-  return buildAiConfig(row, aiIncluded);
+  // The business is named so that what our key costs can be written down.
+  return { ...buildAiConfig(row, aiIncluded), organizationId };
 }
 
 /** The Meta app this organization connects Instagram through. */

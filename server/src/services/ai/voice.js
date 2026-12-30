@@ -3,7 +3,8 @@ import { ExternalServiceError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../db/prisma.js";
 import { getChannelSwitches } from "../channels/index.js";
-import { assertWithinPlan } from "../plans/index.js";
+import { hasCredits } from "../billing/credits.js";
+import { assertWithinPlan, isSwitchedOff } from "../plans/index.js";
 import { getAiConfig } from "../settings/index.js";
 import { openMessageMedia } from "../whatsapp/media.js";
 import { transcribe } from "./transcribe.js";
@@ -80,6 +81,8 @@ export async function hearVoiceMessage({ organizationId, messageId }) {
       prisma.aIAgent.findFirst({ where: { organizationId, isActive: true }, orderBy: { createdAt: "asc" } }),
     ]);
     if (!config.ready || !switches.ai || !agent) return null;
+    if (await isSwitchedOff(organizationId, "ai")) return null;
+    if (!(await hasCredits({ organizationId, config }))) return null;
     await assertWithinPlan(organizationId, "monthlyMessages");
 
     const { audio, contentType } = await download({ organizationId, message });

@@ -62,8 +62,8 @@ export default function TermsPage() {
 
       <h2>Price</h2>
       <p>
-        We do not charge for accounts today. If we introduce a price, we will show it first, and you will only pay if
-        you agree to it.
+        An account has a price only if we have agreed one with you. We tell you the price, what it covers and for how
+        long before you pay, and your account shows what you have paid. We do not take money from you automatically.
       </p>
 
       <h2>Ending</h2>

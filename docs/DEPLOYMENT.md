@@ -86,6 +86,22 @@ npm run data:delete -- org business-slug
 
 The operator's name and contact address are in `src/config/operator.js`.
 
+### Admin: clients, plans, payments and AI credits
+
+People who run the service see **Admin** in the menu. It approves AI, changes
+plans, limits and switches, records payments and shows what the AI costs. Give
+the first person access with `DATABASE_URL` set, in `server`; they add others
+under **Admin → Plans and setup**.
+
+```bash
+npm run operator:set -- someone@example.com
+```
+
+An operator can change every business, so use a login that no client shares.
+Payments are only written down there; nothing charges a card. One AI credit is
+one answer on the server's own AI key. Costs are estimates from
+`server/src/services/billing/prices.js`; update it when the AI model changes.
+
 ### WhatsApp / AI
 
 These can be set as environment variables, or per organization in

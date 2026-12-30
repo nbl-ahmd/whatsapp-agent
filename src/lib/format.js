@@ -31,6 +31,12 @@ export function formatDay(value) {
   return date.toLocaleDateString([], { month: "short", day: "2-digit" });
 }
 
+/** A day that must not be misread, such as when a payment is due: "31 Jan 2027". */
+export function formatDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
 export function formatRelative(value) {
   if (!value) return "—";
   const minutes = (Date.now() - new Date(value).getTime()) / 60000;

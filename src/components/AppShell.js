@@ -15,7 +15,7 @@ import {
   Settings as SettingsIcon,
   UserRound,
 } from "lucide-react";
-import { NAV_GROUPS, NAV_ITEMS, SUB_PAGES } from "@/config/navigation";
+import { NAV_GROUPS, NAV_ITEMS, OPERATOR_GROUP, SUB_PAGES } from "@/config/navigation";
 import { OPERATOR } from "@/config/operator";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
@@ -162,6 +162,7 @@ export default function AppShell({ children }) {
     setTourOpen(false);
   };
 
+  const navGroups = user?.isOperator ? [...NAV_GROUPS, OPERATOR_GROUP] : NAV_GROUPS;
   const isCurrent = (href) => pathname === href || pathname.startsWith(`${href}/`);
   const unread = overview?.conversations?.unread ?? 0;
 
@@ -219,7 +220,7 @@ export default function AppShell({ children }) {
         </SidebarHeader>
 
         <SidebarContent>
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <SidebarGroup key={group.label}>
               <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
               <SidebarGroupContent>
@@ -402,7 +403,7 @@ export default function AppShell({ children }) {
         <CommandList>
           <CommandEmpty>No matching page.</CommandEmpty>
           <CommandGroup heading="Pages">
-            {[...NAV_ITEMS, ...SUB_PAGES].map((item) => {
+            {[...NAV_ITEMS, ...(user?.isOperator ? OPERATOR_GROUP.items : []), ...SUB_PAGES].map((item) => {
               const Icon = item.icon;
               return (
                 <CommandItem key={item.href} value={item.label} onSelect={() => go(item.href)}>

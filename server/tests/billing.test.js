@@ -1,0 +1,314 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { after, before, test } from "node:test";
+
+// A stand-in for the AI company, so that no real key or money is involved.
+let asked = 0;
+const ai = createServer((req, res) => {
+  asked += 1;
+  req.resume();
+  res.setHeader("content-type", "application/json");
+  res.end(
+    JSON.stringify({
+      choices: [{ message: { content: "We open at nine." } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1100 },
+    }),
+  );
+});
+await new Promise((done) => ai.listen(0, "127.0.0.1", done));
+process.env.AI_PROVIDER = "openai";
+process.env.AI_API_KEY = "test-key";
+process.env.AI_MODEL = "gemini-3.5-flash-lite";
+process.env.AI_BASE_URL = `http://127.0.0.1:${ai.address().port}`;
+
+const { prisma } = await import("../src/db/prisma.js");
+const { createApp } = await import("../src/app.js");
+const { registerOrganization } = await import("../src/services/auth/service.js");
+const { runAgentForConversation } = await import("../src/services/ai/agent.js");
+const { changeCredits, chargeAnswer, getCredits } = await import("../src/services/billing/credits.js");
+const { estimateCost } = await import("../src/services/billing/prices.js");
+const { sendToConversation } = await import("../src/services/messages/outbound.js");
+const { getPlanUsage } = await import("../src/services/plans/index.js");
+const { deleteOrganizationData } = await import("../src/services/privacy/index.js");
+
+const run = `billing-${Date.now()}`;
+const ids = [];
+let app;
+let url;
+let operator;
+let owner;
+
+async function signUp(name) {
+  const result = await registerOrganization({
+    organizationName: `${run} ${name}`,
+    name,
+    email: `${run}-${name}@example.com`,
+    password: "a-long-test-password",
+  });
+  ids.push(result.organization.id);
+  return { id: result.organization.id, token: result.token, userId: result.user.id };
+}
+
+const call = async (path, { token, method = "GET", body } = {}) => {
+  const response = await fetch(`${url}${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  const json = await response.json();
+  return { status: response.status, data: json.data, error: json.error };
+};
+const admin = (path, options) => call(`/api/operator${path}`, { token: operator.token, ...options });
+
+/** A business with an agent and a practice number; `say` is a customer writing. */
+async function chatWith(organizationId, suffix) {
+  await prisma.aIAgent.updateMany({ where: { organizationId }, data: { isActive: false } });
+  await prisma.aIAgent.create({ data: { organizationId, name: "Front desk", systemPrompt: "Be brief.", isActive: true } });
+  const { settings } = await prisma.organization.findUnique({ where: { id: organizationId } });
+  await prisma.organization.update({
+    where: { id: organizationId },
+    data: { settings: { ...settings, channels: { whatsapp: { ai: true, automations: true } } } },
+  });
+  const account = await prisma.whatsAppAccount.create({ data: { organizationId, name: "a" } });
+  const number = await prisma.whatsAppPhoneNumber.create({
+    data: {
+      organizationId,
+      whatsappAccountId: account.id,
+      phoneNumberId: `${run}-${suffix}`,
+      displayPhoneNumber: "+15550000000",
+      providerMode: "simulator",
+    },
+  });
+  let count = 0;
+  return async (text) => {
+    count += 1;
+    const contact = await prisma.contact.create({ data: { organizationId, waId: `1555${suffix}${count}` } });
+    const conversation = await prisma.conversation.create({
+      data: { organizationId, contactId: contact.id, phoneNumberId: number.id },
+    });
+    const message = await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId: conversation.id,
+        contactId: contact.id,
+        phoneNumberId: number.id,
+        direction: "inbound",
+        type: "text",
+        text,
+        status: "received",
+      },
+    });
+    const answer = () =>
+      runAgentForConversation({ organizationId, conversationId: conversation.id, triggerMessageId: message.id });
+    return { answer, conversation, contact, message };
+  };
+}
+
+before(async () => {
+  app = createApp().listen(0, "127.0.0.1");
+  await new Promise((done) => app.once("listening", done));
+  url = `http://127.0.0.1:${app.address().port}`;
+  operator = await signUp("operator");
+  owner = await signUp("owner");
+  await prisma.user.update({ where: { id: operator.userId }, data: { isOperator: true } });
+});
+
+after(async () => {
+  await prisma.auditLog.deleteMany({ where: { OR: [{ entityId: { in: ids } }, { userId: operator.userId }] } });
+  await prisma.organization.deleteMany({ where: { id: { in: ids } } });
+  await prisma.$disconnect();
+  app.close();
+  ai.close();
+});
+
+test("only people who run the service can use the operator routes", async () => {
+  const routes = [
+    ["GET", "/clients"],
+    ["GET", `/clients/${owner.id}`],
+    ["PATCH", `/clients/${owner.id}`],
+    ["POST", `/clients/${owner.id}/payments`],
+    ["DELETE", `/clients/${owner.id}/payments/x`],
+    ["POST", `/clients/${owner.id}/credits`],
+    ["PATCH", `/clients/${owner.id}/users/${owner.userId}`],
+    ["GET", "/platform"],
+    ["PATCH", "/platform"],
+    ["PATCH", "/plans/trial"],
+    ["POST", "/operators"],
+    ["POST", "/test-ai"],
+  ];
+  for (const [method, path] of routes) {
+    const body = method === "GET" ? undefined : { plan: "unlimited", isOperator: true, email: `${run}-owner@example.com` };
+    assert.equal((await call(`/api/operator${path}`, { token: owner.token, method, body })).status, 404, `${method} ${path}`);
+    assert.equal((await call(`/api/operator${path}`, { method, body })).status, 401, `${method} ${path}`);
+  }
+  assert.equal((await prisma.user.findUnique({ where: { id: owner.userId } })).isOperator, false);
+  const me = await call("/api/auth/me", { token: operator.token });
+  assert.equal(me.data.user.isOperator, true);
+});
+
+test("a teammate cannot take over the login of someone who runs the service", async () => {
+  const { id, token } = await signUp("mixed");
+  const setup = await prisma.user.create({
+    data: { organizationId: id, email: `${run}-setup@example.com`, passwordHash: "x", role: "ADMIN", isOperator: true },
+  });
+  const change = await call(`/api/organizations/users/${setup.id}`, {
+    token,
+    method: "PATCH",
+    body: { password: "another-long-password" },
+  });
+  assert.equal(change.status, 403);
+  assert.equal((await prisma.user.findUnique({ where: { id: setup.id } })).passwordHash, "x");
+});
+
+test("the whole way: approve, answer, run out, hand over, top up", async () => {
+  const client = await signUp("client");
+  const say = await chatWith(client.id, "71");
+
+  // Own keys: the operator's key is not used, so nothing is charged.
+  const before = asked;
+  await (await say("When do you open?")).answer();
+  assert.equal(asked, before);
+  assert.equal((await getCredits(client.id)).used, 0);
+
+  const approved = await admin(`/clients/${client.id}`, {
+    method: "PATCH",
+    body: { accountType: "ai_included", limits: { aiCredits: 2 } },
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.accountType, "ai_included");
+
+  const first = await say("When do you open?");
+  assert.equal((await first.answer()).replied, true);
+  await first.answer();
+  assert.equal((await getCredits(client.id)).left, 1, "the same message is charged once");
+  await (await say("And on Sunday?")).answer();
+  assert.equal((await getCredits(client.id)).left, 0);
+
+  const cost = await prisma.aiUsage.findMany({ where: { organizationId: client.id } });
+  assert.equal(cost.length, 2);
+  // 1000 in at $0.30 and 100 out (thinking included) at $2.50 a million.
+  assert.equal(cost[0].cost, 550);
+
+  const spent = asked;
+  const third = await say("Do you have parking?");
+  assert.equal((await third.answer()).skipped, "no-credits");
+  assert.equal(asked, spent, "nothing is asked of the AI without credits");
+  assert.equal((await prisma.conversation.findUnique({ where: { id: third.conversation.id } })).mode, "human");
+  assert.equal(await prisma.message.count({ where: { conversationId: third.conversation.id, direction: "outbound" } }), 1);
+
+  const medical = await say("What dose of ibuprofen can I take?");
+  assert.equal((await medical.answer()).replied, true, "medical questions still go to a person");
+
+  const paid = await admin(`/clients/${client.id}/payments`, {
+    method: "POST",
+    body: { kind: "credits", amount: 50000, method: "upi", credits: 3, requestId: `${run}-topup` },
+  });
+  assert.equal(paid.status, 200);
+  await admin(`/clients/${client.id}/payments`, {
+    method: "POST",
+    body: { kind: "credits", amount: 50000, method: "upi", credits: 3, requestId: `${run}-topup` },
+  });
+  assert.equal((await getCredits(client.id)).left, 3, "pressing twice adds credits once");
+  assert.equal((await (await say("Do you have parking?")).answer()).replied, true);
+  const now = await getCredits(client.id);
+  assert.deepEqual([now.extra, now.left], [2, 2]);
+});
+
+test("answers at the same moment never take extra credits twice or below zero", async () => {
+  const { id: organizationId } = await signUp("race");
+  await admin(`/clients/${organizationId}`, { method: "PATCH", body: { limits: { aiCredits: 0 } } });
+  await changeCredits({ organizationId, amount: 3, kind: "correction" });
+  await Promise.all(
+    Array.from({ length: 6 }, (_, index) =>
+      chargeAnswer({ organizationId, config: { modelFixed: true }, key: `${run}-race-${index % 5}` }),
+    ),
+  );
+  const { extra, used } = await getCredits(organizationId);
+  assert.equal(used, 5);
+  assert.equal(extra, 0);
+  assert.equal(await changeCredits({ organizationId, amount: -10, kind: "correction" }), 0);
+});
+
+test("a plan payment sets the plan and date, and removing it puts both back", async () => {
+  const { id } = await signUp("payer");
+  const body = { kind: "plan", amount: 199900, method: "bank", plan: "starter", paidUntil: "2099-01-31", reference: "UTR 1" };
+  const { data } = await admin(`/clients/${id}/payments`, { method: "POST", body });
+  assert.equal(data.plan, "starter");
+  assert.equal(data.payment, "paid");
+  assert.equal(data.payments[0].recordedBy, `${run}-operator@example.com`);
+  const removed = await admin(`/clients/${id}/payments/${data.payments[0].id}`, { method: "DELETE" });
+  assert.equal(removed.data.plan, "trial");
+  assert.equal(removed.data.paidUntil, null);
+  assert.equal((await admin(`/clients/${id}/payments/${data.payments[0].id}`, { method: "DELETE" })).status, 409);
+
+  for (const bad of [{ ...body, amount: undefined }, { ...body, amount: -1 }, { ...body, paidUntil: "" }, { ...body, plan: "gold" }]) {
+    assert.equal((await admin(`/clients/${id}/payments`, { method: "POST", body: bad })).status, 400);
+  }
+});
+
+test("limits, switches and pause take effect, and a person can always reply", async () => {
+  const { id } = await signUp("limits");
+  const say = await chatWith(id, "72");
+  await admin(`/clients/${id}`, { method: "PATCH", body: { accountType: "ai_included", limits: { automations: 9, monthlyMessages: null } } });
+  const usage = await getPlanUsage(id);
+  assert.equal(usage.items.find((item) => item.key === "automations").limit, 9);
+  assert.equal(usage.items.find((item) => item.key === "monthlyMessages").limit, null);
+
+  await admin(`/clients/${id}`, { method: "PATCH", body: { disabled: ["ai"] } });
+  const spent = asked;
+  const chat = await say("Hello");
+  assert.equal((await chat.answer()).skipped, "switched-off-by-operator");
+  assert.equal(asked, spent);
+
+  await admin(`/clients/${id}`, { method: "PATCH", body: { disabled: [], paused: true } });
+  const send = (extra) => sendToConversation({ organizationId: id, ...chat, message: undefined, text: "hi", ...extra });
+  await assert.rejects(send(), /paused/);
+  assert.equal((await send({ typedByPerson: true })).message.status, "sent");
+  await admin(`/clients/${id}`, { method: "PATCH", body: { paused: false } });
+  assert.equal((await (await say("Hello")).answer()).replied, true);
+  assert.equal((await admin(`/clients/${id}`, { method: "PATCH", body: { limits: { everything: 1 } } })).status, 400);
+});
+
+test("a business sees its own plan, but not our notes or costs", async () => {
+  await admin(`/clients/${owner.id}`, { method: "PATCH", body: { note: "private words", accountType: "ai_included" } });
+  const own = await call("/api/organizations/billing", { token: owner.token });
+  assert.equal(own.status, 200);
+  assert.equal(own.data.credits.left, 500);
+  const seen = JSON.stringify([
+    own.data,
+    (await call("/api/organizations", { token: owner.token })).data,
+    (await call("/api/logs/audit", { token: owner.token })).data,
+  ]);
+  assert.ok(!seen.includes("private words"));
+  assert.ok(!seen.includes("operator."));
+  assert.ok(!/"cost"/.test(seen));
+});
+
+test("a blocked login stops working at once", async () => {
+  const { id, token, userId } = await signUp("blocked");
+  await admin(`/clients/${id}/users/${userId}`, { method: "PATCH", body: { isActive: false } });
+  assert.equal((await call("/api/auth/me", { token })).status, 401);
+});
+
+test("client lists and details never hold keys", async () => {
+  const list = await admin("/clients");
+  assert.ok(list.data.clients.some((client) => client.id === owner.id));
+  const detail = await admin(`/clients/${owner.id}`);
+  assert.equal(detail.data.ready.length, 7);
+  assert.ok(!/test-key|passwordHash|Encrypted/.test(JSON.stringify([list.data, detail.data])));
+});
+
+test("an unknown model has an unknown cost, and speech costs more from 2027", () => {
+  assert.equal(estimateCost({ model: "other", inputTokens: 1, outputTokens: 1 }), null);
+  const speech = { model: "gemini-3.8-flash-lite-tts", inputTokens: 0, outputTokens: 1000 };
+  assert.equal(estimateCost({ ...speech, at: Date.UTC(2026, 11, 31) }), 6000);
+  assert.equal(estimateCost({ ...speech, at: Date.UTC(2027, 0, 1) }), 12000);
+});
+
+test("deleting a business deletes its billing too", async () => {
+  const { id } = await signUp("leaving");
+  await admin(`/clients/${id}/credits`, { method: "POST", body: { amount: 5, note: "gift" } });
+  await deleteOrganizationData({ organizationId: id });
+  assert.equal(await prisma.creditEntry.count({ where: { organizationId: id } }), 0);
+  assert.equal(await prisma.auditLog.count({ where: { entityId: id } }), 0);
+});

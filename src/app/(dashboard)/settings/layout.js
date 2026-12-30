@@ -3,6 +3,7 @@ import { SectionNav } from "@/components/SectionNav";
 
 const TABS = [
   { href: "/settings", label: "Business" },
+  { href: "/settings/billing", label: "Plan and payments" },
   { href: "/settings/team", label: "Team" },
   { href: "/settings/ai", label: "AI provider" },
   { href: "/settings/developers", label: "Developers" },

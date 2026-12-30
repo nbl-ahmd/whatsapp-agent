@@ -1,5 +1,6 @@
 import { ExternalServiceError } from "../../lib/errors.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
+import { recordAiUsage } from "../billing/usage.js";
 
 /**
  * Speech to text, kept apart from the rest of the app like the chat provider.
@@ -31,11 +32,11 @@ async function readJson(response) {
   return data;
 }
 
-async function withGoogle({ audio, type, model, apiKey }) {
+async function withGoogle({ audio, type, model, config }) {
   const name = encodeURIComponent(model.replace(/^models\//, ""));
   const response = await fetch(`https://${GOOGLE_HOST}/v1beta/models/${name}:generateContent`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: INSTRUCTION }] },
       contents: [
@@ -53,6 +54,14 @@ async function withGoogle({ audio, type, model, apiKey }) {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const data = await readJson(response);
+  const usage = data?.usageMetadata;
+  await recordAiUsage({
+    config,
+    kind: "hear",
+    model,
+    inputTokens: usage?.promptTokenCount,
+    outputTokens: usage && (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+  });
   return (data?.candidates?.[0]?.content?.parts ?? [])
     .filter((part) => !part.thought)
     .map((part) => part.text ?? "")
@@ -85,7 +94,7 @@ export async function transcribe({ audio, contentType, model, config }) {
 
   const text =
     host === GOOGLE_HOST
-      ? await withGoogle({ audio, type, model: (!config.modelFixed && model) || config.model, apiKey: config.apiKey })
+      ? await withGoogle({ audio, type, model: (!config.modelFixed && model) || config.model, config })
       : await withOpenAi({ audio, type, host, baseUrl: config.baseUrl, apiKey: config.apiKey });
   const words = String(text ?? "").trim();
   return words && !words.includes(NO_SPEECH) ? words : null;

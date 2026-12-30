@@ -1,5 +1,6 @@
 import { dismissOnboarding, getOnboarding } from "../services/onboarding/index.js";
 import { getOrganization, requestIncludedAi, requestManagedAccount, updateOrganization } from "../services/organizations/service.js";
+import { getOwnBilling } from "../services/billing/index.js";
 import { getPlanUsage } from "../services/plans/index.js";
 import { asString } from "../lib/validate.js";
 import { ok } from "../utils/http.js";
@@ -8,6 +9,10 @@ export async function show(req, res) {
   const organization = await getOrganization({ organizationId: req.auth.organizationId });
   const usage = await getPlanUsage(req.auth.organizationId);
   return ok(res, { organization, usage });
+}
+
+export async function billing(req, res) {
+  return ok(res, await getOwnBilling({ organizationId: req.auth.organizationId }));
 }
 
 export async function onboarding(req, res) {

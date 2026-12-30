@@ -2,6 +2,7 @@ import { env } from "../../config/env.js";
 import { ExternalServiceError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
+import { recordAiUsage } from "../billing/usage.js";
 
 /**
  * Provider-neutral chat completion interface.
@@ -120,6 +121,16 @@ async function openAiCompletion({
   }
 
   const message = data?.choices?.[0]?.message ?? {};
+  await recordAiUsage({
+    config: ai,
+    kind: "chat",
+    model: body.model,
+    inputTokens: data?.usage?.prompt_tokens,
+    // The total also holds any thinking, which is billed as output.
+    outputTokens: data?.usage?.total_tokens
+      ? data.usage.total_tokens - (data.usage.prompt_tokens ?? 0)
+      : data?.usage?.completion_tokens,
+  });
 
   return {
     provider: "openai",

@@ -1,11 +1,12 @@
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { QUEUE_TOPIC } from "../../lib/constants.js";
-import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { queue } from "../../lib/queue.js";
 import { futureDate } from "../../lib/schedule.js";
 import { asString } from "../../lib/validate.js";
 import { sendTemplateMessage } from "../messages/outbound.js";
+import { isSwitchedOff } from "../plans/index.js";
 
 /**
  * Campaigns: one template to many contacts.
@@ -83,6 +84,9 @@ export async function createCampaign({ organizationId, data, userId = null, req 
 
 /** The current audience, refused if it is not the size the operator saw. */
 async function reviewedAudience(campaign, expected) {
+  if (await isSwitchedOff(campaign.organizationId, "campaigns")) {
+    throw new ForbiddenError("Campaigns are switched off for this account. Contact us to use them.");
+  }
   const contacts = await prisma.contact.findMany({
     where: audienceWhere(campaign),
     select: { id: true },
@@ -179,6 +183,10 @@ export async function startScheduledCampaign({ organizationId, campaignId }) {
     where: { id: campaignId, organizationId, status: "scheduled" },
   });
   if (!campaign) return;
+  if (await isSwitchedOff(organizationId, "campaigns")) {
+    await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "cancelled" } });
+    return;
+  }
   const contacts = await prisma.contact.findMany({
     where: audienceWhere(campaign),
     select: { id: true },

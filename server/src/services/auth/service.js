@@ -2,7 +2,7 @@ import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
-import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../../lib/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../../lib/errors.js";
 import { hashPassword, verifyPassword } from "../../lib/password.js";
 import { createToken } from "../../lib/tokens.js";
 import { asString } from "../../lib/validate.js";
@@ -155,6 +155,7 @@ function pickUser(user) {
     role: user.role,
     isActive: user.isActive,
     lastLoginAt: user.lastLoginAt,
+    isOperator: user.isOperator,
     // A reminder only: an unverified user can still work.
     needsEmailVerification: !user.emailVerifiedAt && emailEnabled(),
   };
@@ -251,6 +252,10 @@ export async function createTeamMember({ organizationId, name, email, password, 
 export async function updateTeamMember({ organizationId, userId, data, req = null }) {
   const user = await prisma.user.findFirst({ where: { id: userId, organizationId } });
   if (!user) throw new NotFoundError("Team member not found");
+  // Their login opens every business, so a teammate must not be able to take it.
+  if (user.isOperator && req?.auth?.userId !== user.id) {
+    throw new ForbiddenError("Only this person can change their own login");
+  }
 
   const role = data.role ?? undefined;
   if (role && !["OWNER", "ADMIN", "AGENT", "VIEWER"].includes(role)) {

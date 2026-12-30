@@ -16,6 +16,8 @@ router.patch("/onboarding", requireRole(...ADMIN_ROLES), asyncHandler(organizati
 router.post("/managed-request", requireRole(...ADMIN_ROLES), asyncHandler(organizations.requestManaged));
 router.post("/ai-request", requireRole(...ADMIN_ROLES), asyncHandler(organizations.requestAi));
 
+router.get("/billing", requireRole(...ADMIN_ROLES), asyncHandler(organizations.billing));
+
 router.get("/users", asyncHandler(users.index));
 router.post("/users", requireRole(...ADMIN_ROLES), asyncHandler(users.create));
 router.patch("/users/:id", requireRole(...ADMIN_ROLES), asyncHandler(users.update));

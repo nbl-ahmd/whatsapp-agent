@@ -5,14 +5,13 @@ import { useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { formatDateTime, titleCase } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
 function TimeZone({ saved, isAdmin, reload }) {
@@ -171,35 +170,6 @@ function AccountType({ onboarding, isAdmin, reload }) {
   );
 }
 
-function Usage({ usage }) {
-  return (
-    <SectionCard title="Plan and usage" description={`${titleCase(usage?.plan ?? "trial")} plan`}>
-      <dl className="space-y-4 text-sm">
-        {(usage?.items ?? []).map((item) => {
-          const full = item.limit !== null && item.used >= item.limit;
-          return (
-            <div key={item.key} className="space-y-1.5">
-              <div className="flex justify-between gap-4">
-                <dt className="first-letter:uppercase">{item.label}</dt>
-                <dd className={`tabular-nums ${full ? "font-medium text-rose-700 dark:text-rose-300" : "text-muted-foreground"}`}>
-                  {item.used.toLocaleString()}
-                  {item.limit === null ? "" : ` of ${item.limit.toLocaleString()}`}
-                </dd>
-              </div>
-              {item.limit === null ? null : (
-                <Progress
-                  aria-label={item.label}
-                  value={Math.min(100, (item.used / Math.max(1, item.limit)) * 100)}
-                />
-              )}
-            </div>
-          );
-        })}
-      </dl>
-    </SectionCard>
-  );
-}
-
 export default function BusinessSettingsPage() {
   const { isAdmin } = useAuth();
   const organization = useResource("/api/organizations");
@@ -254,7 +224,6 @@ export default function BusinessSettingsPage() {
         reload={organization.reload}
       />
       <AccountType onboarding={onboarding.data} isAdmin={isAdmin} reload={onboarding.reload} />
-      <Usage usage={organization.data.usage} />
       <p className="text-sm text-muted-foreground">
         Looking for connections? They are on the{" "}
         <Link href="/whatsapp/connection" className="font-medium text-primary hover:underline">

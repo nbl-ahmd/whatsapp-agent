@@ -1,4 +1,5 @@
-import { assertWithinPlan } from "../plans/index.js";
+import { assertCredits, chargeAnswer, hasCredits } from "../billing/credits.js";
+import { assertWithinPlan, isSwitchedOff } from "../plans/index.js";
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ForbiddenError } from "../../lib/errors.js";
@@ -189,6 +190,32 @@ export async function handOffMedical({
   return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
 }
 
+/** No credits left: a person takes over, and the customer hears that. */
+async function handOffWithoutCredits({ organizationId, conversation, contact, agent, replyKey }) {
+  await setConversationMode({
+    organizationId,
+    conversationId: conversation.id,
+    mode: CONVERSATION_MODE.HUMAN,
+  });
+  const { message } = await sendToConversation({
+    organizationId,
+    conversation,
+    contact,
+    text: HANDOFF_REPLY,
+    idempotencyKey: replyKey,
+    essential: true,
+  });
+  await recordAudit({
+    organizationId,
+    actorType: "ai",
+    action: "ai.no_credits",
+    entityType: "Conversation",
+    entityId: conversation.id,
+    metadata: { agent: agent.name, handedOff: true },
+  });
+  return { skipped: "no-credits", handedOff: true, messageId: message.id };
+}
+
 async function isSimulated(conversation) {
   if (!conversation.phoneNumberId) return false;
   const number = await prisma.whatsAppPhoneNumber.findUnique({
@@ -214,7 +241,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     getActiveAgent({ organizationId }),
     getChannelSwitches({ organizationId, channel: conversation.channel }),
   ]);
-  const off = !switches.ai ? "ai-off-for-channel" : !agent ? "no-active-agent" : null;
+  const off = (await isSwitchedOff(organizationId, "ai"))
+    ? "switched-off-by-operator"
+    : !switches.ai
+      ? "ai-off-for-channel"
+      : !agent
+        ? "no-active-agent"
+        : null;
 
   const replyKey = triggerMessageId ? `ai:${triggerMessageId}` : null;
   if (replyKey) {
@@ -255,6 +288,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   }
   // Don't pay for an answer the plan will not let us send.
   await assertWithinPlan(organizationId, "monthlyMessages");
+  if (!(await hasCredits({ organizationId, config: aiConfig }))) {
+    return handOffWithoutCredits({ organizationId, conversation, contact, agent, replyKey });
+  }
 
   const categoryToolPrefix = { crm_: "crm", ecommerce_: "ecommerce" };
   const notSetUp = unavailableBookingTools(organization, conversation.channel);
@@ -283,7 +319,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   }));
 
   const trigger = unanswered.at(-1);
-  const spoken = willSpeak({ conversation, trigger, switches, config: aiConfig });
+  const spoken =
+    willSpeak({ conversation, trigger, switches, config: aiConfig }) &&
+    !(await isSwitchedOff(organizationId, "voice"));
   const instructions = await buildSystemContent({ agent, organization, contact, conversation, history });
   const messages = [
     { role: "system", content: spoken ? `${instructions}\n\n${SPOKEN_STYLE}` : instructions },
@@ -419,6 +457,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
     if (!sentMessage) ({ message: sentMessage } = await sendToConversation(reply));
   }
+  // The customer has their answer, so a problem here must not reach them.
+  if (sentMessage || spokeByTool) {
+    await chargeAnswer({
+      organizationId,
+      config: aiConfig,
+      key: triggerMessageId ? `answer:${triggerMessageId}` : null,
+    }).catch((error) => logger.error("Could not charge an AI credit", { conversationId, error: error.message }));
+  }
 
   await recordAudit({
     organizationId,
@@ -514,6 +560,8 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     ? await listConversationMessages({ organizationId, conversationId, take: HISTORY_LIMIT })
     : [];
 
+  const config = await getAiConfig({ organizationId });
+  await assertCredits({ organizationId, config });
   const completion = await chatCompletion({
     messages: [
       {
@@ -533,8 +581,9 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     ],
     tools: [],
     model: agent.model,
-    config: await getAiConfig({ organizationId }),
+    config,
   });
+  await chargeAnswer({ organizationId, config });
 
   return { text: completion.text, provider: completion.provider, steps: history.length };
 }

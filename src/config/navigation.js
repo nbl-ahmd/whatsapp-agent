@@ -11,6 +11,7 @@ import {
   Plug,
   ScrollText,
   Settings,
+  ShieldCheck,
   Users,
   Workflow,
 } from "lucide-react";
@@ -56,6 +57,12 @@ export const NAV_GROUPS = Object.freeze([
   },
 ]);
 
+/** Only for the people who run the whole service. The server checks this again. */
+export const OPERATOR_GROUP = Object.freeze({
+  label: "Our service",
+  items: [{ label: "Admin", href: "/admin", icon: ShieldCheck }],
+});
+
 export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items));
 
 /** Pages inside a section, so search can jump straight to them. */
@@ -72,6 +79,7 @@ export const SUB_PAGES = Object.freeze([
   { label: "Instagram comment to DM", href: "/instagram/comments", icon: Camera },
   { label: "Instagram posts and insights", href: "/instagram/posts", icon: Camera },
   { label: "Team", href: "/settings/team", icon: Users },
+  { label: "Plan, credits and payments", href: "/settings/billing", icon: Settings },
   { label: "AI provider and key", href: "/settings/ai", icon: Bot },
   { label: "API keys for developers", href: "/settings/developers", icon: Settings },
   { label: "Change password", href: "/settings/security", icon: Settings },
