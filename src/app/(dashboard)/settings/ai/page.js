@@ -29,14 +29,6 @@ function keyWarning(value = "", service) {
   return null;
 }
 
-/** What to do about the provider's own error message. */
-function adviceFor(message = "") {
-  if (/quota|credit|billing|rate limit|429|402/i.test(message)) return "Your AI account has no credit left or has reached its limit. Check billing at your provider.";
-  if (/model/i.test(message)) return "The model name may be wrong or no longer offered. Try the suggested one.";
-  if (/api.?key|unauthori|authenticat|401|403|permission/i.test(message)) return "Check that you copied the whole key. A brand new Google key can take a minute to start working, so wait and test again.";
-  return null;
-}
-
 export default function AiSettingsPage() {
   const { isAdmin } = useAuth();
   const settings = useResource("/api/settings");
@@ -57,6 +49,10 @@ export default function AiSettingsPage() {
   const service = draft.service ?? (fresh ? "gemini" : serviceOf(ai.baseUrl));
   const baseUrl = draft.baseUrl ?? (draft.service || fresh ? AI_SERVICES[service].baseUrl : ai.baseUrl);
   const model = draft.model ?? (fresh ? AI_SERVICES[service].model : ai.model);
+  const suggested = AI_SERVICES[service].model;
+  // Another model helps only when this one is slow, unknown or overloaded.
+  const { reason, status } = error?.details ?? {};
+  const modelTrouble = reason === "timeout" || status === 404 || status >= 500;
   const retiring = RETIRING_MODELS[ai.model];
   const set = (values) => setDraft((current) => ({ ...current, ...values }));
 
@@ -163,7 +159,7 @@ export default function AiSettingsPage() {
           disabled={!isAdmin}
         />
         <p className="text-xs text-muted-foreground">
-          {AI_SERVICES[service].model ? `We suggest ${AI_SERVICES[service].model}: quick and low cost. ` : ""}
+          {suggested ? `We suggest ${suggested}: quick and low cost. ` : ""}
           An agent can use a different model. Set that on{" "}
           <Link href="/ai-agents" className="font-medium text-primary hover:underline">
             AI agents
@@ -176,13 +172,18 @@ export default function AiSettingsPage() {
         {busy === "save" ? <Loader2 className="animate-spin" /> : null}
         Save and test
       </Button>
+      {busy === "save" ? <p role="status" className="text-xs text-muted-foreground">Asking the AI a test question. This can take half a minute.</p> : null}
     </form>
   );
 
   return (
     <>
       <ErrorAlert error={error} />
-      {error && adviceFor(error.message) ? <p className="text-sm">{adviceFor(error.message)}</p> : null}
+      {modelTrouble && suggested && !included && model !== suggested ? (
+        <Button type="button" variant="outline" size="sm" disabled={!isAdmin} onClick={() => set({ model: suggested })}>
+          Use {suggested} instead
+        </Button>
+      ) : null}
       {retiring && ai.apiKeyConfigured && !included ? (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />

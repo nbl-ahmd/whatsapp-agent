@@ -80,3 +80,96 @@ test("GPT-6 models on OpenAI get the fields they accept; everyone else keeps the
     assert.ok(!("reasoning_effort" in body));
   }
 });
+
+const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai";
+const timeout = () => {
+  throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+};
+
+/** What was sent, and what came of it, for a list of answers. */
+async function talk({ model = "m", baseUrl = config.baseUrl, answers = [ok], ...options }) {
+  const sent = [];
+  const result = await chatCompletion({
+    messages: [{ role: "user", content: "q" }],
+    maxTokens: 50,
+    temperature: 0.7,
+    config: { ...config, baseUrl, model, ...options.config },
+    retrySlow: options.retrySlow,
+    fetchImpl: async (url, init) => {
+      sent.push(JSON.parse(init.body));
+      return answers[sent.length - 1]();
+    },
+  }).catch((error) => ({ error }));
+  return { sent, ...result };
+}
+
+test("Gemini models that think hard by default are told to be quick, with room left for the answer", async () => {
+  for (const model of ["gemini-helium", "models/gemini-helium", "gemini-4-neon", "gemini-3.8-flash"]) {
+    const [body] = (await talk({ baseUrl: GOOGLE, model })).sent;
+    assert.equal(body.reasoning_effort, "low", model);
+    assert.ok(body.max_tokens > 4000, model);
+  }
+  for (const model of ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]) {
+    const [body] = (await talk({ baseUrl: GOOGLE, model })).sent;
+    assert.ok(!("reasoning_effort" in body), model);
+    assert.equal(body.max_tokens, 50, model);
+  }
+});
+
+test("a field a new model refuses is changed, and the question asked again", async () => {
+  const refuse = (message) => () => Response.json({ error: { message } }, { status: 400 });
+  const { text, sent } = await talk({
+    answers: [
+      refuse("Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."),
+      refuse("Unsupported value: 'temperature' does not support 0.7 with this model."),
+      ok,
+    ],
+  });
+  assert.equal(text, "hi");
+  assert.equal(sent[2].max_completion_tokens, 50);
+  assert.ok(!("max_tokens" in sent[2]) && !("temperature" in sent[2]));
+
+  const effort = await talk({ baseUrl: GOOGLE, model: "gemini-9", answers: [refuse("Thinking level is not supported"), ok] });
+  assert.equal(effort.text, "hi");
+  assert.ok(!("reasoning_effort" in effort.sent[1]));
+});
+
+test("a slow model is named in plain words, and a watched test does not wait twice", async () => {
+  const watched = await talk({ model: "gemini-helium", answers: [timeout], retrySlow: false });
+  assert.match(watched.error.message, /"gemini-helium" took too long to answer/);
+  assert.equal(watched.error.statusCode, 502);
+  assert.equal(watched.sent.length, 1);
+
+  const chat = await talk({ answers: [timeout, ok] });
+  assert.equal(chat.text, "hi");
+
+  // The answer can also stop half way.
+  const half = { ok: true, status: 200, text: async () => timeout() };
+  const stopped = await talk({ answers: [() => half], retrySlow: false });
+  assert.match(stopped.error.message, /took too long/);
+});
+
+test("every refusal says what to do, and nothing technical", async () => {
+  const say = async (status, message, extra = {}) => {
+    const answer = () => Response.json([{ error: { message } }], { status });
+    return (await talk({ answers: [answer, answer], ...extra })).error.message;
+  };
+  assert.match(await say(400, "API key not valid. Please pass a valid API key."), /did not accept your key/);
+  assert.match(await say(401, "Incorrect API key provided"), /did not accept your key/);
+  assert.match(await say(404, "models/m is not found"), /"m" was not found/);
+  assert.match(await say(402, "no credit"), /no credit left/);
+  // This used to be read as a wrong model name.
+  assert.match(await say(503, "The model is overloaded."), /too busy right now/);
+  const network = await talk({ answers: [() => { throw new TypeError("fetch failed"); }, () => { throw new TypeError("fetch failed"); }] });
+  assert.match(network.error.message, /could not reach the AI service/);
+  assert.doesNotMatch(network.error.message, /fetch failed/);
+  const page = await talk({ answers: [() => new Response("<html>")] });
+  assert.match(page.error.message, /did not answer like an AI service/);
+  const wrong = await talk({ answers: [() => new Response("<html>", { status: 405 })] });
+  assert.match(wrong.error.message, /did not answer like an AI service/);
+
+  // On our key, a client is not told about our bill.
+  const ours = await say(429, "You exceeded your quota", { config: { modelFixed: true } });
+  assert.match(ours, /write to us/);
+  assert.doesNotMatch(ours, /quota|billing/);
+});

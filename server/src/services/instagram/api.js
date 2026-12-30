@@ -1,5 +1,6 @@
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
+import { unreachable } from "../../lib/unreachable.js";
 
 /**
  * Calls to "Instagram API with Unified Login" (Facebook Login for Business).
@@ -9,8 +10,20 @@ import { AppError } from "../../lib/errors.js";
 const graph = (path) => `https://graph.facebook.com/${env.instagram.graphVersion}${path}`;
 
 async function call(url, { timeoutMs = 15_000, ...options } = {}) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
-  const body = await response.json().catch(() => ({}));
+  let response;
+  let text;
+  try {
+    response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+    text = await response.text();
+  } catch (error) {
+    throw unreachable("Instagram", error);
+  }
+  let body = {};
+  try {
+    body = JSON.parse(text) ?? {};
+  } catch {
+    // Not JSON: the status below says enough.
+  }
   if (!response.ok) {
     // Meta's message only: request URLs carry tokens and secrets.
     throw new AppError(`Instagram: ${body.error?.message ?? `request failed (${response.status})`}`, {

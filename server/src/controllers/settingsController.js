@@ -47,6 +47,8 @@ export async function testAi(req, res) {
     maxTokens: 64,
     temperature: 0,
     config,
+    // Someone is watching: say it is slow rather than make them wait twice.
+    retrySlow: false,
   }).catch(async (error) => {
     await recordAiTest({ organizationId, ok: false });
     throw error;

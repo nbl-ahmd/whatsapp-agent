@@ -1,6 +1,7 @@
 import { ExternalServiceError } from "../../lib/errors.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { recordAiUsage } from "../billing/usage.js";
+import { thinksFirst } from "./provider.js";
 
 /**
  * Speech to text, kept apart from the rest of the app like the chat provider.
@@ -48,7 +49,11 @@ async function withGoogle({ audio, type, model, config }) {
           ],
         },
       ],
-      generationConfig: { temperature: 0 },
+      generationConfig: {
+        temperature: 0,
+        // Writing down words needs no long thought. Gemini 2 has no such setting.
+        ...(thinksFirst(model) && !/gemini-2/.test(model) ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+      },
     }),
     redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),

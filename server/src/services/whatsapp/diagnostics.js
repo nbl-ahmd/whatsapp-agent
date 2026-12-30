@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
+import { unreachable } from "../../lib/unreachable.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
@@ -231,7 +232,7 @@ export async function testWebhookHandshake({ organizationId, callbackUrl }) {
         "handshake",
         "Webhook handshake",
         "error",
-        error.message,
+        unreachable("your webhook address", error).message,
         "The API could not reach its own public URL. Check the deployment URL, TLS and any proxy rules.",
       ),
     );

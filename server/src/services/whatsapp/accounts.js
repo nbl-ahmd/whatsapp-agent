@@ -566,10 +566,13 @@ export async function verifyPhoneNumber({ organizationId, id, req = null }) {
     return { ok: true, mode: "meta", number: serializePhoneNumber(updated) };
   } catch (error) {
     logger.warn("Phone number verification failed", { error: error.message });
-    await prisma.whatsAppPhoneNumber.update({
-      where: { id: record.id },
-      data: { status: "FLAGGED" },
-    });
+    // Only when Meta refused it. A slow moment says nothing about the number.
+    if (error.details?.status >= 400 && error.details.status < 500 && error.details.status !== 429) {
+      await prisma.whatsAppPhoneNumber.update({
+        where: { id: record.id },
+        data: { status: "FLAGGED" },
+      });
+    }
     await recordAudit({
       organizationId,
       action: "whatsapp.number.verify_failed",

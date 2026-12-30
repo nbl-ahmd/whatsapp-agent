@@ -1,3 +1,4 @@
+import { unreachable } from "../../lib/unreachable.js";
 import { AUTOMATION_ACTION, CONVERSATION_MODE } from "../../lib/constants.js";
 import { logger } from "../../lib/logger.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
@@ -77,7 +78,7 @@ async function callWebhook(action, context) {
 
     return { url: action.url, status: response.status, ok: response.ok };
   } catch (error) {
-    return { url: action.url, ok: false, error: error.message };
+    return { url: action.url, ok: false, error: unreachable("that address", error).message };
   } finally {
     clearTimeout(timeout);
   }

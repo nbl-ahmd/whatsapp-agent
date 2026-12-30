@@ -32,6 +32,8 @@ export const descriptor = Object.freeze({
 const HISTORY_LIMIT = 12;
 // Checking, booking and showing something takes several tool calls in a row.
 const MAX_STEPS = 6;
+// Well inside the time the queue gives a job, so nobody else starts it again.
+const MAX_ANSWER_MS = 150_000;
 const WRITE_NOW = "[Note from the system, not the customer] The tools are done. Write your reply to the customer now.";
 const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
 
@@ -355,9 +357,11 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
   let finalText = "";
   let choices = [];
   let nudged = false;
+  const giveUpAt = Date.now() + MAX_ANSWER_MS;
 
   // Asking again for a blank reply gets a turn of its own.
   for (let step = 0; step < MAX_STEPS + (nudged ? 1 : 0); step += 1) {
+    if (Date.now() > giveUpAt) throw new Error("The AI took too long to answer");
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,

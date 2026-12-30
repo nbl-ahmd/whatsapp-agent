@@ -84,7 +84,8 @@ export async function apiFetch(path, { method = "GET", body, headers, auth = tru
     // An expired or revoked token must not leave a signed-in-looking shell behind.
     if (response.status === 401) clearSession();
 
-    throw new ApiError(data?.error?.message || `Request failed (${response.status})`, {
+    const busy = response.status >= 502 ? "The server is busy or restarting. Try again in a minute." : `Request failed (${response.status})`;
+    throw new ApiError(data?.error?.message || busy, {
       status: response.status,
       code: data?.error?.code,
       details: data?.error?.details,

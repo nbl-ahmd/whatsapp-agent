@@ -1,5 +1,7 @@
 import { env } from "../../config/env.js";
 import { ExternalServiceError } from "../../lib/errors.js";
+import { logger } from "../../lib/logger.js";
+import { unreachable } from "../../lib/unreachable.js";
 
 /**
  * Outgoing account email. Resend is the only provider; swapping it means
@@ -28,9 +30,12 @@ export async function sendEmail({ to, subject, text }) {
     },
     body: JSON.stringify({ from: env.email.from, to: [to], subject, text }),
     signal: AbortSignal.timeout(15_000),
+  }).catch((error) => {
+    throw unreachable("the email service", error);
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ExternalServiceError(`Resend refused the email (${response.status}): ${body?.message ?? "no reason given"}`);
+    logger.error("Resend refused an email", { status: response.status, reason: body?.message });
+    throw new ExternalServiceError("The email could not be sent. Try again later, or write to us.");
   }
 }

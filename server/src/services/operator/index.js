@@ -392,6 +392,7 @@ export async function testPlatformAi() {
     messages: [{ role: "user", content: "Reply with the single word OK." }],
     maxTokens: 64,
     temperature: 0,
+    retrySlow: false,
   });
   return { ok: true, model: env.ai.model, text };
 }
