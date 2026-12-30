@@ -833,7 +833,7 @@ function Inbox() {
               </div>
             ) : (
               <>
-                <header className="flex items-center gap-3 border-b bg-background px-4 py-3 max-md:gap-1 max-md:px-2 max-md:py-1.5 max-md:pt-[calc(env(safe-area-inset-top)+0.375rem)]">
+                <header className="flex items-center gap-3 border-b px-4 py-3 max-md:gap-1 max-md:bg-background max-md:px-2 max-md:py-1.5 max-md:pt-[calc(env(safe-area-inset-top)+0.375rem)]">
                   {narrow ? (
                     <Button variant="ghost" size="icon-lg" onClick={() => goBack("/inbox")} aria-label="Back to chats">
                       <ArrowLeft className="size-5" />
@@ -1151,7 +1151,7 @@ function Inbox() {
                         // Keep the keyboard up, to go on typing.
                         onMouseDown={(event) => event.preventDefault()}
                       >
-                        <Send className="max-md:size-5" />
+                        <Send className="size-3.5 max-md:size-5" />
                         <span className="max-md:sr-only">{busy ? "Sending…" : "Send"}</span>
                       </Button>
                     </div>
