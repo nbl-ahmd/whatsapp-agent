@@ -1,0 +1,107 @@
+{
+ "duration": 72.19,
+ "lines": [
+  {
+   "id": "hook",
+   "start": 1.3,
+   "end": 4.802,
+   "text": "It's 11:47 at night. Someone wants to book a room."
+  },
+  {
+   "id": "asleep",
+   "start": 5.152,
+   "end": 6.051,
+   "text": "And you're asleep."
+  },
+  {
+   "id": "lost",
+   "start": 6.801,
+   "end": 8.586,
+   "text": "By morning, they've booked somewhere else."
+  },
+  {
+   "id": "again",
+   "start": 9.386,
+   "end": 10.885,
+   "text": "So let's play that night again."
+  },
+  {
+   "id": "awake",
+   "start": 11.985,
+   "end": 14.375,
+   "text": "This time, your AI front desk is awake."
+  },
+  {
+   "id": "answers",
+   "start": 14.675,
+   "end": 18.978,
+   "text": "It answers in seconds, on WhatsApp, with buttons your guest can simply tap."
+  },
+  {
+   "id": "pin",
+   "start": 19.478,
+   "end": 21.159,
+   "text": "Where are you? It drops a pin."
+  },
+  {
+   "id": "rooms",
+   "start": 21.759,
+   "end": 25.928,
+   "text": "Which room? It checks what's really free, and shows them the one with the sunset."
+  },
+  {
+   "id": "total",
+   "start": 26.428,
+   "end": 29.683,
+   "text": "It repeats the dates and the total. Then it waits for a yes."
+  },
+  {
+   "id": "booked",
+   "start": 30.433,
+   "end": 30.986,
+   "text": "Booked."
+  },
+  {
+   "id": "list",
+   "start": 31.886,
+   "end": 36.737,
+   "text": "On your side, the booking is already on your list. And that room can't be sold twice."
+  },
+  {
+   "id": "voice",
+   "start": 37.587,
+   "end": 42.857,
+   "text": "A voice note in Malayalam? It listens. And it answers in Malayalam, out loud."
+  },
+  {
+   "id": "insta",
+   "start": 43.757,
+   "end": 47.197,
+   "text": "A message on Instagram? Same assistant. Same answers."
+  },
+  {
+   "id": "wedding",
+   "start": 48.097,
+   "end": 53.739,
+   "text": "And when someone asks about a wedding for 80, it knows to step back, and hands the chat to your team."
+  },
+  {
+   "id": "teach",
+   "start": 54.589,
+   "end": 58.735,
+   "text": "You teach it your rooms, your prices and your rules. That's what it works from."
+  },
+  {
+   "id": "morning",
+   "start": 59.985,
+   "end": 62.343,
+   "text": "Good morning. Here's what happened while you slept."
+  },
+  {
+   "id": "end",
+   "start": 64.743,
+   "end": 68.989,
+   "text": "Your front desk, awake all night. Book a demo, and see it answer your guests."
+  }
+ ]
+}

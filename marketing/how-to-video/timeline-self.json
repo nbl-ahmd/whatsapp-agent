@@ -1,0 +1,677 @@
+{
+ "duration": 518.219,
+ "lines": [
+  {
+   "id": "cover",
+   "ch": null,
+   "start": 0.8,
+   "end": 9.804,
+   "next": 10.754,
+   "text": "This is the full setup, for people who want to do it themselves. You can use it for your own business, or to set up a client with your own developer account."
+  },
+  {
+   "id": "who",
+   "ch": 0,
+   "start": 10.754,
+   "end": 16.382,
+   "next": 16.882,
+   "text": "For your own business, everything is yours: the account, the Meta app, the number, and the AI key."
+  },
+  {
+   "id": "who",
+   "ch": 0,
+   "start": 16.882,
+   "end": 22.938,
+   "next": 23.438,
+   "text": "For a client, they own everything, and you do the work. You log in to Meta with your own developer account."
+  },
+  {
+   "id": "who",
+   "ch": 0,
+   "start": 23.438,
+   "end": 31.001,
+   "next": 31.951,
+   "text": "The steps are the same for both. The last part of this video shows what changes for a client, so watch that before you start one."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 31.951,
+   "end": 38.94,
+   "next": 39.44,
+   "text": "Have these ready. A Facebook account, which you will register as a developer. And a phone number that is not on WhatsApp."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 39.44,
+   "end": 46.375,
+   "next": 46.875,
+   "text": "A bank card, and two web links: the privacy policy, and a page that says how people can have their data deleted."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 46.875,
+   "end": 52.747,
+   "next": 53.697,
+   "text": "The prices and opening hours of the business. And a Google or OpenAI account for the AI."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 53.697,
+   "end": 56.961,
+   "next": 57.461,
+   "text": "Open the web address on the screen, and choose Create account."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 57.461,
+   "end": 60.954,
+   "next": 61.454,
+   "text": "Enter the business name, the way customers know it, and your own name."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 61.454,
+   "end": 62.689,
+   "next": 63.189,
+   "text": "Choose Do it yourself."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 63.189,
+   "end": 67.804,
+   "next": 68.754,
+   "text": "Add your email and a password, and press Create account. You can start straight away."
+  },
+  {
+   "id": "guide",
+   "ch": 1,
+   "start": 68.754,
+   "end": 71.979,
+   "next": 72.479,
+   "text": "You land on your setup guide. Every step is here, in order."
+  },
+  {
+   "id": "guide",
+   "ch": 1,
+   "start": 72.479,
+   "end": 75.031,
+   "next": 75.531,
+   "text": "Open a step to see where to find what it asks for."
+  },
+  {
+   "id": "guide",
+   "ch": 1,
+   "start": 75.531,
+   "end": 79.855,
+   "next": 80.805,
+   "text": "Steps tick themselves when they really work, so you can stop, and carry on later."
+  },
+  {
+   "id": "ai-diy1",
+   "ch": 2,
+   "start": 80.805,
+   "end": 87.011,
+   "next": 87.511,
+   "text": "First, the AI key. Google Gemini is the quickest. Open Google AI Studio, and sign in."
+  },
+  {
+   "id": "ai-diy1",
+   "ch": 2,
+   "start": 87.511,
+   "end": 93.899,
+   "next": 94.399,
+   "text": "Press Create API key, and copy it. Treat it like a password, and never send it by chat or email."
+  },
+  {
+   "id": "ai-diy1",
+   "ch": 2,
+   "start": 94.399,
+   "end": 102.661,
+   "next": 103.611,
+   "text": "Before real customers write to you, set up billing there. On the free tier, Google limits how much you can use, and people may read the chats."
+  },
+  {
+   "id": "ai-diy2",
+   "ch": 2,
+   "start": 103.611,
+   "end": 108.414,
+   "next": 108.914,
+   "text": "Back in the app, open Settings, then AI provider, and choose Google Gemini."
+  },
+  {
+   "id": "ai-diy2",
+   "ch": 2,
+   "start": 108.914,
+   "end": 109.931,
+   "next": 110.431,
+   "text": "Paste your key here."
+  },
+  {
+   "id": "ai-diy2",
+   "ch": 2,
+   "start": 110.431,
+   "end": 118.384,
+   "next": 119.334,
+   "text": "Then press Save and test. When it says Working, your AI is ready. A new key can take a minute, so try again if it is refused."
+  },
+  {
+   "id": "map",
+   "ch": 3,
+   "start": 119.334,
+   "end": 126.587,
+   "next": 127.087,
+   "text": "Now the longest part: Meta. You need three things from there. An app secret, an access token, and an account I D."
+  },
+  {
+   "id": "map",
+   "ch": 3,
+   "start": 127.087,
+   "end": 131.518,
+   "next": 132.468,
+   "text": "Never send these by chat or email. Copy them straight from Meta into the app."
+  },
+  {
+   "id": "meta-app",
+   "ch": 3,
+   "start": 132.468,
+   "end": 140.33,
+   "next": 140.83,
+   "text": "Open Meta for Developers, and log in with Facebook. The first time, Meta asks you to register as a developer. It is free."
+  },
+  {
+   "id": "meta-app",
+   "ch": 3,
+   "start": 140.83,
+   "end": 143.652,
+   "next": 144.152,
+   "text": "Press Create app, then enter a name and your email."
+  },
+  {
+   "id": "meta-app",
+   "ch": 3,
+   "start": 144.152,
+   "end": 147.683,
+   "next": 148.183,
+   "text": "For the use case, choose: Connect with customers through WhatsApp."
+  },
+  {
+   "id": "meta-app",
+   "ch": 3,
+   "start": 148.183,
+   "end": 155.901,
+   "next": 156.851,
+   "text": "Choose your business portfolio, or create one. That is where Meta keeps your business. Then press Next until the app is created."
+  },
+  {
+   "id": "meta-number",
+   "ch": 3,
+   "start": 156.851,
+   "end": 161.962,
+   "next": 162.462,
+   "text": "Next, add your number. In WhatsApp Manager, open Account tools, then Phone numbers."
+  },
+  {
+   "id": "meta-number",
+   "ch": 3,
+   "start": 162.462,
+   "end": 167.63,
+   "next": 168.13,
+   "text": "Enter the name customers will see, and type in the code Meta sends by SMS or call."
+  },
+  {
+   "id": "meta-number",
+   "ch": 3,
+   "start": 168.13,
+   "end": 177.346,
+   "next": 177.846,
+   "text": "Add a payment method too. Meta includes a thousand free replies a month for each number. After that, it stops delivering them if there is no card."
+  },
+  {
+   "id": "meta-number",
+   "ch": 3,
+   "start": 177.846,
+   "end": 187.999,
+   "next": 188.949,
+   "text": "One warning. A number that is used in the WhatsApp app usually has to be removed there first, and its chats do not move over. That's why a spare number is safest."
+  },
+  {
+   "id": "meta-secret",
+   "ch": 3,
+   "start": 188.949,
+   "end": 193.314,
+   "next": 193.814,
+   "text": "Now the first key. Open your Meta app, and choose App settings, then Basic."
+  },
+  {
+   "id": "meta-secret",
+   "ch": 3,
+   "start": 193.814,
+   "end": 201.788,
+   "next": 202.738,
+   "text": "Next to App secret, press Show, and copy it. It has thirty-two letters and numbers. The shorter App I D above it is something else."
+  },
+  {
+   "id": "meta-user",
+   "ch": 3,
+   "start": 202.738,
+   "end": 210.138,
+   "next": 210.638,
+   "text": "The second key is the access token. In Meta Business Settings, open System users, and add one. Any name works."
+  },
+  {
+   "id": "meta-user",
+   "ch": 3,
+   "start": 210.638,
+   "end": 214.103,
+   "next": 214.603,
+   "text": "Press Assign assets. Choose your app, and switch on Manage app."
+  },
+  {
+   "id": "meta-user",
+   "ch": 3,
+   "start": 214.603,
+   "end": 222.153,
+   "next": 223.103,
+   "text": "In the same window, choose your WhatsApp account, and give full control. You need both. If one is missing, the token will not work."
+  },
+  {
+   "id": "meta-token",
+   "ch": 3,
+   "start": 223.103,
+   "end": 225.692,
+   "next": 226.192,
+   "text": "Now press Generate token, and choose your app."
+  },
+  {
+   "id": "meta-token",
+   "ch": 3,
+   "start": 226.192,
+   "end": 233.114,
+   "next": 233.614,
+   "text": "For the expiry, choose Never, if Meta offers it. If you can only pick sixty days, set a reminder to make a new one."
+  },
+  {
+   "id": "meta-token",
+   "ch": 3,
+   "start": 233.614,
+   "end": 240.353,
+   "next": 240.853,
+   "text": "Tick these three permissions: business management, WhatsApp business management, and WhatsApp business messaging."
+  },
+  {
+   "id": "meta-token",
+   "ch": 3,
+   "start": 240.853,
+   "end": 245.335,
+   "next": 246.285,
+   "text": "Generate the token, and copy it straight away. Meta does not show it again."
+  },
+  {
+   "id": "keys",
+   "ch": 4,
+   "start": 246.285,
+   "end": 251.465,
+   "next": 251.965,
+   "text": "Back in WhatsApp Agent, open WhatsApp, then Connection. Paste the access token here."
+  },
+  {
+   "id": "keys",
+   "ch": 4,
+   "start": 251.965,
+   "end": 253.393,
+   "next": 253.893,
+   "text": "Paste the app secret here."
+  },
+  {
+   "id": "keys",
+   "ch": 4,
+   "start": 253.893,
+   "end": 257.726,
+   "next": 258.676,
+   "text": "And press Save keys. They are stored encrypted, and never shown again."
+  },
+  {
+   "id": "account",
+   "ch": 4,
+   "start": 258.676,
+   "end": 264.325,
+   "next": 264.825,
+   "text": "One more thing from Meta. In your app, open Use cases, and press Customize next to WhatsApp."
+  },
+  {
+   "id": "account",
+   "ch": 4,
+   "start": 264.825,
+   "end": 269.052,
+   "next": 269.552,
+   "text": "Open API Setup, and copy the WhatsApp Business Account I D."
+  },
+  {
+   "id": "account",
+   "ch": 4,
+   "start": 269.552,
+   "end": 273.778,
+   "next": 274.728,
+   "text": "Be careful here. The Phone number I D looks similar, but it does not work."
+  },
+  {
+   "id": "number",
+   "ch": 4,
+   "start": 274.728,
+   "end": 277.435,
+   "next": 277.935,
+   "text": "Paste it into step two, and press Find numbers."
+  },
+  {
+   "id": "number",
+   "ch": 4,
+   "start": 277.935,
+   "end": 279.795,
+   "next": 280.295,
+   "text": "Your number appears. Press Connect."
+  },
+  {
+   "id": "number",
+   "ch": 4,
+   "start": 280.295,
+   "end": 289.057,
+   "next": 290.007,
+   "text": "If it shows as pending, choose a six-digit pin, and press Activate. Keep that pin somewhere safe. Meta asks for it if you ever move the number."
+  },
+  {
+   "id": "incoming",
+   "ch": 4,
+   "start": 290.007,
+   "end": 295.246,
+   "next": 295.746,
+   "text": "Now tell Meta where to send your messages. In step three, copy the callback U R L."
+  },
+  {
+   "id": "incoming",
+   "ch": 4,
+   "start": 295.746,
+   "end": 299.886,
+   "next": 300.836,
+   "text": "Then make a verify token, and copy that too. Keep this page open."
+  },
+  {
+   "id": "webhook",
+   "ch": 4,
+   "start": 300.836,
+   "end": 304.663,
+   "next": 305.163,
+   "text": "In your Meta app, go to WhatsApp again, and open Configuration."
+  },
+  {
+   "id": "webhook",
+   "ch": 4,
+   "start": 305.163,
+   "end": 314.339,
+   "next": 314.839,
+   "text": "Paste both values, and press Verify and save. If Meta refuses, make a new verify token and paste that one. The two must match exactly."
+  },
+  {
+   "id": "webhook",
+   "ch": 4,
+   "start": 314.839,
+   "end": 319.501,
+   "next": 320.001,
+   "text": "Then find the field called messages, and switch it on. This one is easy to miss."
+  },
+  {
+   "id": "webhook",
+   "ch": 4,
+   "start": 320.001,
+   "end": 323.896,
+   "next": 324.846,
+   "text": "Go back to WhatsApp Agent, and press Turn on incoming messages."
+  },
+  {
+   "id": "publish",
+   "ch": 4,
+   "start": 324.846,
+   "end": 329.653,
+   "next": 330.153,
+   "text": "Now publish your Meta app. Until you do, Meta may hold back real messages."
+  },
+  {
+   "id": "publish",
+   "ch": 4,
+   "start": 330.153,
+   "end": 336.69,
+   "next": 337.19,
+   "text": "It usually asks for an icon, a category, and the links to your privacy policy and data deletion page."
+  },
+  {
+   "id": "publish",
+   "ch": 4,
+   "start": 337.19,
+   "end": 338.332,
+   "next": 339.282,
+   "text": "Then press Publish."
+  },
+  {
+   "id": "test",
+   "ch": 4,
+   "start": 339.282,
+   "end": 343.618,
+   "next": 344.118,
+   "text": "Time to test it. Take another phone, and send your number a WhatsApp message."
+  },
+  {
+   "id": "test",
+   "ch": 4,
+   "start": 344.118,
+   "end": 351.174,
+   "next": 352.124,
+   "text": "When it arrives, this step turns green. If it doesn't, press Check connection on the same page. It tells you what to fix."
+  },
+  {
+   "id": "teach",
+   "ch": 5,
+   "start": 352.124,
+   "end": 359.323,
+   "next": 359.823,
+   "text": "Now teach the AI about your business. Open Knowledge, and start from an outline, like Prices, or Opening hours."
+  },
+  {
+   "id": "teach",
+   "ch": 5,
+   "start": 359.823,
+   "end": 365.364,
+   "next": 365.864,
+   "text": "Fill in your real facts. The AI answers from what you write here, so keep it short and correct."
+  },
+  {
+   "id": "teach",
+   "ch": 5,
+   "start": 365.864,
+   "end": 369.741,
+   "next": 370.691,
+   "text": "Press Save, and do the same for your hours, address, and booking rules."
+  },
+  {
+   "id": "replies",
+   "ch": 5,
+   "start": 370.691,
+   "end": 375.357,
+   "next": 375.857,
+   "text": "Nothing is answered automatically until you say so. Open WhatsApp in the menu."
+  },
+  {
+   "id": "replies",
+   "ch": 5,
+   "start": 375.857,
+   "end": 380.056,
+   "next": 381.006,
+   "text": "And switch on AI replies. You can switch it off again at any time."
+  },
+  {
+   "id": "inbox",
+   "ch": 5,
+   "start": 381.006,
+   "end": 387.412,
+   "next": 387.912,
+   "text": "Before you share the number, test it like a customer. Ask a price, your opening hours, and something it cannot know."
+  },
+  {
+   "id": "inbox",
+   "ch": 5,
+   "start": 387.912,
+   "end": 391.689,
+   "next": 392.189,
+   "text": "Also ask to talk to a person. Every chat is in your Inbox."
+  },
+  {
+   "id": "inbox",
+   "ch": 5,
+   "start": 392.189,
+   "end": 397.778,
+   "next": 398.728,
+   "text": "Press Take over to answer yourself. The AI stays quiet in that chat until you hand it back."
+  },
+  {
+   "id": "before",
+   "ch": 5,
+   "start": 398.728,
+   "end": 407.535,
+   "next": 408.035,
+   "text": "One last check before real customers write. The real number is connected, not Meta's test number. And the access token is a permanent one."
+  },
+  {
+   "id": "before",
+   "ch": 5,
+   "start": 408.035,
+   "end": 413.611,
+   "next": 414.561,
+   "text": "The Meta app is published, and has a payment method. And billing is on at your AI provider."
+  },
+  {
+   "id": "fix",
+   "ch": 5,
+   "start": 414.561,
+   "end": 419.346,
+   "next": 419.846,
+   "text": "If something is not working, these are the usual causes. Pause here if you need to."
+  },
+  {
+   "id": "fix",
+   "ch": 5,
+   "start": 419.846,
+   "end": 424.054,
+   "next": 425.004,
+   "text": "And Check connection, on the WhatsApp page, names the part that is broken."
+  },
+  {
+   "id": "c-own",
+   "ch": 6,
+   "start": 425.004,
+   "end": 433.549,
+   "next": 434.049,
+   "text": "Now, what changes for a client. The client owns everything: the account in our app, the Meta business portfolio, the number, and the card."
+  },
+  {
+   "id": "c-own",
+   "ch": 6,
+   "start": 434.049,
+   "end": 440.578,
+   "next": 441.528,
+   "text": "You bring your own developer login. The client doesn't need one. They invite you, so never ask for their password."
+  },
+  {
+   "id": "c-access",
+   "ch": 6,
+   "start": 441.528,
+   "end": 448.751,
+   "next": 449.251,
+   "text": "You need access in two places. In Meta, the client opens Settings, then People, and invites you with full control."
+  },
+  {
+   "id": "c-access",
+   "ch": 6,
+   "start": 449.251,
+   "end": 454.957,
+   "next": 455.457,
+   "text": "In our app, the client signs up first. Then they open Settings, Team, and add you as an Admin."
+  },
+  {
+   "id": "c-access",
+   "ch": 6,
+   "start": 455.457,
+   "end": 460.471,
+   "next": 461.421,
+   "text": "An email works for only one business in our app, so use a different one for each client."
+  },
+  {
+   "id": "c-app",
+   "ch": 6,
+   "start": 461.421,
+   "end": 464.456,
+   "next": 464.956,
+   "text": "Then open Meta for Developers, with your own login."
+  },
+  {
+   "id": "c-app",
+   "ch": 6,
+   "start": 464.956,
+   "end": 468.062,
+   "next": 468.562,
+   "text": "Create a new app for this client, and name it after them."
+  },
+  {
+   "id": "c-app",
+   "ch": 6,
+   "start": 468.562,
+   "end": 473.997,
+   "next": 474.497,
+   "text": "When Meta asks for the business portfolio, choose the client's, not yours. Check this twice."
+  },
+  {
+   "id": "c-app",
+   "ch": 6,
+   "start": 474.497,
+   "end": 482.662,
+   "next": 483.612,
+   "text": "Don't reuse an app you already have. Meta blocks it from other businesses, until your own business is verified and the app is approved."
+  },
+  {
+   "id": "c-rest",
+   "ch": 6,
+   "start": 483.612,
+   "end": 491.346,
+   "next": 491.846,
+   "text": "From there, follow the same steps, inside the client's account. Each client has their own app and their own keys. Never mix them."
+  },
+  {
+   "id": "c-rest",
+   "ch": 6,
+   "start": 491.846,
+   "end": 497.51,
+   "next": 498.01,
+   "text": "Do the phone number on a call, because the client has to type in Meta's code, and add their own card."
+  },
+  {
+   "id": "c-rest",
+   "ch": 6,
+   "start": 498.01,
+   "end": 506.531,
+   "next": 507.481,
+   "text": "For the AI, the client can use their own key. Or they choose AI included when they sign up. Then you skip the key, and we approve the account."
+  },
+  {
+   "id": "end",
+   "ch": null,
+   "start": 507.481,
+   "end": 515.769,
+   "next": 516.719,
+   "text": "And that's it. Read the chats every day in the first week, and correct the knowledge as you go. The setup guide is always in the Help menu."
+  }
+ ]
+}

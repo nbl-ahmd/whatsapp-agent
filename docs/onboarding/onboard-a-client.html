@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Onboard a client to Relura</title><link rel="stylesheet" href="guide.css"><body>
+<header><h1>Onboard a client</h1><p>From the first message to the monthly payment, on a Relura <b>AI included</b> account.</p></header>
+<table><tr><th>What</th><th>Who owns it</th><th>Who pays</th></tr>
+<tr><td>Meta business, app and number</td><td>The client</td><td>The client pays Meta by card</td></tr>
+<tr><td>Relura account</td><td>The client. You are Admin in it.</td><td>The client pays you for the plan</td></tr>
+<tr><td>AI</td><td>You</td><td>You pay Google. Credits limit the use.</td></tr></table>
+<div class="kit" style="margin-top:9pt"><div class="box"><h3>How access works</h3><p>The client invites your Meta login to their business. You make the Meta app <b>inside their business</b>, so they own it and can remove you at any time.</p></div>
+<div class="box stop"><h3>Before you say yes</h3><p>Never ask for a password. Do not take a business that wants to sell medicine or medical products in the chat. WhatsApp bans it.</p></div></div>
+
+<section class="step"><div><i>1</i><h2>Send this to the client</h2><p class="at">Add your Meta email, then copy the message.</p></div><div>
+<div class="msg"><p>Hi! Please do these before our call:</p><ol><li>Open business.facebook.com, log in with Facebook and create a business portfolio with your business name.</li><li>Go to Settings, then People, and invite me with full control: <span class="fill"></span></li><li>Get a phone number that is not on WhatsApp. A new SIM is best.</li><li>Have your bank card ready. Meta charges you directly for messages.</li><li>Send me your prices, opening hours, address, policies and most common questions.</li><li>Send me the link to your privacy policy.</li><li>For Instagram, switch to a Business or Creator account. It is free.</li></ol><p>Please do not send me any password.</p></div></div></section>
+
+<section class="step"><div><i>2</i><h2>Open their account</h2><p class="at"><a href="https://relura.vercel.app">relura.vercel.app</a></p></div><div>
+<table><tr><th style="width:18%">Who</th><th>Does this</th></tr>
+<tr><td>Client</td><td>Presses <b>Create account</b>, chooses <b>AI included</b> and sets a password.</td></tr>
+<tr><td>Client</td><td>Opens <b>Settings &rarr; Team</b> and adds you as <b>Admin</b> with a temporary password.</td></tr>
+<tr><td>You</td><td>Sign in to the client's account and change that password.</td></tr>
+<tr><td>You</td><td>In your own account, open <b>Admin</b>, choose the client and press <b>Approve AI included</b>. Until then their AI does not answer.</td></tr></table>
+<p class="tip">One email works for one business only. Use a different email for each client.</p></div></section>
+
+<section class="step"><div><i>3</i><h2>Add their number in Meta</h2><p class="at">On a call, with their phone nearby</p><p class="at"><a href="https://developers.facebook.com/apps">developers.facebook.com/apps</a></p></div><div>
+<ol><li>Press <b>Create app</b> and choose <b>Connect with customers through WhatsApp</b>.</li><li>Choose the <b>client's</b> business portfolio, not yours. Check twice.</li><li>In their <b>WhatsApp Manager</b>, open <b>Phone numbers</b> and press <b>Add</b>. Enter the name customers will see, then the number.</li><li>The client types in the code Meta sends.</li><li>The client adds their card to the WhatsApp account.</li></ol>
+<p class="tip w"><b>They want to use their current number?</b> It must first be deleted from the WhatsApp app, and its chats are lost. A new number is safer.</p></div></section>
+
+<section class="step"><div><i>4</i><h2>Connect WhatsApp</h2><p class="at"><b>In the client's account</b>WhatsApp &rarr; Connection &rarr; Show the technical steps</p></div><div>
+<ol><li>Get the <b>app secret</b>, <b>account ID</b> and a <b>permanent access token</b>. See steps 3 and 4 of &ldquo;Set up your own account&rdquo;. Make the system user in the client's business.</li><li>Paste the token and app secret. Save.</li><li>Paste the account ID, press <b>Find numbers</b>, then <b>Connect</b>.</li><li>Number pending? Choose a 6-digit PIN, press <b>Activate</b>, and give the client the PIN.</li><li>Press <b>Make a verify token</b>. In the Meta app, open <b>Configuration</b>, paste it with the callback URL, and switch on <b>messages</b>.</li><li>Press <b>Turn on incoming messages</b>.</li><li><b>Publish</b> the Meta app. It needs the privacy policy link.</li></ol></div></section>
+
+<section class="step"><div><i>5</i><h2>Connect Instagram</h2><p class="at">If they want it</p><p class="at"><b>In the client's account</b>Instagram &rarr; Connection</p></div><div>
+<ol><li>Add their Instagram account to their Meta business.</li><li>Follow step 6 of &ldquo;Set up your own account&rdquo;, using the client's Meta app.</li><li>Test a message and a comment from an Instagram account with <b>no role</b> in the Meta app.</li></ol>
+<p class="tip w"><b>Do not promise comment replies until that test works.</b> Meta may ask for an app review first.</p></div></section>
+
+<section class="step"><div><i>6</i><h2>Teach it, test it, go live</h2><p class="at"><b>What is still missing?</b>Admin &rarr; the client &rarr; Ready for customers?</p></div><div>
+<ol><li>Fill in <b>Knowledge</b> and <b>AI agents</b>. Let the client check the facts.</li><li>Add their staff under <b>Settings &rarr; Team</b>. The trial plan has room for two people, and you are one.</li><li>Switch on AI replies.</li><li>Ask a price, the opening hours, something it cannot know, and for a person.</li><li>Show the client the Inbox, how to take over a chat, and how to switch the AI off.</li></ol></div></section>
+
+<section class="step"><div><i>7</i><h2>Take the payment</h2><p class="at"><b>First time only</b>Admin &rarr; Plans and setup: set prices and how to pay, such as your UPI ID.</p></div><div>
+<ol><li>The client pays you by UPI or bank transfer.</li><li>They open <b>Settings &rarr; Plan and payments</b>, choose a plan or credits, enter the reference and press <b>I have paid</b>.</li><li>You open <b>Admin &rarr; Payments to check</b> and look for the money in your bank or UPI app.</li><li>Press <b>Money arrived, approve</b>. It starts at once. No money? Press <b>Reject</b> and say why.</li></ol>
+<figure><img src="pictures/check.png" alt=""><figcaption>Less money arrived? Change the rupees and the credits follow.</figcaption></figure>
+<table><tr><td style="width:34%">Paid in cash</td><td>Open the client, fill in <b>Payments</b>, press <b>Record payment</b>.</td></tr><tr><td>Free trial</td><td>Record a payment of 0.</td></tr><tr><td>Recorded by mistake</td><td>Press <b>Remove</b> beside the payment.</td></tr></table></div></section>
+
+<section class="full"><h2>AI credits</h2><p><b>One credit is one AI answer.</b> Replies typed by the client's team are free.</p>
+<table><tr><td style="width:25%">Monthly credits</td><td>Come with the plan. They start again on the 1st.</td></tr><tr><td>Extra credits</td><td>Used after the monthly ones. They do not expire.</td></tr><tr><td>Sold some?</td><td>Open the client, press <b>Add for money received</b> and enter the rupees. The credits are worked out for you.</td></tr><tr><td>None left</td><td>The AI stops without telling the customer. The chat goes to the team, who see an alert in the app.</td></tr><tr><td>After a top-up</td><td>New chats get the AI again. For chats already passed to a person, switch the AI back on in the Inbox.</td></tr></table></section>
+
+<section class="full"><h2>Everyday tasks</h2><table><tr><th style="width:41%">To do this</th><th>Go to Admin, then</th></tr>
+<tr><td>Change prices or limits for everyone</td><td>Plans and setup</td></tr><tr><td>Give one client another price or limit</td><td>The client &rarr; Plan and account type</td></tr><tr><td>Switch off AI, voice or campaigns</td><td>The client &rarr; Switches</td></tr><tr><td>Block a login</td><td>The client &rarr; People</td></tr><tr><td>See what a client costs you</td><td>The client &rarr; Use this month. This is an estimate; check Google's bill.</td></tr><tr><td>Client is <b>Overdue</b></td><td>Talk to them first. Nothing stops by itself. If needed, press <b>Pause account</b>. Their team can still read and reply.</td></tr></table></section>
+
+<section class="full"><h2>Checklist for each client</h2><p>Client <span class="fill" style="width:170pt"></span> &nbsp; Start date <span class="fill" style="width:90pt"></span></p>
+<ul class="check"><li>Meta business created, you are invited</li><li>Facts and privacy policy link received</li><li>Account created, you are Admin in it</li><li>AI included approved</li><li>Number added and card added in Meta</li><li>WhatsApp connected, Meta app published</li><li>Token ends: Never, or <span class="fill" style="width:70pt"></span></li><li>Instagram connected and tested</li><li>Knowledge checked by the client</li><li>Tested, including asking for a person</li><li>Price agreed, first payment recorded</li><li>Chats read on day 1, day 3 and day 7</li></ul></section>
+</body></html>
