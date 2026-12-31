@@ -10,7 +10,7 @@ const NO_DATABASE = process.env.DATABASE_URL ? false : "needs DATABASE_URL";
 const SOUND = Int16Array.from({ length: 240 }, () => 5_000);
 
 /** A call with both ends replaced by plain objects. */
-async function liveCall({ holdMs = 60, settleMs = 30, reply = () => ({}) } = {}) {
+async function liveCall({ holdMs = 60, settleMs = 30, patienceMs = 80, strict = true, reply = () => ({}) } = {}) {
   const models = [];
   const reports = [];
   const played = [];
@@ -18,7 +18,8 @@ async function liveCall({ holdMs = 60, settleMs = 30, reply = () => ({}) } = {})
     id: "c1",
     holdMs,
     settleMs,
-    brief: { instructions: "i", tools: [], greeting: "GREET", fixedLine: "FIXED", screen: [{ source: "\\bparacetamol\\b", flags: "i" }] },
+    patienceMs,
+    brief: { strict, instructions: "i", tools: [], greeting: "GREET", fixedLine: "FIXED", screen: [{ source: "\\bparacetamol\\b", flags: "i" }] },
     report: async (event) => (reports.push(event), reply(event)),
     answer: async () => ({ sdp: "ANSWER", play: (samples) => samples.some(Boolean) && played.push(samples), close() {} }),
     openModel: async ({ on, instructions }) => {
@@ -42,7 +43,7 @@ async function liveCall({ holdMs = 60, settleMs = 30, reply = () => ({}) } = {})
   return { call, model, models, reports, played };
 }
 
-test("an answer is held until the caller's words have been checked", async (t) => {
+test("strict: an answer is held until the caller's words have been checked", async (t) => {
   const { call, model, played } = await liveCall({ holdMs: 5_000 });
   t.after(() => call.end("test"));
   assert.deepEqual(model.texts, ["GREET"]);
@@ -53,7 +54,7 @@ test("an answer is held until the caller's words have been checked", async (t) =
   await until(() => played.length, "the held answer");
 });
 
-test("a question that arrives in slow pieces is checked whole before it is answered", async () => {
+test("strict: a question that arrives in slow pieces is checked whole before it is answered", async () => {
   const { model, played, reports } = await liveCall({ holdMs: 5_000, settleMs: 150 });
   model.on.onCallerText("Can my son take ");
   model.on.onAudio(SOUND);
@@ -119,7 +120,7 @@ test("a medical word split over pieces stops the answer, and a fresh session rea
   assert.equal(reports.at(-1).reason, "medical");
 });
 
-test("an answer to words that were never written down is thrown away, and we ask again", async (t) => {
+test("strict: an answer to words that were never written down is thrown away, and we ask again", async (t) => {
   const { call, model, played, reports } = await liveCall();
   t.after(() => call.end("test"));
   model.on.onAudio(SOUND);
@@ -248,4 +249,105 @@ test("the service refuses strangers and short secrets", async (t) => {
   const authorization = `Bearer ${"s".repeat(32)}`;
   assert.equal((await fetch(`${url}/calls`, { method: "POST", body: "{}", headers: { authorization } })).status, 400);
   assert.equal((await fetch(`${url}/calls/x`, { method: "DELETE", headers: { authorization } })).status, 404);
+});
+
+const TOOL = { calls: [{ id: "t1", name: "book", args: {} }] };
+
+test("an answer starts at once when the words are there, and after a moment when they are late", async (t) => {
+  const { call, model, played } = await liveCall({ strict: false, holdMs: 5_000, settleMs: 1_000, patienceMs: 100 });
+  t.after(() => call.end("test"));
+  model.on.onCallerText("Is Friday free?");
+  model.on.onAudio(SOUND);
+  await wait(40);
+  assert.ok(played.length, "no waiting when the words were checked");
+  model.on.onTurnEnd();
+  await until(() => !call.player.chunks.length, "quiet");
+  played.length = 0;
+
+  // The words come too late, or never: the answer is still heard, not thrown away.
+  model.on.onAudio(SOUND);
+  await wait(50);
+  assert.equal(played.length, 0);
+  await until(() => played.length, "the answer", 300);
+  assert.deepEqual(model.texts, ["GREET"]);
+});
+
+test("a medical word that arrives late still cuts the answer off", async (t) => {
+  const { call, model, models, reports, played } = await liveCall({ strict: false, patienceMs: 30 });
+  t.after(() => call.end("test"));
+  model.on.onAudio(Int16Array.from({ length: 48_000 }, () => 5_000));
+  await until(() => played.length, "the first sound");
+  model.on.onCallerText("how much paracetamol?");
+  const before = played.length;
+  await until(() => models[1]?.texts.length, "the fixed line");
+  assert.ok(played.length <= before + 1);
+  assert.equal(model.closed, true);
+  assert.ok(reports.some(({ type }) => type === "medical"));
+});
+
+test("an action waits for the caller's words even when the answer did not", async (t) => {
+  const { call, model, reports, played } = await liveCall({ strict: false, patienceMs: 20, holdMs: 400, settleMs: 40 });
+  t.after(() => call.end("test"));
+  const tools = () => reports.filter(({ type }) => type === "tool").length;
+  model.on.onAudio(SOUND);
+  model.on.onTools(TOOL.calls);
+  await until(() => played.length, "the answer");
+  await wait(60);
+  assert.equal(tools(), 0);
+  model.on.onCallerText("Yes, book it");
+  assert.equal(tools(), 0);
+  await until(tools, "the booking");
+  model.on.onTurnEnd();
+
+  // Words that never come: nothing is done, and the model is told so.
+  model.results.length = 0;
+  model.on.onAudio(SOUND);
+  model.on.onTurnEnd();
+  await wait(60);
+  call.exempt = false;
+  model.on.onAudio(SOUND);
+  model.on.onTools(TOOL.calls);
+  await until(() => model.results.length, "the refusal");
+  assert.match(model.results[0].response.error, /Not done/);
+  assert.equal(tools(), 1);
+
+  // Interrupted before the words came: Google drops the action, so we do too.
+  model.on.onTurnEnd();
+  call.exempt = false;
+  model.on.onAudio(SOUND);
+  model.on.onTools(TOOL.calls);
+  model.on.onInterrupted();
+  model.on.onCallerText("No, wait");
+  await wait(120);
+  assert.equal(tools(), 1);
+});
+
+test("a model that refuses a setting is asked again without it", async (t) => {
+  const { WebSocketServer } = await import("ws");
+  const { openGeminiLive } = await import("../src/gemini-live.js");
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const setups = [];
+  server.on("connection", (socket) =>
+    socket.on("message", (data) => {
+      const { setup } = JSON.parse(data);
+      setups.push(setup);
+      if (setup.generationConfig.speechConfig?.languageCode) socket.close(1007, "Unsupported language code");
+      else socket.send(JSON.stringify({ setupComplete: {} }));
+    }),
+  );
+  let closed = 0;
+  const options = {
+    url: `ws://127.0.0.1:${server.address().port}`, apiKey: "k", model: "fussy", voice: "Aoede", instructions: "i",
+    speech: { language: "ml-IN", languages: ["ml-IN", "en-IN"], vocabulary: ["Heron Bay"] }, on: { onClosed: () => (closed += 1) },
+  };
+  (await openGeminiLive(options)).close();
+  assert.equal(setups.length, 2);
+  assert.deepEqual(setups[1].inputAudioTranscription, { languageCodes: ["ml-IN", "en-IN"], customVocabulary: ["Heron Bay"] });
+  assert.equal(setups[1].realtimeInputConfig.automaticActivityDetection.startOfSpeechSensitivity, "START_SENSITIVITY_LOW");
+  assert.equal(closed, 0, "a refused try must not end the call");
+  // Remembered, so the next call does not lose time finding out.
+  (await openGeminiLive(options)).close();
+  assert.equal(setups.length, 3);
 });

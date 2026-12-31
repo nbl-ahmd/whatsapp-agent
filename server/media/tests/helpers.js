@@ -115,6 +115,7 @@ export async function fakeGemini(script) {
         session.send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: toBase64(tone(hz, 24_000, seconds)), mimeType: "audio/pcm;rate=24000" } }] } } });
         if (text) session.send({ serverContent: { outputTranscription: { text } } });
       },
+      interrupt: () => session.send({ serverContent: { interrupted: true } }),
       hear: (text) => session.send({ serverContent: { inputTranscription: { text } } }),
       done: () => session.send({ serverContent: { turnComplete: true } }),
     };
@@ -128,7 +129,11 @@ export async function fakeGemini(script) {
         void script(session, sessions.length);
       }
       if (message.realtimeInput?.text) session.texts.push(message.realtimeInput.text);
-      if (message.realtimeInput?.audio) session.ear.listen(fromBase64(message.realtimeInput.audio.data), 16_000);
+      if (message.realtimeInput?.audio) {
+        const samples = fromBase64(message.realtimeInput.audio.data);
+        session.ear.listen(samples, 16_000);
+        session.onSound?.(samples.some((sample) => Math.abs(sample) > 1_000));
+      }
       if (message.toolResponse) session.toolResults.push(...message.toolResponse.functionResponses);
     });
   });

@@ -22,13 +22,42 @@ function schemaFor({ additionalProperties: _unsupported, properties, required, i
   };
 }
 
-export function setupMessage({ model, voice, instructions, tools = [] }) {
+/**
+ * How Google decides that the caller started or stopped talking, and which
+ * languages to expect. Values proven in our phone receptionist (KeralAI): a
+ * noise does not cut the AI off, and a third of a second of quiet ends a turn.
+ */
+const TURN_TAKING = {
+  automaticActivityDetection: {
+    startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
+    endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+    prefixPaddingMs: 200,
+    silenceDurationMs: 350,
+  },
+  activityHandling: "START_OF_ACTIVITY_INTERRUPTS",
+  turnCoverage: "TURN_INCLUDES_ONLY_ACTIVITY",
+};
+
+/**
+ * @param {object} speech { language, languages, vocabulary }: the voice's
+ *   language, the ones callers may use, and names to recognise
+ * @param {number} level 0 sends everything; 1 leaves out the voice's language;
+ *   2 also leaves out all tuning. For a model that refuses a field.
+ */
+export function setupMessage({ model, voice, instructions, tools = [], speech = {}, level = 0 }) {
+  const language = level < 1 ? speech.language : null;
+  const speechConfig = {
+    ...(voice ? { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } : {}),
+    // Left out, Google speaks every language with an American accent.
+    ...(language ? { languageCode: language } : {}),
+  };
+  const tuned = level < 2;
   return {
     setup: {
       model: `models/${model}`,
       generationConfig: {
         responseModalities: ["AUDIO"],
-        ...(voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } : {}),
+        ...(Object.keys(speechConfig).length ? { speechConfig } : {}),
       },
       systemInstruction: { parts: [{ text: instructions }] },
       ...(tools.length
@@ -46,17 +75,41 @@ export function setupMessage({ model, voice, instructions, tools = [] }) {
             ],
           }
         : {}),
-      inputAudioTranscription: {},
+      inputAudioTranscription: tuned
+        ? {
+            ...(speech.languages?.length ? { languageCodes: speech.languages } : {}),
+            ...(speech.vocabulary?.length ? { customVocabulary: speech.vocabulary } : {}),
+          }
+        : {},
+      ...(tuned ? { realtimeInputConfig: TURN_TAKING } : {}),
       outputAudioTranscription: {},
     },
   };
+}
+
+// What each model was found to accept, so only the first call finds out.
+const accepted = new Map();
+const REFUSED = 1007;
+
+/** Opens a session, leaving out settings the model refuses rather than losing the call. */
+export async function openGeminiLive(options) {
+  for (let level = accepted.get(options.model) ?? 0; ; level += 1) {
+    try {
+      const session = await openSession({ ...options, level });
+      if (options.speech?.language) accepted.set(options.model, level);
+      return Object.assign(session, { level });
+    } catch (error) {
+      if (error.code !== REFUSED || level >= 2) throw error;
+      console.log(JSON.stringify({ level: "warn", message: "The speech model refused a setting", without: level + 1, error: error.message }));
+    }
+  }
 }
 
 /**
  * @param {object} on onAudio(samples), onTools(calls), onCallerText(text),
  *   onAiText(text), onInterrupted(), onTurnEnd(), onClosed()
  */
-export async function openGeminiLive({ url, apiKey, model, voice, instructions, tools, on }) {
+async function openSession({ url, apiKey, model, voice, instructions, tools, speech, level, on }) {
   const address = new URL(url);
   address.searchParams.set("key", apiKey);
   const socket = new WebSocket(address);
@@ -65,17 +118,19 @@ export async function openGeminiLive({ url, apiKey, model, voice, instructions, 
   const ready = Promise.withResolvers();
   const timer = setTimeout(() => ready.reject(new Error("The speech model did not answer in time")), CONNECT_MS);
   let closing = false;
+  let opened = false;
 
   const send = (message) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
 
-  socket.onopen = () => send(setupMessage({ model, voice, instructions, tools }));
+  socket.onopen = () => send(setupMessage({ model, voice, instructions, tools, speech, level }));
   // The event can carry the address, which holds the key, so it is never passed on.
   socket.onerror = () => ready.reject(new Error("The speech model connection failed"));
   socket.onclose = ({ code, reason }) => {
-    ready.reject(new Error(`The speech model closed the connection (${code}) ${String(reason).slice(0, 200)}`.trim()));
-    if (!closing) on.onClosed?.(code);
+    const lost = new Error(`The speech model closed the connection (${code}) ${String(reason).slice(0, 200)}`.trim());
+    ready.reject(Object.assign(lost, { code }));
+    if (!closing && opened) on.onClosed?.(code);
   };
   socket.onmessage = ({ data }) => {
     let message;
@@ -85,7 +140,10 @@ export async function openGeminiLive({ url, apiKey, model, voice, instructions, 
       return;
     }
     if (closing) return;
-    if (message.setupComplete) ready.resolve();
+    if (message.setupComplete) {
+      opened = true;
+      ready.resolve();
+    }
     const content = message.serverContent;
     // The caller's words first: they decide whether the rest may be heard.
     if (content?.inputTranscription?.text) on.onCallerText?.(content.inputTranscription.text);

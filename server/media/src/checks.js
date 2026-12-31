@@ -24,8 +24,19 @@ function answersOverUdp([host, port]) {
 
 const outcome = (promise) => promise.then(() => "ok", (error) => error.message || "failed");
 
-const tryModel = (gemini, model) =>
-  outcome(openGeminiLive({ ...gemini, model, instructions: "Say nothing.", tools: [], on: {} }).then((session) => session.close()));
+// With every setting a call can use, so a refused one shows here and not in a call.
+const SPEECH = { language: "ml-IN", languages: ["ml-IN", "en-IN"], vocabulary: ["Relura"] };
+
+async function tryModel(gemini) {
+  let level = null;
+  const speech = await outcome(
+    openGeminiLive({ ...gemini, speech: SPEECH, instructions: "Say nothing.", tools: [], on: {} }).then((session) => {
+      level = session.level;
+      session.close();
+    }),
+  );
+  return { speech, leftOut: ["nothing", "voice language", "all tuning"][level] ?? null };
+}
 
 /** Names of the models this key can hold a spoken conversation with. */
 async function liveModels({ url, apiKey }) {
@@ -44,11 +55,11 @@ async function liveModels({ url, apiKey }) {
 }
 
 export async function checkCalls(gemini) {
-  const [udp, speech] = await Promise.all([
+  const [udp, { speech, leftOut }] = await Promise.all([
     outcome(Promise.any(STUN_SERVERS.map(answersOverUdp)).catch(() => Promise.reject(new Error("blocked")))),
-    tryModel(gemini, gemini.model),
+    tryModel(gemini),
   ]);
   // Not picked by itself: another model can cost more and speak worse.
   const others = speech === "ok" ? {} : { others: await liveModels(gemini) };
-  return { udp, speech, model: gemini.model, ...others };
+  return { udp, speech, leftOut, model: gemini.model, ...others };
 }

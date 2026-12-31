@@ -4,12 +4,17 @@ import { Player } from "./audio.js";
  * One phone call: joins the caller's sound to the speech model, and decides
  * what the caller is allowed to hear.
  *
- * The model hears speech directly, so a word check cannot run before it. What we
- * can do is hold its answer back until the caller's words have been written down
- * and checked, which is what `#hear` and `#offer` do.
+ * The model hears speech directly, so a word check cannot run before it. Google
+ * writes the caller's words down separately, sometimes late. So:
+ * - an answer waits for those words only a moment (`patienceMs`), and is cut off
+ *   if a word that needs a person turns up afterwards;
+ * - an action, such as a booking, always waits for them;
+ * - in a strict call (`brief.strict`, for health businesses) every answer waits
+ *   until the words are complete, which is safer and slower.
  */
 
-const CHUNK = 640; // 40 ms at 16 kHz
+const CHUNK = 1_600; // 100 ms at 16 kHz: smaller pieces cost more work and gain nothing
+const LOUD = 600; // louder than line noise
 const RECENT_CHARS = 400;
 const GOODBYE_MS = 15_000;
 const LAST_WORDS_MS = 20_000;
@@ -29,7 +34,7 @@ export class Call {
    * @param {(options: object) => Promise<object>} options.answer starts the WebRTC side
    * @param {{ source: string, flags: string }[]} options.screen patterns that must reach a person
    */
-  constructor({ id, brief, report, openModel, answer, onEnd = () => {}, holdMs = 4_000, settleMs = 350, maxMs = 600_000, unansweredMs = 60_000 }) {
+  constructor({ id, brief, report, openModel, answer, onEnd = () => {}, holdMs = 4_000, patienceMs = 500, settleMs = 350, maxMs = 600_000, unansweredMs = 60_000 }) {
     this.id = id;
     this.brief = brief;
     this.screen = (brief.screen ?? []).map(({ source, flags }) => new RegExp(source, flags));
@@ -39,6 +44,8 @@ export class Call {
     this.onEnd = onEnd;
     this.holdMs = holdMs;
     this.settleMs = settleMs;
+    this.patienceMs = patienceMs;
+    this.strict = brief.strict === true;
     this.maxMs = maxMs;
     this.unansweredMs = unansweredMs;
 
@@ -48,6 +55,10 @@ export class Call {
     this.aiText = "";
     this.checked = false; // the caller's words since the last answer were checked
     this.exempt = false; // the next answer is to us, not to the caller
+    this.impatient = false; // the next answer has waited long enough
+    this.heardTurn = false; // the words behind the current answer were checked
+    this.waitingCalls = [];
+    this.turns = []; // how long the caller waited, for the log
     this.answering = false;
     this.dropping = false;
     this.held = [];
@@ -59,14 +70,14 @@ export class Call {
 
   /** Get both sides ready without letting any sound through. Returns our SDP answer. */
   async prepare(offerSdp) {
-    const { instructions, tools } = this.brief;
+    const { instructions, tools, speech } = this.brief;
     const [peer, model] = await Promise.allSettled([
       this.answer({
         sdp: offerSdp,
         onAudio: (samples) => this.#fromCaller(samples),
         onLost: () => this.end("connection-lost"),
       }),
-      this.openModel({ instructions, tools, on: this.#listeners() }),
+      this.openModel({ instructions, tools, speech, on: this.#listeners() }),
     ]);
     this.peer = peer.value;
     this.model = model.value;
@@ -103,7 +114,7 @@ export class Call {
     this.mode = "ended";
     if (wasLive) this.#saveLines();
     this.#close();
-    this.onEnd(reason);
+    this.onEnd(reason, { turns: this.turns, interruptions: this.interruptions ?? 0 });
     await this.#report({ type: "ended", reason });
   }
 
@@ -144,6 +155,7 @@ export class Call {
     }
     this.pcm = [];
     this.pcmLength = 0;
+    if (chunk.some((sample) => Math.abs(sample) > LOUD)) this.lastLoud = performance.now();
     this.model.sendAudio(chunk);
   }
 
@@ -174,8 +186,13 @@ export class Call {
     }
     if (!text.trim()) return;
     this.checked = true;
+    this.heardTurn = true;
     this.lastHeard = performance.now();
-    if (this.held.length) this.#releaseWhenSettled();
+    if (this.held.length) {
+      if (this.strict) this.#releaseWhenSettled();
+      else this.#release();
+    }
+    if (this.waitingCalls.length) this.#callsWhenHeard();
   }
 
   /** Words arrive in pieces, so wait for a short pause before trusting what we have. */
@@ -184,8 +201,13 @@ export class Call {
     this.holdTimer = this.#after(this.settleMs, () => this.#release());
   }
 
+  #settled() {
+    return performance.now() - this.lastHeard >= this.settleMs;
+  }
+
   #mayStart() {
-    return this.exempt || (this.checked && performance.now() - this.lastHeard >= this.settleMs);
+    if (this.exempt || this.impatient) return true;
+    return this.checked && (!this.strict || this.#settled());
   }
 
   /** Something the model wants to say or do. Held until the caller's words are checked. */
@@ -201,8 +223,14 @@ export class Call {
       return;
     }
     this.held.push(item);
+    this.heldSince ??= performance.now();
     if (this.holdTimer) return;
-    if (this.checked) this.#releaseWhenSettled();
+    if (!this.strict) {
+      this.holdTimer = this.#after(this.patienceMs, () => {
+        this.impatient = true;
+        this.#release();
+      });
+    } else if (this.checked) this.#releaseWhenSettled();
     else this.holdTimer = this.#after(this.holdMs, () => this.#giveUpWaiting());
   }
 
@@ -228,10 +256,7 @@ export class Call {
     if (this.mode !== "live" || !items.length) return;
     this.exempt = true;
     const calls = items.flatMap((item) => item.calls ?? []);
-    if (calls.length) {
-      this.model.sendToolResults(calls.map(({ id, name }) => ({ id, name, response: { error: `Not done. ${NOT_HEARD}` } })));
-      return;
-    }
+    if (calls.length) return this.#declineCalls(calls);
     this.dropping = !items.some((item) => item.done);
     this.model.sendText(NOT_HEARD);
   }
@@ -239,14 +264,46 @@ export class Call {
   #let(item) {
     if (!this.answering) {
       this.answering = true;
+      this.heardTurn = this.exempt || this.checked;
+      this.impatient = false;
+      this.#noteWait();
       this.checked = false;
       this.exempt = false;
       this.#keepLine("caller");
     }
     if (item.audio) this.player.push(item.audio);
     if (item.text) this.aiText += item.text;
-    if (item.calls) void this.#useTools(item.calls);
+    if (item.calls) {
+      this.waitingCalls.push(...item.calls);
+      this.#callsWhenHeard();
+    }
     if (item.done) this.#answered();
+  }
+
+  /** An action needs the caller's whole words first, even when the answer did not wait. */
+  #callsWhenHeard() {
+    clearTimeout(this.callTimer);
+    this.timers.delete(this.callTimer);
+    const take = () => this.waitingCalls.splice(0);
+    if (this.heardTurn && (this.lastHeard === undefined || this.#settled())) return void this.#useTools(take());
+    this.callTimer = this.heardTurn
+      ? this.#after(this.settleMs, () => this.#callsWhenHeard())
+      : this.#after(this.holdMs, () => this.#declineCalls(take()));
+  }
+
+  #declineCalls(calls) {
+    if (this.mode !== "live" || !calls.length) return;
+    if (!this.answering) this.exempt = true;
+    this.model.sendToolResults(calls.map(({ id, name }) => ({ id, name, response: { error: `Not done. ${NOT_HEARD}` } })));
+  }
+
+  /** `quiet`: from the caller's last sound to the answer. `held`: our part of that. */
+  #noteWait() {
+    const now = performance.now();
+    const quiet = this.lastLoud && !this.exempt ? Math.round(now - this.lastLoud) : null;
+    const held = this.heldSince ? Math.round(now - this.heldSince) : 0;
+    this.heldSince = null;
+    if (quiet !== null && this.turns.length < 40) this.turns.push({ quiet, held });
   }
 
   #answered() {
@@ -263,8 +320,13 @@ export class Call {
     this.player.clear();
     this.#stopHolding();
     this.held = [];
+    this.heldSince = null;
+    this.impatient = false;
+    this.waitingCalls = []; // Google takes them back too
+    this.heardTurn = false;
     this.dropping = false;
     this.answering = false;
+    this.interruptions = (this.interruptions ?? 0) + 1;
     // The caller's words so far belong to what they are saying now.
     this.#keepLine("ai");
     this.#sendLines();
@@ -296,6 +358,7 @@ export class Call {
     this.mode = "fixed-line";
     this.#stopHolding();
     this.held = [];
+    this.waitingCalls = [];
     this.player.clear();
     this.model.close();
     this.#saveLines();

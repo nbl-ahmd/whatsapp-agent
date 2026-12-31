@@ -67,6 +67,7 @@ const BLANK = {
   maxTokens: 400,
   toolIds: [],
   openingChoices: "",
+  callLanguage: "",
   isActive: true,
 };
 
@@ -81,6 +82,7 @@ function toDraft(agent) {
     maxTokens: agent.maxTokens ?? 400,
     toolIds: (agent.tools ?? []).map((tool) => tool.id),
     openingChoices: (agent.settings?.openingChoices ?? []).join(", "),
+    callLanguage: agent.settings?.callLanguage ?? "",
     isActive: agent.isActive,
   };
 }
@@ -152,6 +154,7 @@ export default function AgentsPage() {
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean),
+      callLanguage: active.callLanguage,
       isActive: active.isActive,
     };
 
@@ -493,6 +496,28 @@ export default function AgentsPage() {
                   hi. Leave empty for none.
                 </p>
               </div>
+
+              {channels.data?.whatsapp?.callsReady ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="agent-call-language">Language on phone calls</Label>
+                  <Select
+                    value={active.callLanguage || "auto"}
+                    onValueChange={(value) => setDraft({ ...active, callLanguage: value === "auto" ? "" : value })}
+                  >
+                    <SelectTrigger id="agent-call-language" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Follow the caller</SelectItem>
+                      <SelectItem value="ml-IN">Malayalam</SelectItem>
+                      <SelectItem value="en-IN">English</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    The AI greets callers in this language, and changes when the caller speaks another one.
+                  </p>
+                </div>
+              ) : null}
 
               <div>
                 <Label>Allowed tools</Label>

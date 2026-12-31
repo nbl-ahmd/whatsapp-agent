@@ -49,8 +49,34 @@ The customer rang you on WhatsApp and hears you speak. This replaces any instruc
 - If the caller wants a person, or you cannot help, call handoff_to_human. Nobody can join this call, so say the team will reply in the chat, then say goodbye.
 - If someone sincerely asks whether you are an AI, say yes.`;
 
-const greetingFor = (organization) =>
-  `[The call has just connected. Greet the caller in one short sentence: you are the AI assistant of ${organization?.name ?? "the business"}. Ask how you can help.]`;
+/** What the owner chose for calls on the agent's page. */
+const LANGUAGES = {
+  "ml-IN": {
+    rule: "Speak Malayalam: the everyday Malayalam of Kerala, with the English words people normally mix in. If the caller speaks another language, answer in that one.",
+    greet: (name) => `Say exactly this: "നമസ്കാരം, ${name}-ന്റെ AI അസിസ്റ്റന്റ് ആണ്. എങ്ങനെ സഹായിക്കാം?"`,
+  },
+  "en-IN": {
+    rule: "Speak Indian English. If the caller speaks another language, such as Malayalam, answer in that one.",
+  },
+};
+export const CALL_LANGUAGES = Object.keys(LANGUAGES);
+
+const chosenLanguage = (agent) => (LANGUAGES[agent.settings?.callLanguage] ? agent.settings.callLanguage : null);
+
+function speechFor({ agent, organization, contact }) {
+  const language = chosenLanguage(agent);
+  return {
+    language,
+    // Without a choice Google works the language out by itself.
+    languages: language ? [language, ...CALL_LANGUAGES.filter((code) => code !== language)] : [],
+    vocabulary: [organization.name, agent.name, contact?.name].filter((name) => name && name.length <= 60),
+  };
+}
+
+const greetingFor = (organization, language) =>
+  LANGUAGES[language]?.greet
+    ? `[The call has just connected. ${LANGUAGES[language].greet(organization?.name ?? "ഞങ്ങളുടെ സ്ഥാപനം")}]`
+    : `[The call has just connected. Greet the caller in one short sentence: you are the AI assistant of ${organization?.name ?? "the business"}. Ask how you can help.]`;
 
 export async function callTools({ agent, organization }) {
   const activeCategories = await listActiveCategories({ organizationId: organization.id });
@@ -71,6 +97,7 @@ export async function buildBrief({ agent, conversation, callMessageId }) {
     buildSystemContent({ agent, organization, contact, conversation, history, onCall: true }),
     callTools({ agent, organization }),
   ]);
+  const language = chosenLanguage(agent);
   const earlier = history.map(
     (message) => `${message.direction === "inbound" ? "Customer" : "You"}: ${contentOf(message)}`,
   );
@@ -79,6 +106,7 @@ export async function buildBrief({ agent, conversation, callMessageId }) {
     instructions: [
       system,
       CALL_STYLE,
+      language ? `- ${LANGUAGES[language].rule}` : "",
       earlier.length ? `## Earlier in this chat\nFor background only.\n${earlier.join("\n")}` : "",
     ]
       .filter(Boolean)
@@ -90,7 +118,10 @@ export async function buildBrief({ agent, conversation, callMessageId }) {
       }),
       ...CALL_TOOLS,
     ],
-    greeting: greetingFor(organization),
+    greeting: greetingFor(organization, language),
+    speech: speechFor({ agent, organization, contact }),
+    // Slower, and never lets a word out before the caller's own are checked.
+    strict: organization.settings?.callsStrict === true,
     screen: MEDICAL_PATTERNS.map(({ source, flags }) => ({ source, flags })),
     fixedLine: MEDICAL_REPLY,
   };

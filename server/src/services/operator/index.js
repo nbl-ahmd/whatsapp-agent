@@ -188,6 +188,7 @@ export async function getClient({ organizationId }) {
     paused: Boolean(billing?.pausedAt),
     disabled: billing?.disabled ?? [],
     callsAllowed: organization.settings?.callsAllowed === true,
+    callsStrict: organization.settings?.callsStrict === true,
     note: billing?.note ?? "",
     usage,
     credits,
@@ -256,7 +257,9 @@ export async function updateClient({ organizationId, data, req = null }) {
     }
     billing.disabled = [...new Set(data.disabled)];
   }
-  const callsAllowed = data.callsAllowed === undefined ? undefined : asBoolean(data.callsAllowed, "callsAllowed");
+  const calls = Object.fromEntries(
+    ["callsAllowed", "callsStrict"].filter((name) => data[name] !== undefined).map((name) => [name, asBoolean(data[name], name)]),
+  );
   const plan = data.plan === undefined ? undefined : asEnum(data.plan, "plan", Object.keys(PLANS), { required: true });
   const accountType =
     data.accountType === undefined
@@ -272,10 +275,10 @@ export async function updateClient({ organizationId, data, req = null }) {
         SET "accountType" = ${accountType}, "settings" = COALESCE("settings", '{}'::jsonb) - 'aiTestFailed', "updatedAt" = now()
         WHERE "id" = ${organizationId}`;
     }
-    if (callsAllowed !== undefined) {
+    if (Object.keys(calls).length) {
       await tx.$executeRaw`
         UPDATE "Organization"
-        SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object('callsAllowed', ${callsAllowed}::boolean), "updatedAt" = now()
+        SET "settings" = COALESCE("settings", '{}'::jsonb) || ${JSON.stringify(calls)}::jsonb, "updatedAt" = now()
         WHERE "id" = ${organizationId}`;
     }
     if (Object.keys(billing).length) {

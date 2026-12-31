@@ -17,7 +17,7 @@ const { env } = process;
 const gemini = {
   apiKey: env.GEMINI_API_KEY,
   model: env.GEMINI_LIVE_MODEL || "gemini-live-1",
-  voice: env.GEMINI_LIVE_VOICE || undefined,
+  voice: env.GEMINI_LIVE_VOICE || "Aoede",
   url:
     env.GEMINI_LIVE_URL ||
     "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",

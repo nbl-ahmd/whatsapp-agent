@@ -57,11 +57,12 @@ The AI answers only if calls are switched on for the business, the chat is in AI
 
 The rule is kept, with one difference you should know about: **a speech model hears the question before we can check the words.** So:
 
-1. The model's answer is held until the caller's words have been written down, checked with the same word list as chat, and followed by a third of a second without new words.
+1. The caller's words are checked with the same word list as chat, as soon as Google has written them down. The model's answer waits half a second for that at most.
 2. On a match, the model is cut off and a person is put on the chat. A new session that never heard the question reads out the fixed reply, which is also sent in writing. Then the call ends.
-3. If the words do not arrive within 4 seconds, the answer is thrown away and the caller is asked to repeat.
+3. So when the words are late, a caller can hear the start of an answer before it is cut. The prompt also tells the model never to give medical advice.
+4. With **Check before speaking on calls** on (Admin, for health businesses), nothing is heard until the words are written down, checked and followed by a third of a second without new ones. If they do not arrive within 4 seconds, the answer is thrown away and the caller is asked to repeat.
 
-If the telling word is written down late, after a harmless start and a pause, the caller hears the answer until that word arrives, and then it is cut. The word list covers English and Malayalam; for other languages only the instruction in the prompt applies, as in chat.
+The word list covers English and Malayalam; for other languages only the instruction in the prompt applies, as in chat.
 
 ## Run the simulated call
 
@@ -86,9 +87,23 @@ Do this on the public **test number** first. Meta lets test numbers use calling 
 
 **To stop:** switch off **Voice calls** in the business's account. The call button goes away too.
 
-### What the free Render plan can carry
+### How fast it answers
 
-Measured with `node media/tests/load.mjs` in a container with the same limits (0.1 CPU, 512 MB), on a faster processor than Render's: one call plays without gaps but is answered after about 11 seconds. With half of that CPU the sound breaks up. The service also sleeps after 15 minutes without visitors, and a call that wakes it is usually missed. Fine for a trial with one caller; not for customers.
+Turn-taking comes from our phone receptionist (KeralAI): a noise does not cut the AI off, and a third of a second of quiet ends the caller's turn. On the agent's page, **Language on phone calls** sets the greeting, the voice and the languages to expect.
+
+Google writes the caller's words down separately, sometimes late. An answer waits for them half a second at most, and is cut off when a medical word turns up later. An action, such as a booking, always waits. For a health business, switch on **Check before speaking on calls** in Admin: every answer then waits until the words are checked.
+
+Measured with `node media/tests/load.mjs` in a container, on a faster processor than Render's, without Google's own thinking time:
+
+| | Free plan (0.1 CPU) | $7 plan (0.5 CPU) |
+|---|---|---|
+| Picks up | 8 to 11 s | 1 s |
+| Quiet after being spoken over | 0.7 to 1.2 s | 0.2 to 0.3 s |
+| Sound | Small gaps | No gaps |
+
+The free service also sleeps after 15 minutes, and Google's free plan allows few live sessions a day; each start of the server uses one.
+
+Every finished call logs `turns` as `quiet/held` in milliseconds: from the caller's last sound to the answer, and how much of that was our own waiting. `lag` is how late the process itself runs.
 
 ### A separate server for the sound
 

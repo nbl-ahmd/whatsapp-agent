@@ -4,11 +4,25 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { performance } from "node:perf_hooks";
 import { Caller, fakeGemini, until, wait } from "./helpers.js";
 
 const SECONDS = Number(process.argv[2] || 20);
 const caller = new Caller({ pitches: [880], speaks: 440 });
+// Google's part is instant here, so what is measured is ours: answers when the
+// caller goes quiet, and stops when they speak over it.
+let google = null;
 const gemini = await fakeGemini(async (session) => {
+  google = session;
+  let speaking = true;
+  session.onSound = (loud) => {
+    if (loud === speaking) return;
+    speaking = loud;
+    if (loud) return session.interrupt();
+    if (session.withWords) session.hear("Is Friday free?");
+    session.say(880, SECONDS + 5, "Yes.");
+    session.done();
+  };
   await until(() => session.texts.length, "the greeting request", 60_000).catch(() => {});
   if (!session.texts.length) return;
   session.say(880, SECONDS + 5, "Hello.");
@@ -68,6 +82,31 @@ console.log(`answered after ${Date.now() - started} ms`);
 const processes = () => execFileSync("ps", ["-axo", "pid=,ppid=,rss=,time="]).toString().trim().split("\n").map((line) => line.trim().split(/\s+/))
   .filter(([pid, ppid]) => Number(pid) === api.pid || Number(ppid) === api.pid)
   .map(([pid, , rss, time]) => ({ who: Number(pid) === api.pid ? "api" : "sound", mb: Math.round(rss / 1024), cpu: time.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) }));
+const heardSince = async (loud) => {
+  let last = performance.now();
+  caller.sink.ondata = ({ samples }) => {
+    if (samples.some((sample) => Math.abs(sample) > 1_000) === loud) last = Math.min(last, performance.now());
+  };
+  last = Infinity;
+  await until(() => last < Infinity, loud ? "the answer" : "silence", 20_000);
+  return last;
+};
+for (const withWords of [true, false, true]) {
+  google.withWords = withWords;
+  caller.talking = true;
+  await wait(1_500);
+  let at = performance.now();
+  caller.talking = false;
+  const replied = await heardSince(true);
+  console.log(`reply ${Math.round(replied - at)} ms after the caller stopped, words ${withWords ? "on time" : "missing"}`);
+  await wait(1_500);
+  at = performance.now();
+  caller.talking = true;
+  console.log(`quiet ${Math.round((await heardSince(false)) - at)} ms after being spoken over`);
+}
+caller.talking = false;
+await heardSince(true);
+
 // Gaps are what a caller hears as stutter.
 let frames = 0;
 let silent = 0;
@@ -87,5 +126,6 @@ const at = Date.now();
 await once(api, "exit");
 const call = await prisma.message.findUnique({ where: { externalMessageId: `wacid.${tag}` } });
 console.log(`stopped in ${Date.now() - at} ms; call: ${call.context.call.state}; told Meta: ${actions.join(", ")}`);
+console.log(log.split("\n").filter((line) => /Call ended/.test(line)).join("\n"));
 await prisma.organization.delete({ where: { id: organizationId } });
 process.exit(0);

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Call } from "./call.js";
 import { openGeminiLive } from "./gemini-live.js";
 import { answerCall } from "./peer.js";
@@ -41,6 +42,8 @@ export function createMediaServer({ secret, apiUrl, gemini, maxCalls = 10, maxCa
   if (!gemini?.apiKey) throw new Error("GEMINI_API_KEY is required");
 
   const calls = new Map();
+  const delay = monitorEventLoopDelay({ resolution: 20 });
+  delay.enable();
   const expected = digest(`Bearer ${secret}`);
 
   async function report(event) {
@@ -81,12 +84,15 @@ export function createMediaServer({ secret, apiUrl, gemini, maxCalls = 10, maxCa
       maxMs: maxCallSeconds * 1000,
       answer: answerCall,
       openModel: (options) => openGeminiLive({ ...gemini, ...options }),
-      onEnd: (reason) => {
+      onEnd: (reason, { turns, interruptions }) => {
         calls.delete(callId);
-        log("info", "Call ended", { callId, reason });
+        // Milliseconds only, never words. `lag` is how late this process itself runs.
+        const lag = Math.round(delay.percentile(95) / 1e6);
+        log("info", "Call ended", { callId, reason, interruptions, lag, turns: turns.map(({ quiet, held }) => `${quiet}/${held}`).join(" ") });
       },
     });
     calls.set(callId, call);
+    if (calls.size === 1) delay.reset();
     try {
       const answer = await call.prepare(sdp);
       log("info", "Call ready", { callId });

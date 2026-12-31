@@ -1,7 +1,8 @@
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
-import { asBoolean, asInt, asString, asStringArray } from "../../lib/validate.js";
+import { asBoolean, asEnum, asInt, asString, asStringArray } from "../../lib/validate.js";
+import { CALL_LANGUAGES } from "../calls/brief.js";
 import { listOrganizationTools } from "../tools/index.js";
 
 /**
@@ -11,11 +12,18 @@ import { listOrganizationTools } from "../tools/index.js";
 
 const MAX_TEMPERATURE = 2;
 
-/** Buttons the server shows when a chat opens; the model's own choice is not relied on. */
+/** Opening buttons are shown by the server; the model's own choice is not relied on. */
 function mergeSettings(existing, data) {
-  if (data.openingChoices === undefined) return undefined;
-  const choices = asStringArray(data.openingChoices, "openingChoices", { max: 3, itemMaxLength: 20 }) ?? [];
-  return { ...(existing && typeof existing === "object" ? existing : {}), openingChoices: choices };
+  const changes = {};
+  if (data.openingChoices !== undefined) {
+    changes.openingChoices = asStringArray(data.openingChoices, "openingChoices", { max: 3, itemMaxLength: 20 }) ?? [];
+  }
+  if (data.callLanguage !== undefined) {
+    // Empty: the AI follows the caller.
+    changes.callLanguage = asEnum(data.callLanguage || null, "callLanguage", CALL_LANGUAGES) ?? null;
+  }
+  if (!Object.keys(changes).length) return undefined;
+  return { ...(existing && typeof existing === "object" ? existing : {}), ...changes };
 }
 
 export async function listAgents({ organizationId }) {
@@ -60,6 +68,7 @@ export async function createAgent({
   maxTokens,
   toolIds,
   openingChoices,
+  callLanguage,
   isActive = true,
   req = null,
 }) {
@@ -83,7 +92,7 @@ export async function createAgent({
       temperature: temperature === undefined ? null : Number(temperature),
       maxTokens: asInt(maxTokens, "maxTokens", { min: 16, max: 8192, fallback: null }),
       isActive: asBoolean(isActive, "isActive") ?? true,
-      settings: mergeSettings(null, { openingChoices }),
+      settings: mergeSettings(null, { openingChoices, callLanguage }),
       tools: { connect: tools },
     },
     include: { tools: true },
