@@ -40,6 +40,15 @@ export const replyLimiter = createRateLimiter({
   message: "You are sending very quickly. Wait a moment and try again.",
 });
 
+// Files picked in the inbox: each one takes disk space and time while it passes through.
+export const uploadLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 20,
+  name: "upload",
+  keyGenerator: (req) => req.auth?.userId ?? req.ip,
+  message: "You are sending files very quickly. Wait a minute and try again.",
+});
+
 // Each AI test costs money on the business's key.
 export const aiTestLimiter = createRateLimiter({
   windowMs: 60_000,

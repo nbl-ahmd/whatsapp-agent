@@ -21,7 +21,7 @@ import {
   sendLocation as sendWhatsAppLocation,
   sendTemplate as sendWhatsAppTemplate,
   sendText as sendWhatsAppText,
-  uploadVoice as uploadWhatsAppVoice,
+  uploadFile as uploadWhatsAppFile,
 } from "../whatsapp/service.js";
 import { markMessageFailed, markMessageSent, persistOutboundMessage } from "./service.js";
 
@@ -118,16 +118,31 @@ async function resolveContext({ organizationId, phoneNumberId }) {
   return context;
 }
 
+// A practice number has nowhere to put a file, so its id leads nowhere.
+export const PRACTICE_MEDIA = "sim_media_";
+
 /** Give Meta a recording to send later. Returns its media id, or null in practice mode. */
 export async function uploadVoice({ organizationId, phoneNumberId, audio }) {
+  const id = await uploadFile({
+    organizationId,
+    phoneNumberId,
+    data: audio,
+    type: "audio/ogg; codecs=opus",
+    filename: "voice.ogg",
+  });
+  return id?.startsWith(PRACTICE_MEDIA) ? null : id;
+}
+
+/** Give Meta a file to send later. Returns its media id. */
+export async function uploadFile({ organizationId, phoneNumberId, ...file }) {
   const context = await resolveContext({ organizationId, phoneNumberId });
   if (isBlockedNumber(context)) throw new ValidationError("This number is blocked on this server");
-  if (context.providerMode === PROVIDER_MODE.SIMULATOR) return null;
+  if (context.providerMode === PROVIDER_MODE.SIMULATOR) return `${PRACTICE_MEDIA}${randomUUID()}`;
   const meta = await getMetaConfig({ organizationId });
-  return uploadWhatsAppVoice({
+  return uploadWhatsAppFile({
+    ...file,
     phoneNumberId: context.phoneNumberId,
     accessToken: resolveAccessToken(context.whatsappAccount, meta.accessToken),
-    audio,
     baseUrl: meta.graphApiBaseUrl,
     version: meta.graphApiVersion,
   });
@@ -230,7 +245,7 @@ async function previousAttempt({ organizationId, idempotencyKey }) {
     if (Date.now() - message.createdAt.getTime() > STALE_SEND_MS) {
       await markMessageFailed(message.id, "Send was interrupted; check the phone before resending");
     }
-    throw new ConflictError("This message is already being sent");
+    throw new ConflictError("This message is already being sent", { sending: true });
   }
 
   const { contact, conversation, ...record } = message;

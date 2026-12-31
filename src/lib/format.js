@@ -99,3 +99,8 @@ export function formatChatTime(value) {
   if (days < 7) return date.toLocaleDateString([], { weekday: "short" });
   return date.toLocaleDateString([], { day: "numeric", month: "short" });
 }
+
+export function formatFileSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

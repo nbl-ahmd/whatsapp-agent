@@ -88,10 +88,10 @@ export async function sendDocument({ phoneNumberId, accessToken, to, link, id, f
   return { externalMessageId: extractMessageId(response), response };
 }
 
-export async function uploadVoice({ phoneNumberId, accessToken, audio, ...options }) {
+export async function uploadFile({ phoneNumberId, accessToken, data, type, filename, ...options }) {
   const response = await metaClient.uploadMedia(
     phoneNumberId,
-    { data: audio, type: "audio/ogg; codecs=opus", filename: "voice.ogg" },
+    { data, type, filename },
     { ...options, accessToken },
   );
   return response?.id ?? null;

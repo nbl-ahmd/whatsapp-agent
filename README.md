@@ -152,7 +152,8 @@ No secret is ever prefixed with `NEXT_PUBLIC_`.
 | `POST` | `/api/whatsapp/webhook-test` | Verify the public webhook handshake |
 | `POST` | `/api/whatsapp/webhook/subscribe` | Subscribe the app to a WABA |
 | `POST` | `/api/whatsapp/test-inbound` | Inject an inbound event for a simulator number |
-| `GET` | `/api/whatsapp/media/:messageId` | Stream inbound media using the tenant's Meta token |
+| `POST` | `/api/conversations/:id/attachments` | Store a photo or document with Meta (the body is the file); returns the `upload` to send as `media.upload` |
+| `GET` | `/api/whatsapp/media/:messageId` | Stream a message's media using the tenant's Meta token |
 | `GET` | `/api/integrations` | Connected CRM/ecommerce providers + provider catalog |
 | `POST` | `/api/integrations` | Connect a provider (admin; credentials encrypted) |
 | `PATCH` | `/api/integrations/:id` | Rotate credentials or toggle a connection (admin) |

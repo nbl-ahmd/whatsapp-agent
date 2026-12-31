@@ -14,6 +14,7 @@ import {
   Clock,
   Headset,
   Inbox as InboxIcon,
+  LayoutTemplate,
   MapPin,
   MessageCircle,
   Phone,
@@ -25,13 +26,16 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { ACCEPTED_FILES, prepareAttachment } from "@/lib/attachments";
 import { useResource } from "@/lib/useResource";
 import { cn } from "cn";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ACUITY, acuityOf, countByAcuity, formatShortAge, newestFirst, rankConversations } from "@/lib/acuity";
 import { formatRelative, formatDay, personName, phoneOf, titleCase } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
+import { FilePreview } from "@/components/inbox/FilePreview";
 import { PhoneChatRow } from "@/components/inbox/PhoneChatRow";
 import {
   EmptyState,
@@ -66,6 +70,7 @@ import {
 const NO_MESSAGES = [];
 const LIST_STEP = 100;
 const THREAD_STEP = 80;
+const CAPTION_MAX = 1024; // WhatsApp's own limit
 const MOST = 500; // the API returns no more than this in one go
 
 function useDebounced(value, delayMs = 300) {
@@ -204,8 +209,11 @@ function Inbox() {
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState(null);
   const pendingSend = useRef(null);
+  const filePicker = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Apart from `error`: the thread reloads every few seconds and may clear only its own.
+  const [threadError, setThreadError] = useState(null);
   const threadRef = useRef(null);
   const stickToBottom = useRef(true);
   const openChat = useRef(null);
@@ -219,11 +227,18 @@ function Inbox() {
     if (!linkedChat && narrow) switchTo(null);
   }
 
+  // The browser keeps a previewed photo in memory until told otherwise.
+  const preview = attachment?.preview;
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview);
+  }, [preview]);
+
   /** Nothing prepared for one customer may follow you to another. */
   function switchTo(conversationId) {
     setAttachment(null);
     setThreadLimit(THREAD_STEP);
     setError(null);
+    setThreadError(null);
     setSelectedId(conversationId);
   }
 
@@ -302,10 +317,10 @@ function Inbox() {
         setDetail(detailResult.conversation);
         setMessages(messagesResult.messages ?? []);
         setMessagesFor(conversationId);
-        setError(null);
+        setThreadError(null);
       })
       .catch((caught) => {
-        if (openChat.current === conversationId) setError(caught?.message ?? "Could not open that conversation");
+        if (openChat.current === conversationId) setThreadError(caught?.message ?? "Could not open that conversation");
       });
   }, [threadLimit]);
 
@@ -356,6 +371,12 @@ function Inbox() {
       element.scrollHeight - element.scrollTop - element.clientHeight < 64;
   }
 
+  /** A photo grows as it loads and would push the newest message out of sight. */
+  function photoLoaded(event) {
+    const element = event.currentTarget;
+    if (stickToBottom.current) element.scrollTop = element.scrollHeight;
+  }
+
   const act = useCallback(
     async (path, body) => {
       setBusy(true);
@@ -394,19 +415,35 @@ function Inbox() {
     }
   }
 
-  function chooseAttachmentType(next) {
+  function pickFile() {
+    holdChat();
+    filePicker.current?.click();
+  }
+
+  async function filePicked(event) {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // so the same file can be picked again
+    if (!file) return;
+    const chatId = activeId;
+    setError(null);
+    try {
+      const ready = await prepareAttachment(file);
+      if (openChat.current !== chatId) return;
+      setAttachment({ ...ready, preview: ready.type === "image" ? URL.createObjectURL(ready.file) : null });
+    } catch (caught) {
+      if (openChat.current === chatId) setError(caught.message);
+    }
+  }
+
+  function openTemplates() {
     holdChat();
     setAttachment({
-      type: next,
-      link: "",
-      filename: "",
+      type: "template",
       name: "",
       language: "en_US",
       components: "",
     });
-    if (next === "template" && selected?.phoneNumberId) {
-      loadTemplatesFor(selected.phoneNumberId);
-    }
+    if (selected?.phoneNumberId) loadTemplatesFor(selected.phoneNumberId);
   }
 
   async function sendReply(event) {
@@ -415,11 +452,11 @@ function Inbox() {
 
     const text = draft.trim();
     const isTemplate = attachment?.type === "template";
-    const hasMedia = Boolean(attachment && !isTemplate && attachment.link?.trim());
+    const hasFile = Boolean(attachment?.file);
     const hasTemplate = Boolean(isTemplate && attachment.name?.trim());
 
-    if (!hasMedia && !hasTemplate && !text) return;
-    if (attachment && !hasMedia && !hasTemplate) return;
+    if (!hasFile && !hasTemplate && !text) return;
+    if (attachment && !hasFile && !hasTemplate) return;
 
     let components;
     if (isTemplate && attachment.components?.trim()) {
@@ -431,9 +468,22 @@ function Inbox() {
       }
     }
 
+    // Checked before a large file is uploaded for nothing.
+    if (hasFile && text.length > CAPTION_MAX) {
+      setError(`A caption must be at most ${CAPTION_MAX} characters`);
+      return;
+    }
+
     setBusy(true);
     setError(null);
+    let handedOver = false; // from here on the customer may have it
     try {
+      let upload = attachment?.upload;
+      if (hasFile && !upload) {
+        ({ upload } = await api.post(`/api/conversations/${activeId}/attachments`, attachment.file));
+        // Kept, so trying again sends this same upload and cannot send it twice.
+        setAttachment((current) => (current === attachment ? { ...current, upload } : current));
+      }
       const payload = isTemplate
         ? {
             type: "template",
@@ -443,13 +493,13 @@ function Inbox() {
               ...(components ? { components } : {}),
             },
           }
-        : hasMedia
+        : hasFile
           ? {
               type: attachment.type,
               media: {
-                link: attachment.link.trim(),
+                upload,
                 caption: text || undefined,
-                filename: attachment.filename?.trim() || undefined,
+                filename: attachment.filename,
               },
             }
           : { type: "text", text };
@@ -458,13 +508,16 @@ function Inbox() {
       if (pendingSend.current?.signature !== signature) {
         pendingSend.current = { signature, id: crypto.randomUUID() };
       }
+      handedOver = true;
       const result = await api.post(`/api/conversations/${activeId}/messages`, {
         ...payload,
         clientMessageId: pendingSend.current.id,
       });
       pendingSend.current = null;
-      setDrafts((current) => ({ ...current, [activeId]: "" }));
+      // A file takes a while, and the next message may already be half written.
+      setDrafts((current) => (current[activeId]?.trim() === text ? { ...current, [activeId]: "" } : current));
       if (openChat.current === activeId) {
+        stickToBottom.current = true;
         setAttachment(null);
         setMessages((current) =>
           current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
@@ -473,9 +526,22 @@ function Inbox() {
       }
       list.reload();
     } catch (caught) {
-      // A server answer settles the attempt; a lost connection does not.
-      if (caught?.status) pendingSend.current = null;
-      setError(caught?.message ?? "The message did not send");
+      // Our server's answer settles the attempt. A lost connection, a gateway's
+      // error page or "already being sent" does not: trying again must be the same send.
+      if (caught?.code && caught.status && !caught.details?.sending) pendingSend.current = null;
+      // The upload itself may be what was refused, so the next try starts afresh.
+      if (caught?.status === 400) setAttachment((current) => (current?.upload ? { ...current, upload: null } : current));
+      const reason = caught?.message ?? "The message did not send";
+      if (openChat.current === activeId) setError(reason);
+      else {
+        // They have moved on, and the file with them: say it where they are, until they close it.
+        const who = personName(selectedContact);
+        const refused = !handedOver || (caught?.code && caught.status >= 400 && caught.status < 500 && caught.status !== 409);
+        toast.error(
+          refused ? `Not sent to ${who}. ${reason}` : `We could not confirm your message to ${who}. Check that chat before sending it again.`,
+          { duration: Infinity, closeButton: true },
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -511,7 +577,7 @@ function Inbox() {
   const canSend = attachment
     ? attachment.type === "template"
       ? Boolean(attachment.name?.trim())
-      : Boolean(attachment.link?.trim())
+      : Boolean(attachment.file)
     : Boolean(draft.trim());
 
   const customer = selected ? (
@@ -819,7 +885,7 @@ function Inbox() {
                     <ArrowLeft className="size-5" />
                   </Button>
                   <p className="py-4 text-sm text-muted-foreground" role="status">
-                    {error ?? "Opening the chat…"}
+                    {error ?? threadError ?? "Opening the chat…"}
                   </p>
                 </header>
               </>
@@ -874,11 +940,19 @@ function Inbox() {
                   </div>
                 </header>
 
-                {error ? (
+                {error || threadError ? (
                   <div className="flex items-center gap-2 border-b bg-rose-50 px-4 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
                     <CircleAlert className="size-4" />
-                    {error}
-                    <button type="button" className="ml-auto" onClick={() => setError(null)} aria-label="Dismiss">
+                    {error ?? threadError}
+                    <button
+                      type="button"
+                      className="ml-auto"
+                      onClick={() => {
+                        setError(null);
+                        setThreadError(null);
+                      }}
+                      aria-label="Dismiss"
+                    >
                       <X className="size-4" />
                     </button>
                   </div>
@@ -887,6 +961,7 @@ function Inbox() {
                 <div
                   ref={threadRef}
                   onScroll={trackScroll}
+                  onLoadCapture={photoLoaded}
                   className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 max-md:overscroll-contain max-md:bg-chat max-md:px-3"
                 >
                   {threadLoading ? (
@@ -943,166 +1018,121 @@ function Inbox() {
                     onSubmit={sendReply}
                     className="p-3 max-md:flex max-md:flex-wrap max-md:items-end max-md:gap-1.5 max-md:p-2 md:space-y-2"
                   >
-                    {attachment ? (
+                    {attachment?.file ? (
+                      <FilePreview attachment={attachment} sending={busy} onRemove={() => setAttachment(null)} />
+                    ) : null}
+                    {attachment?.type === "template" ? (
                       <div className="space-y-2 rounded-lg border bg-muted/30 p-2.5 max-md:w-full">
-                        <div className="flex flex-wrap items-end gap-2">
-                          <div className="w-[140px] space-y-1">
-                            <Label htmlFor="attach-type" className="text-xs">
-                              Attachment
-                            </Label>
-                            <Select value={attachment.type} onValueChange={chooseAttachmentType}>
-                              <SelectTrigger id="attach-type" size="sm" className="w-full">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="image">Image</SelectItem>
-                                <SelectItem value="document">Document</SelectItem>
-                                <SelectItem value="template">Template</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-
-                          {attachment.type === "template" ? (
-                            <p className="flex-1 pb-1 text-xs text-muted-foreground">
-                              Approved templates can be sent outside the 24-hour service window.
-                            </p>
-                          ) : (
-                            <div className="min-w-[220px] flex-1 space-y-1">
-                              <Label htmlFor="attach-link" className="text-xs">
-                                Media URL
-                              </Label>
-                              <div className="flex gap-2">
-                                <Input
-                                  id="attach-link"
-                                  value={attachment.link}
-                                  onChange={(event) =>
-                                    setAttachment({ ...attachment, link: event.target.value })
-                                  }
-                                  placeholder="https://cdn.example.com/file.jpg"
-                                />
-                                {attachment.type === "document" ? (
-                                  <Input
-                                    value={attachment.filename}
-                                    onChange={(event) =>
-                                      setAttachment({ ...attachment, filename: event.target.value })
-                                    }
-                                    placeholder="filename.pdf"
-                                    className="w-[150px]"
-                                  />
-                                ) : null}
-                              </div>
-                            </div>
-                          )}
-
+                        <div className="flex items-center gap-2">
+                          <p className="flex-1 text-xs text-muted-foreground">
+                            Approved templates can be sent outside the 24-hour service window.
+                          </p>
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            aria-label="Remove attachment"
+                            className="max-md:size-11"
+                            aria-label="Close templates"
                             onClick={() => setAttachment(null)}
                           >
                             <X />
                           </Button>
                         </div>
 
-                        {attachment.type === "template" ? (
-                          <div className="grid gap-2 sm:grid-cols-2">
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <Label htmlFor="attach-template" className="text-xs">
-                                  Template
-                                </Label>
-                                <button
-                                  type="button"
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                                  disabled={templatesLoading}
-                                  onClick={() => loadTemplatesFor(selected.phoneNumberId)}
-                                >
-                                  <RefreshCw
-                                    className={`size-3 ${templatesLoading ? "animate-spin" : ""}`}
-                                  />
-                                  {templatesLoading ? "Loading" : "Reload"}
-                                </button>
-                              </div>
-                              {templates.length > 0 ? (
-                                <Select
-                                  value={`${attachment.name}:${attachment.language}`}
-                                  onValueChange={(value) => {
-                                    const picked = templates.find(
-                                      (template) =>
-                                        `${template.name}:${template.language}` === value,
-                                    );
-                                    if (picked) {
-                                      setAttachment({
-                                        ...attachment,
-                                        name: picked.name,
-                                        language: picked.language,
-                                      });
-                                    }
-                                  }}
-                                >
-                                  <SelectTrigger id="attach-template" size="sm" className="w-full">
-                                    <SelectValue placeholder="Choose a template" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {templates.map((template) => (
-                                      <SelectItem
-                                        key={`${template.name}:${template.language}`}
-                                        value={`${template.name}:${template.language}`}
-                                      >
-                                        {template.name} · {template.language} ·{" "}
-                                        {template.status ?? "unknown"}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              ) : (
-                                <Input
-                                  id="attach-template"
-                                  value={attachment.name}
-                                  onChange={(event) =>
-                                    setAttachment({ ...attachment, name: event.target.value })
-                                  }
-                                  placeholder="order_update"
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <Label htmlFor="attach-template" className="text-xs">
+                                Template
+                              </Label>
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                disabled={templatesLoading}
+                                onClick={() => loadTemplatesFor(selected.phoneNumberId)}
+                              >
+                                <RefreshCw
+                                  className={`size-3 ${templatesLoading ? "animate-spin" : ""}`}
                                 />
-                              )}
-                              {templatesError ? (
-                                <p className="text-xs text-rose-700 dark:text-rose-300">
-                                  {templatesError}
-                                </p>
-                              ) : null}
+                                {templatesLoading ? "Loading" : "Reload"}
+                              </button>
                             </div>
-
-                            <div className="space-y-1">
-                              <Label htmlFor="attach-template-language" className="text-xs">
-                                Language
-                              </Label>
+                            {templates.length > 0 ? (
+                              <Select
+                                value={`${attachment.name}:${attachment.language}`}
+                                onValueChange={(value) => {
+                                  const picked = templates.find(
+                                    (template) =>
+                                      `${template.name}:${template.language}` === value,
+                                  );
+                                  if (picked) {
+                                    setAttachment({
+                                      ...attachment,
+                                      name: picked.name,
+                                      language: picked.language,
+                                    });
+                                  }
+                                }}
+                              >
+                                <SelectTrigger id="attach-template" size="sm" className="w-full">
+                                  <SelectValue placeholder="Choose a template" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {templates.map((template) => (
+                                    <SelectItem
+                                      key={`${template.name}:${template.language}`}
+                                      value={`${template.name}:${template.language}`}
+                                    >
+                                      {template.name} · {template.language} ·{" "}
+                                      {template.status ?? "unknown"}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            ) : (
                               <Input
-                                id="attach-template-language"
-                                value={attachment.language}
+                                id="attach-template"
+                                value={attachment.name}
                                 onChange={(event) =>
-                                  setAttachment({ ...attachment, language: event.target.value })
+                                  setAttachment({ ...attachment, name: event.target.value })
                                 }
-                                placeholder="en_US"
+                                placeholder="order_update"
                               />
-                            </div>
-
-                            <div className="space-y-1 sm:col-span-2">
-                              <Label htmlFor="attach-components" className="text-xs">
-                                Components JSON (optional)
-                              </Label>
-                              <Textarea
-                                id="attach-components"
-                                value={attachment.components}
-                                onChange={(event) =>
-                                  setAttachment({ ...attachment, components: event.target.value })
-                                }
-                                placeholder='[{"type":"body","parameters":[{"type":"text","text":"Ada"}]}]'
-                                className="min-h-16 font-mono text-xs"
-                              />
-                            </div>
+                            )}
+                            {templatesError ? (
+                              <p className="text-xs text-rose-700 dark:text-rose-300">
+                                {templatesError}
+                              </p>
+                            ) : null}
                           </div>
-                        ) : null}
+                          <div className="space-y-1">
+                            <Label htmlFor="attach-template-language" className="text-xs">
+                              Language
+                            </Label>
+                            <Input
+                              id="attach-template-language"
+                              value={attachment.language}
+                              onChange={(event) =>
+                                setAttachment({ ...attachment, language: event.target.value })
+                              }
+                              placeholder="en_US"
+                            />
+                          </div>
+                          <div className="space-y-1 sm:col-span-2">
+                            <Label htmlFor="attach-components" className="text-xs">
+                              Components JSON (optional)
+                            </Label>
+                            <Textarea
+                              id="attach-components"
+                              value={attachment.components}
+                              onChange={(event) =>
+                                setAttachment({ ...attachment, components: event.target.value })
+                              }
+                              placeholder='[{"type":"body","parameters":[{"type":"text","text":"Ada"}]}]'
+                              className="min-h-16 font-mono text-xs"
+                            />
+                          </div>
+                        </div>
                       </div>
                     ) : null}
 
@@ -1110,6 +1140,7 @@ function Inbox() {
                       <Textarea
                         aria-label={attachment ? "Caption" : `Reply to ${personName(selectedContact)}`}
                         value={draft}
+                        maxLength={attachment ? CAPTION_MAX : undefined}
                         onChange={(event) => setDraft(event.target.value)}
                         onKeyDown={(event) => {
                           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -1118,7 +1149,9 @@ function Inbox() {
                         }}
                         placeholder={
                           attachment
-                            ? "Add a caption (optional)…"
+                            ? narrow
+                              ? "Add a caption"
+                              : "Add a caption (optional)…"
                             : narrow
                               ? "Message"
                               : `Reply as ${user?.name ?? "operator"}…`
@@ -1128,17 +1161,43 @@ function Inbox() {
                     ) : null}
                     <div className="flex items-center gap-1 max-md:contents">
                       {selected.channel === "instagram" ? null : (
-                        <Button
-                          type="button"
-                          variant={attachment ? "secondary" : "ghost"}
-                          size={narrow ? "icon-lg" : "icon-sm"}
-                          className="max-md:order-1 max-md:size-11 max-md:rounded-full"
-                          aria-label="Attach image, document or template"
-                          aria-pressed={Boolean(attachment)}
-                          onClick={() => (attachment ? setAttachment(null) : chooseAttachmentType("image"))}
-                        >
-                          <Paperclip />
-                        </Button>
+                        <>
+                          <input
+                            ref={filePicker}
+                            type="file"
+                            hidden
+                            accept={ACCEPTED_FILES}
+                            aria-label="Photo or document to send"
+                            onChange={filePicked}
+                          />
+                          <Button
+                            type="button"
+                            variant={attachment?.file ? "secondary" : "ghost"}
+                            size={narrow ? "icon-lg" : "icon-sm"}
+                            className="max-md:order-1 max-md:size-11 max-md:rounded-full"
+                            aria-label="Attach a photo or document"
+                            title="Attach a photo or document"
+                            disabled={busy}
+                            onClick={pickFile}
+                          >
+                            <Paperclip />
+                          </Button>
+                          {attachment?.file ? null : (
+                            <Button
+                              type="button"
+                              variant={attachment ? "secondary" : "ghost"}
+                              size={narrow ? "icon-lg" : "icon-sm"}
+                              className="max-md:order-1 max-md:size-11 max-md:rounded-full"
+                              aria-label="Send a template"
+                              title="Send a template"
+                              aria-pressed={Boolean(attachment)}
+                              disabled={busy}
+                              onClick={() => (attachment ? setAttachment(null) : openTemplates())}
+                            >
+                              <LayoutTemplate />
+                            </Button>
+                          )}
+                        </>
                       )}
                       <span className="ml-1 hidden text-xs text-muted-foreground md:inline">
                         {selected.mode === "human" ? "Replying as you" : "Sending switches to human mode"}
@@ -1252,15 +1311,14 @@ function flowResponseEntries(message) {
 }
 
 /**
- * Renders inbound media through the authenticated proxy (Meta media ids expire
- * and the bytes require the tenant's token). Outbound media already stores the
- * public link that was sent.
+ * Renders stored media through the authenticated proxy (Meta media ids expire
+ * and the bytes require the tenant's token). Some media is a public link instead.
  */
 function MessageMedia({ message, mediaLink }) {
-  // Customers' files and the AI's voice replies are both stored with Meta.
+  // Customers' files, the team's and the AI's voice replies are all stored with Meta.
   const storedId = typeof message.media?.id === "string" ? message.media.id : null;
   const [url, setUrl] = useState(mediaLink || null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(null);
 
   useEffect(() => {
     if (mediaLink || !storedId) return undefined;
@@ -1275,8 +1333,8 @@ function MessageMedia({ message, mediaLink }) {
         objectUrl = URL.createObjectURL(blob);
         setUrl(objectUrl);
       })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+      .catch((caught) => {
+        if (!cancelled) setFailed(caught?.message || "Try again later.");
       });
 
     return () => {
@@ -1288,8 +1346,7 @@ function MessageMedia({ message, mediaLink }) {
   if (failed) {
     return (
       <p className="text-xs opacity-80">
-        {message.type === "document" ? "Document" : titleCase(message.type)} unavailable — the
-        media may have expired.
+        {message.media?.filename || titleCase(message.type)} cannot be shown. {failed}
       </p>
     );
   }

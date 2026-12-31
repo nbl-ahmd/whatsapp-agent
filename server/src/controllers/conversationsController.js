@@ -11,6 +11,7 @@ import {
   setConversationStatus,
 } from "../services/conversations/service.js";
 import { listConversationMessages } from "../services/messages/service.js";
+import { uploadAttachment } from "../services/messages/attachments.js";
 import { replyToConversation } from "../services/messages/reply.js";
 import { created, ok } from "../utils/http.js";
 
@@ -54,6 +55,18 @@ export async function messages(req, res) {
   });
 
   return ok(res, { messages: list });
+}
+
+/** The body is the file itself. Its name comes with the reply, not in the address, which is logged. */
+export async function attach(req, res) {
+  const result = await uploadAttachment({
+    organizationId: req.auth.organizationId,
+    conversationId: req.params.id,
+    contentType: req.get("content-type"),
+    contentLength: Number(req.get("content-length")) || 0,
+    body: req,
+  });
+  return created(res, result);
 }
 
 export async function reply(req, res) {
