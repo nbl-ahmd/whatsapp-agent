@@ -10,6 +10,10 @@ function extractMessageId(response) {
   return response?.messages?.[0]?.id ?? null;
 }
 
+export function setCalling({ phoneNumberId, accessToken, enabled, ...options }) {
+  return metaClient.setCalling(phoneNumberId, enabled, { ...options, accessToken });
+}
+
 /** @param {"pre_accept"|"accept"|"reject"|"terminate"} action */
 export function sendCallAction({ phoneNumberId, accessToken, callId, action, sdp, ...options }) {
   return metaClient.sendCallAction(phoneNumberId, { callId, action, sdp }, { ...options, accessToken });

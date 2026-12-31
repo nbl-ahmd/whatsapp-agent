@@ -56,7 +56,7 @@ async function world(t, script) {
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY || "test-encryption-key",
     WHATSAPP_APP_SECRET: APP_SECRET,
   });
-  const from = (path) => import(`../../server/src/${path}`);
+  const from = (path) => import(`../../src/${path}`);
   const [{ createApp }, { env }, { prisma }, { encryptSecret }] = await Promise.all([
     from("app.js"),
     from("config/env.js"),
@@ -72,7 +72,7 @@ async function world(t, script) {
 
   const tag = Math.random().toString(36).slice(2, 10);
   const { id: organizationId } = await prisma.organization.create({
-    data: { name: "Heron Test", slug: `e2e-${tag}`, plan: "unlimited", settings: { channels: { whatsapp: { calls: true } } } },
+    data: { name: "Heron Test", slug: `e2e-${tag}`, plan: "unlimited", settings: { callsAllowed: true, channels: { whatsapp: { calls: true } } } },
   });
   t.after(() => prisma.organization.delete({ where: { id: organizationId } }));
   await prisma.aIAgent.create({ data: { organizationId, name: "Agent", isActive: true, systemPrompt: "You help guests of {{organization}}." } });

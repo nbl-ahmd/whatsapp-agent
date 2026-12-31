@@ -1,3 +1,5 @@
+export { callsAllowed } from "./media.js";
+export { startLocalMedia, stopLocalMedia } from "./local.js";
 export { endLiveCalls, handleCallEvent, handleCallWebhook } from "./service.js";
 
 export const descriptor = Object.freeze({

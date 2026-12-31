@@ -3,7 +3,7 @@
 # dependencies
 /node_modules
 /server/node_modules
-/media/node_modules
+/server/media/node_modules
 /.pnp
 .pnp.*
 .yarn/*

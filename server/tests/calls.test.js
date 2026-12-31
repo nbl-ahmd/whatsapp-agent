@@ -75,7 +75,7 @@ async function until(check, what) {
 
 async function business(t, { calls = true, providerMode = "meta" } = {}) {
   const organization = await prisma.organization.create({
-    data: { name: "Calls Org", slug: `calls-${rand()}`, plan: "unlimited" },
+    data: { name: "Calls Org", slug: `calls-${rand()}`, plan: "unlimited", settings: { callsAllowed: true } },
   });
   const organizationId = organization.id;
   t.after(() => prisma.organization.delete({ where: { id: organizationId } }));
@@ -441,4 +441,37 @@ test("blue ticks go to the last written message, never to a call", async (t) => 
   });
   await showRead({ organizationId, conversation });
   assert.deepEqual(seen.map(({ body }) => body.message_id), [`wamid.${id}`]);
+});
+
+test("only a business the admin allowed gets calls, and Meta is switched with it", async (t) => {
+  const { organizationId, number } = await business(t, { calls: false });
+  const { update } = await import("../src/controllers/channelsController.js");
+  const flip = (calls) => update({ auth: { organizationId }, params: { channel: "whatsapp" }, body: { calls } }, { status: () => ({ json: () => {} }), json: () => {} });
+  const allow = (allowed) => prisma.organization.update({ where: { id: organizationId }, data: { settings: { callsAllowed: allowed } } });
+
+  await allow(false);
+  await assert.rejects(flip(true), /not part of your account/);
+  await allow(true);
+  await flip(true);
+  const [asked] = seen;
+  assert.ok(asked.path.endsWith(`/${number.phoneNumberId}/settings`));
+  assert.deepEqual(asked.body, { calling: { status: "ENABLED" } });
+
+  // Meta refuses: the switch must not claim that calls work.
+  await flip(false);
+  assert.deepEqual(seen.at(-1).body, { calling: { status: "DISABLED" } });
+  failOn = "meta:undefined";
+  await assert.rejects(flip(true), /Meta could not switch calling on/);
+  const { settings } = await prisma.organization.findUnique({ where: { id: organizationId } });
+  assert.equal(settings.channels.whatsapp.calls, false);
+  failOn = null;
+
+  // Taken away later: the call is left to ring out.
+  await updateChannelSwitches({ organizationId, channel: "whatsapp", data: { calls: true } });
+  await prisma.organization.update({ where: { id: organizationId }, data: { settings: { callsAllowed: false, channels: { whatsapp: { calls: true } } } } });
+  seen.length = 0;
+  const id = `wacid.${rand()}`;
+  await deliver(number, connect(id));
+  await until(async () => (await stateOf(id)) === "missed", "the missed call");
+  assert.deepEqual(steps(), []);
 });

@@ -128,6 +128,15 @@ export function sendMessage(phoneNumberId, payload, options = {}) {
   });
 }
 
+/** Show or hide the call button on a number, and let its calls reach us. */
+export function setCalling(phoneNumberId, enabled, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/settings`, {
+    ...options,
+    method: "POST",
+    body: { calling: { status: enabled ? "ENABLED" : "DISABLED" } },
+  });
+}
+
 /** Answer, refuse or end a voice call. */
 export function sendCallAction(phoneNumberId, { callId, action, sdp }, options = {}) {
   return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/calls`, {

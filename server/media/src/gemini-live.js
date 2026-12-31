@@ -73,8 +73,8 @@ export async function openGeminiLive({ url, apiKey, model, voice, instructions, 
   socket.onopen = () => send(setupMessage({ model, voice, instructions, tools }));
   // The event can carry the address, which holds the key, so it is never passed on.
   socket.onerror = () => ready.reject(new Error("The speech model connection failed"));
-  socket.onclose = ({ code }) => {
-    ready.reject(new Error(`The speech model closed the connection (${code})`));
+  socket.onclose = ({ code, reason }) => {
+    ready.reject(new Error(`The speech model closed the connection (${code}) ${String(reason).slice(0, 200)}`.trim()));
     if (!closing) on.onClosed?.(code);
   };
   socket.onmessage = ({ data }) => {

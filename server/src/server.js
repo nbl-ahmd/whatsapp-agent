@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { reportError } from "./lib/errorReporter.js";
 import { logger } from "./lib/logger.js";
 import { queue } from "./lib/queue.js";
+import { startLocalMedia, stopLocalMedia } from "./services/calls/index.js";
 import { startWorkers } from "./services/workers/index.js";
 
 const app = createApp();
@@ -25,6 +26,7 @@ const server = app.listen(env.port, env.host, () => {
     environment: env.nodeEnv,
     workers,
   });
+  startLocalMedia();
 });
 
 // Render sends SIGTERM on every deploy and kills the process 30 seconds later.
@@ -38,6 +40,8 @@ async function shutdown(reason, exitCode = 0) {
   logger.info("Shutting down", { reason });
   setTimeout(() => process.exit(exitCode || 1), FORCE_EXIT_MS).unref();
 
+  // First, because ending a call is reported to this server.
+  await stopLocalMedia();
   const closed = new Promise((resolve) => server.close(resolve));
   try {
     const { released } = await queue.stop({ timeoutMs: FINISH_JOBS_MS });

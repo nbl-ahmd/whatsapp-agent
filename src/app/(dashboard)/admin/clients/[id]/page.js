@@ -26,6 +26,7 @@ const FEATURES = {
   voice: { label: "AI voice messages and calls", hint: "Off: the AI answers in text only." },
   campaigns: { label: "Campaigns", hint: "Off: no messages to many people at once." },
 };
+const CALLS = { label: "Voice calls", hint: "On: they can let the AI answer WhatsApp calls. Every minute is paid with our key." };
 const COST_KINDS = { chat: "Answers", hear: "Listening to voice messages", speak: "Speaking" };
 
 function Ready({ steps }) {
@@ -353,6 +354,18 @@ function Controls({ client, busy, save }) {
             />
           </li>
         ))}
+        <li className="flex items-start justify-between gap-4">
+          <div>
+            <Label htmlFor="feature-calls">{CALLS.label}</Label>
+            <p className="mt-1 text-xs text-muted-foreground">{CALLS.hint}</p>
+          </div>
+          <Switch
+            id="feature-calls"
+            disabled={busy}
+            checked={client.callsAllowed}
+            onCheckedChange={(on) => save({ callsAllowed: on }, `${CALLS.label} ${on ? "on" : "off"}`)}
+          />
+        </li>
       </ul>
       <div className="mt-5 border-t pt-5">
         <p className="text-sm text-muted-foreground">

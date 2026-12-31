@@ -11,6 +11,7 @@ import {
   getWaba,
   getWabaPhoneNumbers,
   registerPhoneNumber as registerPhoneNumberWithMeta,
+  setCalling,
 } from "./service.js";
 import { isBlockedNumber } from "./blocked.js";
 import { resolveMetaAccountContext } from "./context.js";
@@ -645,6 +646,29 @@ export async function activatePhoneNumber({ organizationId, id, pin, req = null 
     include: { whatsappAccount: true },
   });
   return serializePhoneNumber(updated);
+}
+
+/**
+ * Turn calling on or off at Meta for every live number of the business. With it
+ * off, WhatsApp shows customers no call button.
+ */
+export async function setCallingForNumbers({ organizationId, enabled }) {
+  const numbers = (
+    await prisma.whatsAppPhoneNumber.findMany({
+      where: { organizationId, providerMode: PROVIDER_MODE.META, status: "CONNECTED" },
+      include: { whatsappAccount: true },
+    })
+  ).filter((number) => !isBlockedNumber(number));
+  const meta = await getMetaConfig({ organizationId });
+  for (const number of numbers) {
+    const accessToken = await resolveAccessTokenForAccount(number.whatsappAccount);
+    try {
+      await setCalling({ ...graphOptions(meta, accessToken), phoneNumberId: number.phoneNumberId, enabled });
+    } catch (error) {
+      throw new ValidationError(`Meta could not switch calling ${enabled ? "on" : "off"} for ${number.displayPhoneNumber}: ${error.message}`);
+    }
+  }
+  return numbers.length;
 }
 
 /**

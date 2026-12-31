@@ -135,7 +135,7 @@ export async function getChannelOverview({ organizationId }) {
       })),
       switches: switchesFrom(organization?.settings, CHANNEL.WHATSAPP),
       activeRules: rulesOn(CHANNEL.WHATSAPP),
-      callsReady: Boolean(env.calls.mediaUrl && env.calls.mediaSecret),
+      callsReady: Boolean(env.calls.mediaUrl && env.calls.mediaSecret && organization?.settings?.callsAllowed === true),
       waitingForPerson: waitingOn(CHANNEL.WHATSAPP),
     },
     instagram: {

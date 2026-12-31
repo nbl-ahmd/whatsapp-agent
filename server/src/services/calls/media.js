@@ -1,9 +1,16 @@
 import { env } from "../../config/env.js";
+import { prisma } from "../../db/prisma.js";
 import { ExternalServiceError } from "../../lib/errors.js";
 
 /** Client for our own media service, which carries the sound of a call. */
 
 export const mediaConfigured = () => Boolean(env.calls.mediaUrl && env.calls.mediaSecret);
+
+/** Every minute is paid with our key, so the operator chooses who may have calls. */
+export async function callsAllowed(organizationId) {
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { settings: true } });
+  return organization?.settings?.callsAllowed === true;
+}
 
 async function request(method, path, { body, timeoutMs = 5_000 } = {}) {
   let response;

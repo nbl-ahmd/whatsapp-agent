@@ -187,6 +187,7 @@ export async function getClient({ organizationId }) {
     limits: billing?.limits ?? {},
     paused: Boolean(billing?.pausedAt),
     disabled: billing?.disabled ?? [],
+    callsAllowed: organization.settings?.callsAllowed === true,
     note: billing?.note ?? "",
     usage,
     credits,
@@ -255,6 +256,7 @@ export async function updateClient({ organizationId, data, req = null }) {
     }
     billing.disabled = [...new Set(data.disabled)];
   }
+  const callsAllowed = data.callsAllowed === undefined ? undefined : asBoolean(data.callsAllowed, "callsAllowed");
   const plan = data.plan === undefined ? undefined : asEnum(data.plan, "plan", Object.keys(PLANS), { required: true });
   const accountType =
     data.accountType === undefined
@@ -268,6 +270,12 @@ export async function updateClient({ organizationId, data, req = null }) {
       await tx.$executeRaw`
         UPDATE "Organization"
         SET "accountType" = ${accountType}, "settings" = COALESCE("settings", '{}'::jsonb) - 'aiTestFailed', "updatedAt" = now()
+        WHERE "id" = ${organizationId}`;
+    }
+    if (callsAllowed !== undefined) {
+      await tx.$executeRaw`
+        UPDATE "Organization"
+        SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object('callsAllowed', ${callsAllowed}::boolean), "updatedAt" = now()
         WHERE "id" = ${organizationId}`;
     }
     if (Object.keys(billing).length) {

@@ -207,7 +207,7 @@ test("sound is converted and played at the speed of speech", async () => {
 });
 
 test("every real tool is described the way Google accepts", { skip: NO_DATABASE }, async () => {
-  const { listTools } = await import("../../server/src/services/tools/registry.js");
+  const { listTools } = await import("../../src/services/tools/registry.js");
   const { setup } = setupMessage({ model: "m", instructions: "i", tools: listTools() });
   const check = (schema, where) => {
     assert.ok(!("additionalProperties" in schema), where);

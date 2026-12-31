@@ -24,7 +24,7 @@ import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { sendCallAction } from "../whatsapp/service.js";
 import { buildBrief, callTools, searchKnowledge } from "./brief.js";
-import { media, mediaConfigured } from "./media.js";
+import { callsAllowed, media, mediaConfigured } from "./media.js";
 
 /**
  * Voice calls a customer starts.
@@ -112,7 +112,7 @@ async function callStarted({ phoneNumber, normalized }) {
 async function reasonNotToAnswer({ conversation, normalized }) {
   const { organizationId } = conversation;
   const switches = await getChannelSwitches({ organizationId, channel: "whatsapp" });
-  if (!switches.calls || !mediaConfigured()) return { reason: "calls-off", leave: true };
+  if (!switches.calls || !mediaConfigured() || !(await callsAllowed(organizationId))) return { reason: "calls-off", leave: true };
   if (Date.now() - normalized.timestamp.getTime() > TOO_LATE_MS) return { reason: "too-late", leave: true };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { reason: "not-ai-mode" };
   if (!switches.ai) return { reason: "ai-off-for-channel" };

@@ -95,8 +95,10 @@ export const env = {
 
   // Voice calls. Off unless both are set; see docs/CALLING.md.
   calls: {
+    // Both empty: the service that carries the sound runs beside this one (services/calls/local.js).
     mediaUrl: optional("CALLS_MEDIA_URL"),
     mediaSecret: optional("CALLS_MEDIA_SECRET"),
+    model: optional("CALLS_MODEL"),
   },
 
   // Per-process fixed-window limits. Override the defaults only when real

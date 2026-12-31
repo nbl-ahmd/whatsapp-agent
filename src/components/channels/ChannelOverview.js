@@ -60,7 +60,7 @@ function featuresFor(channel, state, ai) {
         key: "calls",
         icon: Phone,
         title: "Voice calls",
-        body: "The AI answers when a customer calls this number on WhatsApp. Calling must also be switched on for the number at Meta. Each minute costs extra.",
+        body: "The AI answers when a customer calls this number on WhatsApp. Switching this on also shows customers the call button.",
         href: "/ai-agents",
         link: "Edit agent",
       });

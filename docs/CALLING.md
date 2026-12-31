@@ -6,7 +6,7 @@ A customer taps the call button in WhatsApp and the business's AI agent answers,
 
 ## Recommendation
 
-Run our own small WebRTC service (`media/`) on an always-on server, connected to Gemini Live.
+Run our own small WebRTC service (`server/media/`) on an always-on server, connected to Gemini Live.
 
 | | Our WebRTC service | LiveKit's WhatsApp connector | SIP provider |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Customer's phone ◀════════════ sound, WebRTC ═══
 ```
 
 - **API** (`server/src/services/calls/`): the webhook, the tenant, the Meta token, the tools and the record. Meta's call endpoint is only in `services/whatsapp/`.
-- **Media service** (`media/`): sound only. It has no database access and no Meta token. It knows a call id, never which business it belongs to.
+- **Media service** (`server/media/`): sound only. It has no database access and no Meta token. It knows a call id, never which business it belongs to.
 - We connect with `pre_accept`, then send `accept` with the same SDP, then let sound flow, so the caller's first words are not lost.
 - The call is one message in the chat, with what was said. The team sees it, and the AI remembers it in later messages. Calls need no database migration.
 
@@ -68,7 +68,7 @@ If the telling word is written down late, after a harmless start and a pause, th
 Needs a local PostgreSQL with the migrations applied. Nothing is sent to Meta or Google.
 
 ```bash
-cd media && npm ci && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_agent npm test
+cd server && npm ci && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_agent npm run test:calls
 ```
 
 The end-to-end test sends a signed `calls` webhook to the real API, connects a real WebRTC caller, and checks that each side hears the other's tone. Without `DATABASE_URL` that test is skipped. The WebRTC side was also checked in Linux containers, on x64 and ARM.
@@ -77,39 +77,42 @@ The end-to-end test sends a signed `calls` webhook to the real API, connects a r
 
 Do this on the public **test number** first. Meta lets test numbers use calling without the 2,000-a-day messaging limit that other numbers need.
 
-1. **Keep the API awake.** Move it to a paid Render instance.
-2. **Create the server** and point a name at it, such as `calls.example.com`. Check outbound UDP on it:
+1. **Deploy.** No new keys or settings are needed. When `CALLS_MEDIA_URL` is empty and `AI_API_KEY` is a Google key, the API starts the sound service beside itself (`services/calls/local.js`) and checks that UDP leaves the server and that the speech model answers.
+2. **Read the result in the Render log.** "Voice calls are ready" means go on. "Voice calls cannot work here" comes with the reason: `udp` means the host blocks the sound, so use a separate server (below); `speech` means the key or the model, and `others` lists the models the key can use. Set one with `CALLS_MODEL`.
+3. **In Admin**, open the business and switch on **Voice calls**. It is off for everybody, because every minute is paid with our key.
+4. **In the Meta app dashboard**, under WhatsApp, Configuration, Webhook fields, subscribe to `calls`.
+5. **In the business's own account**, open WhatsApp and switch on **Voice calls**. This also turns calling on for its numbers at Meta, and off again later.
+6. **Call the number** from a phone, and check: the greeting, talking over the AI, a booking question, a medical question, asking for a person, and hanging up from each side. Then read the call in the inbox.
+
+**To stop:** switch off **Voice calls** in the business's account. The call button goes away too.
+
+### What the free Render plan can carry
+
+Measured with `node media/tests/load.mjs` in a container with the same limits (0.1 CPU, 512 MB), on a faster processor than Render's: one call plays without gaps but is answered after about 11 seconds. With half of that CPU the sound breaks up. The service also sleeps after 15 minutes without visitors, and a call that wakes it is usually missed. Fine for a trial with one caller; not for customers.
+
+### A separate server for the sound
+
+Needed when the host blocks UDP.
+
+1. **Create the server** and point a name at it, such as `calls.example.com`. Check outbound UDP on it:
 
    ```bash
    node -e 'const s=require("dgram").createSocket("udp4");s.on("message",(m,r)=>{console.log("UDP works",r.address);process.exit()});s.send(Buffer.concat([Buffer.from("000100002112a442","hex"),require("crypto").randomBytes(12)]),19302,"stun.l.google.com");setTimeout(()=>{console.log("UDP blocked");process.exit(1)},4000)'
    ```
 
-3. **Make a shared secret** with `openssl rand -hex 32`. Copy `media/.env.example` to `media/.env` on the server and fill it in: the secret, `API_URL` (the Render address) and `GEMINI_API_KEY`. Use a key on a **paid** plan, because Google may use free-plan data to improve its products.
-4. **Start the media service**, from the `media` folder:
+2. **Make a shared secret** with `openssl rand -hex 32`. Copy `server/media/.env.example` to `server/media/.env` on the server and fill it in: the secret, `API_URL` (the Render address) and `GEMINI_API_KEY`. Use a key on a **paid** plan, because Google may use free-plan data to improve its products.
+3. **Start the media service**, from the `server/media` folder:
 
    ```bash
    docker build -t calls-media . && docker run -d --name calls-media --restart unless-stopped --env-file .env -e HOST=0.0.0.0 -p 127.0.0.1:4100:4100 calls-media
    ```
 
    Put HTTPS in front of port 4100, for example with Caddy: `caddy reverse-proxy --from calls.example.com --to localhost:4100`. `https://calls.example.com/health` should answer `{"ok":true,"calls":0}`.
-5. **Merge this branch into `main`** when you are ready to deploy. It needs no database migration, and nothing changes for customers until step 6.
-6. **On Render**, set `CALLS_MEDIA_URL=https://calls.example.com` and `CALLS_MEDIA_SECRET` to the same secret, and deploy.
-7. **In the app**, open WhatsApp and switch on **Voice calls**.
-8. **In the Meta app dashboard**, under WhatsApp, Configuration, Webhook fields, subscribe to `calls`.
-9. **Switch calling on for the test number.** This changes a Meta setting. The token is typed in, not saved in the shell history:
-
-   ```bash
-   read -s "TOKEN?Meta token: " && curl -X POST "https://graph.facebook.com/v27.0/PHONE_NUMBER_ID/settings" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"calling":{"status":"ENABLED"}}'; unset TOKEN
-   ```
-
-   It should answer `{"success":true}`. (`read -s "TOKEN?..."` is for zsh; in bash use `read -s -p "Meta token: " TOKEN`.)
-10. **Call the test number** from a phone, and check: the greeting, talking over the AI, a booking question, a medical question, asking for a person, and hanging up from each side. Then read the call in the inbox.
-
-**To stop:** switch off **Voice calls** in the app, which takes effect on the next call. Then send step 9 again with `"DISABLED"` so the call button goes away.
+4. **On Render**, set `CALLS_MEDIA_URL=https://calls.example.com` and `CALLS_MEDIA_SECRET` to the same secret, and deploy.
 
 ### Check on the first real call
 
-- Meta's sample messages were read through a summary, so compare a real offer with `media/tests/helpers.js`.
+- Meta's sample messages were read through a summary, so compare a real offer with `server/media/tests/helpers.js`.
 - `gemini-live-1` accepts our setup message, and how well it speaks and writes down Malayalam. If the written words arrive late or wrong, step 3 of the medical check will ask people to repeat too often.
 - `WHATSAPP_GRAPH_API_VERSION` defaults to `v21.0`. Meta's pages do not name a minimum for calls, so raise it if `pre_accept` is refused.
 - The time between the caller finishing and the AI answering.
@@ -117,7 +120,7 @@ Do this on the public **test number** first. Meta lets test numbers use calling 
 ### Before real customers
 
 - **Decide what a call costs a client.** A business needs AI credits left to be answered, but a call uses none yet. The cost is also missing from Admin.
-- **Decide who may use calls.** Once step 6 is done, every business sees the **Voice calls** switch, and all their minutes go on the one Google key, "Do it yourself" accounts included. Admin can switch a business off with **AI voice messages and calls**.
+- **Decide who may use calls.** Admin switches them on for one business at a time, and all their minutes go on the one Google key.
 - Say in the privacy policy that Google processes call sound and that what was said is kept in the chat. The sound itself is not stored by us.
 - A caller who hides their number behind a username is not answered yet, because contacts are keyed by phone number.
 - A media server restart ends the calls in progress, and those chats go to a person.
