@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Set up your own Relura account</title><link rel="stylesheet" href="guide.css"><body>
+<header><h1>Set up your own account</h1><p>Connect your own AI key, WhatsApp and Instagram to Relura. This is the <b>Do it yourself</b> account.</p></header>
+<div class="kit"><div class="box"><h3>Have these ready</h3><ul><li>A Facebook account and a Google account</li><li>A phone number that is not on WhatsApp, or Meta's free test number</li><li>For real customers: a bank card and a privacy policy link</li></ul></div>
+<div class="box stop"><h3>Keep your keys safe</h3><p>Copy each key from Google or Meta and paste it straight into the app. Never send one by WhatsApp or email.</p></div></div>
+
+<section class="step"><div><i>1</i><h2>Create your account</h2><p class="at"><a href="https://relura.vercel.app">relura.vercel.app</a></p></div><div>
+<ol><li>Press <b>Create account</b> and choose <b>Do it yourself</b>.</li><li>Enter your business name, email and a password.</li></ol>
+<p class="tip">Setting up clients too? You also need <b>Admin</b>. Someone who has it adds your email under <b>Admin &rarr; Plans and setup</b>.</p></div></section>
+
+<section class="step"><div><i>2</i><h2>Add your AI key</h2><p class="at"><b>In the app</b>Settings &rarr; AI provider</p><p class="at"><b>Get the key</b><a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a></p></div><div>
+<ol><li>In Google AI Studio, press <b>Create API key</b> and copy it.</li><li>In the app, choose <b>Google Gemini</b> and paste the key.</li><li>Leave the model on <b>Gemini 3.5 Flash-Lite (suggested)</b>.</li><li>Press <b>Save and test</b>. Wait for &ldquo;Working&rdquo;.</li></ol>
+<table><tr><th style="width:30%">Your key</th><th>What to know</th></tr><tr><td>Free</td><td>Good for testing. It has a small limit, and Google may use the chats to improve its products.</td></tr><tr><td>With billing on</td><td>Use this for real customers. It also opens Gemini Neon and Carbon. Bigger models can be slower.</td></tr></table></div></section>
+
+<section class="step"><div><i>3</i><h2>Make your Meta app</h2><p class="at"><a href="https://developers.facebook.com/apps">developers.facebook.com/apps</a></p></div><div>
+<ol><li>Press <b>Create app</b>. The first time, register as a developer. It is free.</li><li>Choose <b>Connect with customers through WhatsApp</b>, then your business portfolio.</li></ol>
+<h4>Copy these two from it</h4>
+<table><tr><td style="width:30%">App secret</td><td>App settings &rarr; Basic &rarr; Show</td></tr><tr><td>WhatsApp Business Account ID</td><td>Use cases &rarr; Customize (WhatsApp) &rarr; API Setup.<br>Not the Phone number ID beside it.</td></tr></table>
+</div></section>
+
+<section class="step"><div><i>4</i><h2>Make an access token</h2><p class="at"><b>Meta Business Settings</b><a href="https://business.facebook.com/latest/settings">business.facebook.com /latest/settings</a></p></div><div>
+<ol><li>Open <b>Users &rarr; System users &rarr; Add</b>. Choose the role <b>Employee</b>.</li><li>Press <b>Assign assets</b>. Add your app with <b>Manage app</b>, and your WhatsApp account with full control.</li><li>Press <b>Generate token</b>, choose your app, and set expiry to <b>Never</b> if you can.</li><li>Tick <code>business_management</code> <code>whatsapp_business_management</code> <code>whatsapp_business_messaging</code></li><li>Copy the token now. Meta does not show it again.</li></ol></div></section>
+
+<section class="step"><div><i>5</i><h2>Connect WhatsApp</h2><p class="at"><b>In the app</b>WhatsApp &rarr; Connection</p></div><div>
+<ol><li>Paste the access token and app secret. Save.</li><li>Paste the account ID, press <b>Find numbers</b>, then <b>Connect</b>.</li><li>Number pending? Choose a 6-digit PIN and press <b>Activate</b>. Keep the PIN.</li><li>Press <b>Make a verify token</b>.</li><li>In your Meta app, open <b>Configuration</b>. Paste the callback URL and verify token, press <b>Verify and save</b>, and switch on <b>messages</b>.</li><li>Back in the app, press <b>Turn on incoming messages</b>.</li><li>Send your number a message. It should appear in the <b>Inbox</b>.</li></ol>
+<table><tr><th style="width:30%">Number</th><th>Use it for</th></tr><tr><td>Meta's test number</td><td>Demos and learning. First add each phone it may write to, in Meta under API Setup.</td></tr><tr><td>A new SIM</td><td>Real customers. Add it in WhatsApp Manager, add a card in Meta, and publish your Meta app.</td></tr><tr><td>Your current number</td><td><b>Do not use it.</b> It would leave the WhatsApp app and lose its chats.</td></tr></table></div></section>
+
+<section class="step"><div><i>6</i><h2>Connect Instagram</h2><p class="at">Optional</p><p class="at"><b>In the app</b>Instagram &rarr; Connection</p></div><div>
+<ol><li>In the Instagram app, switch to a free <b>professional account</b>.</li><li>In Meta Business Settings, add it under <b>Accounts &rarr; Instagram accounts</b>.</li><li>In your Meta app, add <b>Instagram</b> and <b>Facebook Login for Business</b>.</li><li>Copy these from the app into Meta:</li></ol>
+<table><tr><td style="width:30%">Redirect address</td><td>Facebook Login for Business &rarr; Settings &rarr; Valid OAuth Redirect URIs</td></tr><tr><td>Callback URL and verify token</td><td>Instagram webhooks. Switch on <b>messages</b>, <b>messaging_postbacks</b> and <b>comments</b>.</td></tr></table>
+<ol start="5"><li>Under <b>Facebook Login for Business &rarr; Configurations</b>, create one with a <b>system-user access token</b>, Instagram accounts, and <code>instagram_basic</code> <code>instagram_manage_messages</code> <code>instagram_manage_comments</code></li><li>Paste the App ID, app secret and Configuration ID into the app. Save, then connect.</li></ol></div></section>
+
+<section class="step"><div><i>7</i><h2>Teach it and switch it on</h2></div><div>
+<ol><li><b>Knowledge</b>: add prices, hours, address, policies and common questions.</li><li><b>AI agents</b>: set its name, tone and languages.</li><li><b>WhatsApp</b> and <b>Instagram</b>: switch on AI replies.</li><li>From another phone, ask a price, ask something it cannot know, then ask for a person.</li></ol>
+<p class="tip"><b>Only want a demo?</b> Fill Knowledge with one example business. With no Meta account, press <b>Add practice number</b> in WhatsApp &rarr; Connection and play the customer yourself.</p></div></section>
+
+<section class="full"><h2>If something goes wrong</h2>
+<table><tr><th style="width:37%">You see</th><th>Do this</th></tr>
+<tr><td>AI &ldquo;took too long to answer&rdquo;</td><td>Press <b>Use gemini-3.5-flash-lite instead</b>, then <b>Save and test</b>.</td></tr>
+<tr><td>Model &ldquo;does not work with a free key&rdquo;</td><td>Choose a model listed for free keys, or turn on billing at Google.</td></tr>
+<tr><td>AI key not accepted</td><td>Copy the whole key again. A new key can take a minute to work.</td></tr>
+<tr><td>Find numbers shows nothing</td><td>Give the system user your WhatsApp account. Check that you pasted the account ID.</td></tr>
+<tr><td>Meta refuses the callback URL</td><td>Make a new verify token and paste that one.</td></tr>
+<tr><td>Meta &ldquo;no longer accepts this access token&rdquo;</td><td>Make a new token (step 4) and save it in WhatsApp &rarr; Connection.</td></tr>
+<tr><td>Messages do not arrive</td><td>Check that <b>messages</b> is on in Meta and your app is published. Then press <b>Check connection</b>.</td></tr>
+<tr><td>Messages arrive, but no answer</td><td>Test the AI key. Check that AI replies are on and nobody has taken over the chat.</td></tr>
+<tr><td>&ldquo;It may still have worked&rdquo;</td><td>Check first. Trying again could send the same message twice.</td></tr></table>
+<p>More detail for every step: <b>Help &rarr; Setup guide</b> in the app.</p></section>
+</body></html>

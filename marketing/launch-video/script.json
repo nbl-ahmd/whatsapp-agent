@@ -1,0 +1,108 @@
+{
+ "voice": "af_heart",
+ "speed": 1.0,
+ "lines": [
+  {
+   "id": "hook",
+   "say": "It's eleven forty-seven at night. Someone wants to book a room.",
+   "text": "It's 11:47 at night. Someone wants to book a room.",
+   "after": 0.35
+  },
+  {
+   "id": "asleep",
+   "say": "And you're asleep.",
+   "text": "And you're asleep.",
+   "after": 0.75
+  },
+  {
+   "id": "lost",
+   "say": "By morning, they've booked somewhere else.",
+   "text": "By morning, they've booked somewhere else.",
+   "after": 0.8
+  },
+  {
+   "id": "again",
+   "say": "So let's play that night again.",
+   "text": "So let's play that night again.",
+   "after": 1.1
+  },
+  {
+   "id": "awake",
+   "say": "This time, your AI front desk is awake.",
+   "text": "This time, your AI front desk is awake.",
+   "after": 0.3
+  },
+  {
+   "id": "answers",
+   "say": "It answers in seconds, on WhatsApp, with buttons your guest can simply tap.",
+   "text": "It answers in seconds, on WhatsApp, with buttons your guest can simply tap.",
+   "after": 0.5
+  },
+  {
+   "id": "pin",
+   "say": "Where are you? It drops a pin.",
+   "text": "Where are you? It drops a pin.",
+   "after": 0.6
+  },
+  {
+   "id": "rooms",
+   "say": "Which room? It checks what's really free, and shows them the one with the sunset.",
+   "text": "Which room? It checks what's really free, and shows them the one with the sunset.",
+   "after": 0.5
+  },
+  {
+   "id": "total",
+   "say": "It repeats the dates and the total. Then it waits for a yes.",
+   "text": "It repeats the dates and the total. Then it waits for a yes.",
+   "after": 0.75
+  },
+  {
+   "id": "booked",
+   "say": "Booked.",
+   "text": "Booked.",
+   "after": 0.9
+  },
+  {
+   "id": "list",
+   "say": "On your side, the booking is already on your list. And that room can't be sold twice.",
+   "text": "On your side, the booking is already on your list. And that room can't be sold twice.",
+   "after": 0.85
+  },
+  {
+   "id": "voice",
+   "say": "A voice note, in Malayalam? It listens. And it answers in Malayalam, out loud.",
+   "text": "A voice note in Malayalam? It listens. And it answers in Malayalam, out loud.",
+   "after": 0.9
+  },
+  {
+   "id": "insta",
+   "say": "A message on Instagram? Same assistant. Same answers.",
+   "text": "A message on Instagram? Same assistant. Same answers.",
+   "after": 0.9
+  },
+  {
+   "id": "wedding",
+   "say": "And when someone asks about a wedding for eighty, it knows to step back, and hands the chat to your team.",
+   "text": "And when someone asks about a wedding for 80, it knows to step back, and hands the chat to your team.",
+   "after": 0.85
+  },
+  {
+   "id": "teach",
+   "say": "You teach it your rooms, your prices, and your rules. That's what it works from.",
+   "text": "You teach it your rooms, your prices and your rules. That's what it works from.",
+   "after": 1.25
+  },
+  {
+   "id": "morning",
+   "say": "Good morning. Here's what happened while you slept.",
+   "text": "Good morning. Here's what happened while you slept.",
+   "after": 2.4
+  },
+  {
+   "id": "end",
+   "say": "Your front desk, awake all night. Book a demo, and see it answer your guests.",
+   "text": "Your front desk, awake all night. Book a demo, and see it answer your guests.",
+   "after": 3.2
+  }
+ ]
+}

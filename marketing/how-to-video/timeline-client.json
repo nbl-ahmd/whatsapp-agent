@@ -1,0 +1,349 @@
+{
+ "duration": 251.257,
+ "lines": [
+  {
+   "id": "cover",
+   "ch": null,
+   "start": 0.8,
+   "end": 7.526,
+   "next": 8.476,
+   "text": "Welcome! Here is how we set up your AI assistant on WhatsApp. We do the technical work. You do a few simple things."
+  },
+  {
+   "id": "split",
+   "ch": 0,
+   "start": 8.476,
+   "end": 14.514,
+   "next": 15.014,
+   "text": "You sign up, open a free business account with Meta, and invite us. Then you tell us about your business."
+  },
+  {
+   "id": "split",
+   "ch": 0,
+   "start": 15.014,
+   "end": 21.146,
+   "next": 21.646,
+   "text": "We do the rest. We set up Meta, connect your number, switch on the AI, and teach it about your business."
+  },
+  {
+   "id": "split",
+   "ch": 0,
+   "start": 21.646,
+   "end": 26.494,
+   "next": 27.444,
+   "text": "You don't need a developer account. There are no keys to copy, and nothing to install."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 27.444,
+   "end": 36.87,
+   "next": 37.37,
+   "text": "Have these ready. Your normal Facebook account, and a phone number that is not on WhatsApp. A new SIM is best, and your old number carries on as it is."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 37.37,
+   "end": 46.057,
+   "next": 46.557,
+   "text": "A bank card, because Meta charges you directly for messages. And the link to your privacy policy. If you don't have one, tell us before the call."
+  },
+  {
+   "id": "ready",
+   "ch": 0,
+   "start": 46.557,
+   "end": 53.79,
+   "next": 54.74,
+   "text": "And your prices, opening hours, address, and the questions customers ask most. A photo of your price list is fine."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 54.74,
+   "end": 59.78,
+   "next": 60.28,
+   "text": "First, create your account. Open the web address on the screen, and choose Create account."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 60.28,
+   "end": 63.823,
+   "next": 64.323,
+   "text": "Enter your business name, the way customers know it, and your own name."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 64.323,
+   "end": 65.636,
+   "next": 66.136,
+   "text": "Choose AI included."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 66.136,
+   "end": 69.863,
+   "next": 70.363,
+   "text": "Add your email and a password only you know, and press Create account."
+  },
+  {
+   "id": "signup",
+   "ch": 1,
+   "start": 70.363,
+   "end": 74.246,
+   "next": 75.196,
+   "text": "Then send us a message with your business name, so we know you have signed up."
+  },
+  {
+   "id": "leave",
+   "ch": 1,
+   "start": 75.196,
+   "end": 77.93,
+   "next": 78.43,
+   "text": "After you sign up, you see a list of setup steps."
+  },
+  {
+   "id": "leave",
+   "ch": 1,
+   "start": 78.43,
+   "end": 83.614,
+   "next": 84.564,
+   "text": "Some of them mention Meta apps and keys. Leave those to us. You can close the page now."
+  },
+  {
+   "id": "portfolio",
+   "ch": 1,
+   "start": 84.564,
+   "end": 90.828,
+   "next": 91.328,
+   "text": "Next, Meta. Open business dot facebook dot com, and log in with your normal Facebook account."
+  },
+  {
+   "id": "portfolio",
+   "ch": 1,
+   "start": 91.328,
+   "end": 98.919,
+   "next": 99.419,
+   "text": "Create a business portfolio. That is Meta's name for a business account. Enter your business name, your own name, and your email."
+  },
+  {
+   "id": "portfolio",
+   "ch": 1,
+   "start": 99.419,
+   "end": 102.361,
+   "next": 102.861,
+   "text": "Press Create, and confirm the email Meta sends you."
+  },
+  {
+   "id": "portfolio",
+   "ch": 1,
+   "start": 102.861,
+   "end": 106.958,
+   "next": 107.908,
+   "text": "If you already have one, for your Facebook page or your adverts, use that."
+  },
+  {
+   "id": "invite",
+   "ch": 1,
+   "start": 107.908,
+   "end": 112.478,
+   "next": 112.978,
+   "text": "Now invite us, so we can do the technical part. Open Settings, then People."
+  },
+  {
+   "id": "invite",
+   "ch": 1,
+   "start": 112.978,
+   "end": 116.524,
+   "next": 117.024,
+   "text": "Press Invite people, and enter the email address we sent you."
+  },
+  {
+   "id": "invite",
+   "ch": 1,
+   "start": 117.024,
+   "end": 120.211,
+   "next": 120.711,
+   "text": "Choose Full control. We need it to set up WhatsApp for you."
+  },
+  {
+   "id": "invite",
+   "ch": 1,
+   "start": 120.711,
+   "end": 124.158,
+   "next": 124.658,
+   "text": "Then send the invitation. That's everything before our call."
+  },
+  {
+   "id": "invite",
+   "ch": 1,
+   "start": 124.658,
+   "end": 131.232,
+   "next": 132.182,
+   "text": "The account stays yours, and you can remove us at any time. And never send anyone your password. Not even us."
+  },
+  {
+   "id": "team",
+   "ch": 2,
+   "start": 132.182,
+   "end": 138.161,
+   "next": 138.661,
+   "text": "On our call, we start in the app. Open Settings, then Team, and enter the name and email we give you."
+  },
+  {
+   "id": "team",
+   "ch": 2,
+   "start": 138.661,
+   "end": 139.936,
+   "next": 140.436,
+   "text": "Set the role to Admin."
+  },
+  {
+   "id": "team",
+   "ch": 2,
+   "start": 140.436,
+   "end": 147.366,
+   "next": 148.316,
+   "text": "Choose a temporary password for us, and press Add member. We change it when we sign in. Your own password stays private."
+  },
+  {
+   "id": "code",
+   "ch": 2,
+   "start": 148.316,
+   "end": 154.421,
+   "next": 154.921,
+   "text": "Next, we set up Meta, inside your own business account. You can watch, but you don't have to do anything."
+  },
+  {
+   "id": "code",
+   "ch": 2,
+   "start": 154.921,
+   "end": 160.735,
+   "next": 161.235,
+   "text": "When we add your number, Meta sends a code to that phone. You type it in yourself, so keep the phone near you."
+  },
+  {
+   "id": "code",
+   "ch": 2,
+   "start": 161.235,
+   "end": 166.482,
+   "next": 166.982,
+   "text": "Then you add your bank card in Meta. You enter it yourself, so we never handle the card number."
+  },
+  {
+   "id": "code",
+   "ch": 2,
+   "start": 166.982,
+   "end": 172.52,
+   "next": 173.47,
+   "text": "Meta includes a thousand free replies every month. After that, it charges your card."
+  },
+  {
+   "id": "finish",
+   "ch": 3,
+   "start": 173.47,
+   "end": 179.66,
+   "next": 180.16,
+   "text": "After the call, it's our turn. We connect your number, check that messages arrive, and switch on your AI."
+  },
+  {
+   "id": "finish",
+   "ch": 3,
+   "start": 180.16,
+   "end": 185.649,
+   "next": 186.599,
+   "text": "Then we add your prices, hours, and answers, and test everything. We tell you when it is ready."
+  },
+  {
+   "id": "teach",
+   "ch": 4,
+   "start": 186.599,
+   "end": 190.409,
+   "next": 190.909,
+   "text": "When we are done, check our work. Open Knowledge, and read what we added."
+  },
+  {
+   "id": "teach",
+   "ch": 4,
+   "start": 190.909,
+   "end": 196.385,
+   "next": 196.885,
+   "text": "The AI answers from these facts. If a price or an opening time is wrong, correct it here."
+  },
+  {
+   "id": "teach",
+   "ch": 4,
+   "start": 196.885,
+   "end": 200.166,
+   "next": 201.116,
+   "text": "Press Save, and the AI uses the new facts from then on."
+  },
+  {
+   "id": "inbox",
+   "ch": 4,
+   "start": 201.116,
+   "end": 207.491,
+   "next": 207.991,
+   "text": "Now try it like a customer. From another phone, ask a price, your opening hours, and something it cannot know."
+  },
+  {
+   "id": "inbox",
+   "ch": 4,
+   "start": 207.991,
+   "end": 211.996,
+   "next": 212.496,
+   "text": "Then ask to talk to a person. You can read every chat in your Inbox."
+  },
+  {
+   "id": "inbox",
+   "ch": 4,
+   "start": 212.496,
+   "end": 218.323,
+   "next": 219.273,
+   "text": "To answer someone yourself, press Take over. The AI stays quiet in that chat until you hand it back."
+  },
+  {
+   "id": "replies",
+   "ch": 4,
+   "start": 219.273,
+   "end": 222.473,
+   "next": 222.973,
+   "text": "You are always in control. Open WhatsApp in the menu."
+  },
+  {
+   "id": "replies",
+   "ch": 4,
+   "start": 222.973,
+   "end": 226.839,
+   "next": 227.789,
+   "text": "Here you can switch AI replies off, or on again, at any time."
+  },
+  {
+   "id": "share",
+   "ch": 4,
+   "start": 227.789,
+   "end": 235.646,
+   "next": 236.146,
+   "text": "Happy with it? Share the new number on Instagram, Google, and your website. You can also mention it in your old number's away message."
+  },
+  {
+   "id": "share",
+   "ch": 4,
+   "start": 236.146,
+   "end": 241.953,
+   "next": 242.903,
+   "text": "In the first week, read the chats every day. If an answer could be better, tell us, and we'll fix it with you."
+  },
+  {
+   "id": "end",
+   "ch": null,
+   "start": 242.903,
+   "end": 248.807,
+   "next": 249.757,
+   "text": "Ready to start? Sign up, choose AI included, and send us your business name. We'll take it from there."
+  }
+ ]
+}
