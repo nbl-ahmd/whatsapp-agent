@@ -150,7 +150,7 @@ async function checkSubscription({ wabaId, accessToken, meta }) {
       "Webhook subscription",
       "warning",
       error.message,
-      "Subscribe the app from Meta → WhatsApp → Configuration if this check cannot read it.",
+      "Press “Turn on incoming messages” in WhatsApp → Connection if this check cannot read it.",
     );
   }
 }
@@ -170,7 +170,7 @@ export async function testWebhookHandshake({ organizationId, callbackUrl }) {
         "Webhook verify token",
         "error",
         "No verify token is stored.",
-        "Add one in WhatsApp → Connection and paste the same value into Meta → WhatsApp → Configuration.",
+        "Add one in WhatsApp → Connection and paste the same value into your Meta app: Use cases → Customize → Step 2. Production setup → Configure Webhooks.",
       ),
     );
     return { ok: false, checks };

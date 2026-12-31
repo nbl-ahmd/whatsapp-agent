@@ -124,19 +124,20 @@ export const GUIDES = {
     steps: [
       "Under **Users**, open **System users** and press **Add**. Any name works, and the role **Employee** is enough.",
       "Select the new user and press **Assign assets**. Choose your app and switch on **Manage app**.",
-      "In the same window, choose your WhatsApp account and switch on full control. Save.",
+      "In the same window, open **Messaging accounts**, choose yours and switch on full control.",
+      "If **WhatsApp accounts** is in the list too, do the same there. Save.",
       "Press **Generate token** and choose your app.",
       "For the expiry, choose **Never** if Meta offers it.",
       "Tick **business_management**, **whatsapp_business_management** and **whatsapp_business_messaging**.",
       "Press **Generate token**, copy it, and paste it here. Meta does not show it again.",
     ],
     note: "If you chose 60 days, make a new token before then. Your number stops answering when it runs out.",
-    problem: "Missing a permission or the WhatsApp account? Check that both the app and the WhatsApp account were assigned to the system user.",
+    problem: "Missing a permission or an account? Check that the app, the messaging account and the WhatsApp account were assigned to the system user.",
   },
   temporaryToken: {
     title: "Only testing? Use a temporary token",
     link: META_APPS,
-    steps: [WHATSAPP_MENU, "Open **API Setup** and press **Generate access token**.", "Copy it and paste it here."],
+    steps: [WHATSAPP_MENU, "Open **Step 1. Try it out** (older apps: **API Setup**) and press **Generate token**.", "Copy it and paste it here."],
     note: "It stops working within about a day, so replace it with a permanent one before customers write to you.",
   },
   accountId: {
@@ -144,8 +145,8 @@ export const GUIDES = {
     link: META_APPS,
     steps: [
       WHATSAPP_MENU,
-      "Open **API Setup**.",
-      "Copy the **WhatsApp Business Account ID**. Meta sometimes calls it the messaging account ID.",
+      "For Meta's test number: open **Step 1. Try it out** and copy the **Messaging account ID**. Older apps call it the WhatsApp Business Account ID, under **API Setup**.",
+      "For your own number: in Meta Business Settings, open **Accounts**, then **Messaging accounts**. Choose the account that has your number and copy its **ID**.",
     ],
     note: "The Phone number ID next to it looks similar, but it does not work here.",
     problem: "Nothing found? The access token must come from the same Meta app, and its system user needs access to this account.",
@@ -155,11 +156,12 @@ export const GUIDES = {
     link: META_APPS,
     steps: [
       WHATSAPP_MENU,
-      "Open **Configuration** and find the webhook section.",
+      "Open **Step 2. Production setup**, then **Configure Webhooks**. Older apps call this page **Configuration**.",
       "Paste the callback URL and the verify token from here, then press **Verify and save**.",
-      "In the list of fields, switch on **messages**.",
+      "In the list of fields below, find **messages** and switch it on. Without this, Meta sends nothing.",
       "Come back here and press **Turn on incoming messages**.",
     ],
+    note: "Every business with its own Meta app has to do this once. It is what brings your customers' messages here.",
     problem: "Meta refuses the address? Make a new verify token here and paste that one. The two must match exactly.",
   },
   publish: {
@@ -167,7 +169,7 @@ export const GUIDES = {
     link: META_APPS,
     steps: [
       "Open your app and choose **Publish** in the menu on the left. Older apps have an **App mode** switch at the top instead.",
-      "Fill in what Meta asks for. This is usually an icon, a category, and web links to your privacy policy and to how people can have their data deleted.",
+      "If Meta says something is missing, fill it in under **App settings**, then **Basic**. This is usually an icon, a category, and web links to your privacy policy and to how people can have their data deleted.",
       "Press **Publish**.",
     ],
     note: "Until an app is published, Meta may hold back real messages, even though its test messages arrive. The links must describe your own business.",
@@ -263,7 +265,7 @@ export const FIXES = [
   },
   {
     question: "Meta says a message could not be delivered",
-    answer: "Test numbers can only write to phones you added in Meta under API Setup. A real number also needs a payment method once the free replies are used up.",
+    answer: "Test numbers can only write to phones you added in Meta, under Step 1. Try it out. A real number also needs a payment method once the free replies are used up.",
     href: "/logs",
     label: "Open logs",
   },

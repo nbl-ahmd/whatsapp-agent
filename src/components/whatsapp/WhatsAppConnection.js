@@ -131,7 +131,7 @@ export function WhatsAppConnection() {
       const result = await api.post("/api/whatsapp/meta/discover", { wabaId: wabaId.trim() });
       setFound(result);
       if (result.phoneNumbers.length === 0) {
-        throw new Error("Meta returned no numbers for that account ID. Check it on the API Setup page.");
+        throw new Error("Meta returned no numbers for that account ID. Check that you copied the Messaging account ID, not the Phone number ID.");
       }
     });
   };
@@ -438,7 +438,7 @@ export function WhatsAppConnection() {
                     required
                     value={wabaId}
                     onChange={(event) => setWabaId(event.target.value)}
-                    placeholder="On the API Setup page"
+                    placeholder="Meta calls it Messaging account ID"
                     disabled={!isAdmin}
                   />
                 </div>
@@ -498,7 +498,7 @@ export function WhatsAppConnection() {
               done={Boolean(webhook.data?.lastLiveMessageAt)}
             >
               <p className="text-sm text-muted-foreground">
-                With a Meta test number, first add your own phone as a recipient on the API Setup page. Then
+                With a Meta test number, first add your own phone as a recipient in your Meta app, under Step 1. Try it out. Then
                 message the test number from your phone.
               </p>
               {managed ? null : (
