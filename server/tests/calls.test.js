@@ -7,8 +7,11 @@ import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { contentOf } from "../src/services/ai/agent.js";
+import { changeCredits } from "../src/services/billing/credits.js";
 import { updateChannelSwitches } from "../src/services/channels/index.js";
+import { showRead } from "../src/services/messages/outbound.js";
 import { replyToConversation } from "../src/services/messages/reply.js";
+import { pushAboutChat, transport } from "../src/services/push/index.js";
 import { bootstrapOrganizationDefaults } from "../src/services/organizations/service.js";
 import { deriveEventType, extractCallChanges, normalizeCall } from "../src/services/webhooks/normalize.js";
 import { handleWhatsAppWebhook, hashWebhookPayload } from "../src/services/webhooks/process.js";
@@ -173,6 +176,9 @@ test("a call is connected, then accepted with the same SDP, and only then has so
   assert.equal(open.body.sdp, "META-OFFER");
   assert.match(open.body.brief.instructions, /never give medical advice/i);
   assert.match(open.body.brief.instructions, /phone call/);
+  // In a chat the AI steps aside in silence; on the phone it has to say goodbye.
+  const handOff = open.body.brief.tools.find((tool) => tool.name === "handoff_to_human").description;
+  assert.doesNotMatch(open.body.brief.instructions + handOff, /write nothing|told nothing|Never tell the customer/i);
   const tools = open.body.brief.tools.map((tool) => tool.name);
   assert.ok(tools.includes("handoff_to_human") && tools.includes("search_knowledge") && tools.includes("end_call"));
   assert.ok(!tools.includes("offer_choices") && !tools.includes("send_whatsapp_message"));
@@ -316,7 +322,7 @@ test("a medical question on a call goes to a person, with the fixed reply in wri
   assert.equal((await event({ callId: id, type: "medical" })).data.handedOff, true);
   assert.equal((await prisma.conversation.findUnique({ where: { id: conversationId } })).mode, "human");
   const reply = await prisma.message.findFirst({ where: { conversationId, direction: "outbound" } });
-  assert.match(reply.text, /can't answer medical questions/);
+  assert.match(reply.text, /can't advise on health questions/);
 });
 
 test("a teammate replying in the inbox takes the AI off the phone", async (t) => {
@@ -330,4 +336,109 @@ test("a call cut off by a fault leaves the chat with a person", async (t) => {
   const { id, conversationId } = await liveCall(t);
   await event({ callId: id, type: "ended", reason: "speech-model-lost" });
   assert.equal((await prisma.conversation.findUnique({ where: { id: conversationId } })).mode, "human");
+});
+
+const chatOf = (organizationId) => prisma.conversation.findFirstOrThrow({ where: { organizationId } });
+
+test("the admin's switches and a paused account stop calls, without alerting the team", async (t) => {
+  for (const billing of [{ disabled: ["ai"] }, { disabled: ["voice"] }, { pausedAt: new Date() }]) {
+    const { organizationId, number } = await business(t);
+    await prisma.organizationBilling.create({ data: { organizationId, ...billing } });
+    seen.length = 0;
+    const id = `wacid.${rand()}`;
+    await deliver(number, connect(id));
+    await until(() => steps().includes("meta:reject"), "the refusal");
+    assert.equal((await row(id)).context.call.reason, "switched-off-by-operator");
+    assert.ok(!steps().includes("media:POST /calls"));
+    assert.equal((await chatOf(organizationId)).mode, "ai");
+  }
+});
+
+test("on our key credits decide who is answered, not the message limit", async (t) => {
+  const before = { ...env.ai };
+  t.after(() => Object.assign(env.ai, before));
+  Object.assign(env.ai, { provider: "openai", apiKey: "test-key", model: "test-model" });
+  const { organizationId, number } = await business(t);
+  await prisma.organization.update({ where: { id: organizationId }, data: { accountType: "ai_included" } });
+  await prisma.organizationBilling.create({ data: { organizationId, limits: { aiCredits: 0, monthlyMessages: 0 } } });
+  const refused = `wacid.${rand()}`;
+  await deliver(number, connect(refused));
+  await until(() => steps().includes("meta:reject"), "the refusal");
+  const chat = await chatOf(organizationId);
+  assert.equal(chat.mode, "human");
+  assert.match(chat.variables.handoff.reason, /credits are used up/);
+
+  await changeCredits({ organizationId, amount: 5, kind: "topup" });
+  await prisma.conversation.update({ where: { id: chat.id }, data: { mode: "ai" } });
+  await deliver(number, connect(`wacid.${rand()}`));
+  await until(() => steps().includes("media:POST /calls/ID/start"), "the answered call");
+});
+
+test("on their own key the plan's message limit still counts, and the team is told", async (t) => {
+  const { organizationId, number } = await business(t);
+  await prisma.organizationBilling.create({ data: { organizationId, limits: { monthlyMessages: 0 } } });
+  await deliver(number, connect(`wacid.${rand()}`));
+  await until(() => steps().includes("meta:reject"), "the refusal");
+  assert.match((await chatOf(organizationId)).variables.handoff.reason, /message limit/);
+});
+
+test("a call to a chat a person has is announced as a missed call", async (t) => {
+  const { organizationId, number, id } = await liveCall(t);
+  await deliver(number, terminate(id));
+  const chat = await chatOf(organizationId);
+  await prisma.conversation.update({ where: { id: chat.id }, data: { mode: "human" } });
+  const user = await prisma.user.create({ data: { organizationId, email: `${rand()}@example.test`, passwordHash: "x" } });
+  await prisma.pushDevice.create({ data: { userId: user.id, endpoint: `https://fcm.googleapis.com/${rand()}`, p256dh: "x", auth: "x" } });
+  const got = [];
+  t.mock.method(transport, "send", async (_to, body) => got.push(JSON.parse(body)));
+
+  await deliver(number, connect(`wacid.${rand()}`));
+  const job = await until(() => prisma.job.findFirst({ where: { organizationId, topic: "push.send" } }), "the alert");
+  await pushAboutChat(job.payload);
+  assert.deepEqual(got.map(({ title, body }) => [title, body]), [["Asha", "Called, and nobody answered"]]);
+});
+
+test("a fault while answering puts a person on the chat, but not when the caller just hung up", async (t) => {
+  const broken = await business(t);
+  failOn = "meta:pre_accept";
+  await deliver(broken.number, connect(`wacid.${rand()}`));
+  const chat = await until(async () => {
+    const found = await chatOf(broken.organizationId);
+    return found.mode === "human" && found;
+  }, "the hand-over");
+  assert.match(chat.variables.handoff.reason, /could not answer/);
+
+  failOn = null;
+  const quick = await business(t);
+  const id = `wacid.${rand()}`;
+  // Hung up while we were connecting, so Meta refuses the answer.
+  const realSend = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realSend; });
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/graph/") && String(init?.body).includes("pre_accept")) {
+      await deliver(quick.number, terminate(id));
+      throw new Error("The call is over");
+    }
+    return realSend(input, init);
+  };
+  await deliver(quick.number, connect(id));
+  await until(() => steps().includes("meta:reject"), "the clean-up");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal((await chatOf(quick.organizationId)).mode, "ai");
+});
+
+test("blue ticks go to the last written message, never to a call", async (t) => {
+  const { organizationId, number, id } = await liveCall(t);
+  const conversation = await chatOf(organizationId);
+  seen.length = 0;
+  await showRead({ organizationId, conversation });
+  assert.deepEqual(seen, []);
+  await prisma.message.create({
+    data: {
+      organizationId, conversationId: conversation.id, contactId: conversation.contactId, phoneNumberId: number.id,
+      direction: "inbound", type: "text", text: "hi", status: "received", externalMessageId: `wamid.${id}`, timestamp: new Date(Date.now() - 60_000),
+    },
+  });
+  await showRead({ organizationId, conversation });
+  assert.deepEqual(seen.map(({ body }) => body.message_id), [`wamid.${id}`]);
 });

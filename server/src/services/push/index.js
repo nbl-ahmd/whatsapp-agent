@@ -150,11 +150,11 @@ export async function pushAboutChat({ organizationId, conversationId, kind }) {
   const team = await prisma.pushDevice.findMany({ where: { user: { organizationId, isActive: true } } });
   // A new hand-over is for everyone: whoever had the chat before may be away. After
   // that it is theirs, and the others are only told if they cannot be.
-  const owner = kind === "message" ? team.filter((device) => device.userId === chat.assignedUserId) : [];
+  const owner = kind !== "handoff" ? team.filter((device) => device.userId === chat.assignedUserId) : [];
   const name = customerName(chat.contact);
   return deliver(owner.length ? owner : team, {
     title: kind === "handoff" ? `${name} needs you` : name,
-    body: kind === "handoff" ? reason : "Sent a new message",
+    body: { handoff: reason, call: "Called, and nobody answered" }[kind] ?? "Sent a new message",
     url: `/inbox?chat=${chat.id}`,
     tag: chat.id,
   });

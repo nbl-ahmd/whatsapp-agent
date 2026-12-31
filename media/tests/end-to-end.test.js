@@ -181,7 +181,7 @@ test("a medical question is never answered by the model, even if it speaks first
   await until(() => actions.includes("terminate"), "the hang-up", 20_000);
   assert.ok(caller.ear.heard.has(FIXED_LINE));
   assert.ok(!caller.ear.heard.has(FORBIDDEN));
-  assert.match(gemini.sessions[1].texts[0], /can't answer medical questions/);
+  assert.match(gemini.sessions[1].texts[0], /can't advise on health questions/);
   assert.ok(!JSON.stringify(gemini.sessions[1].setup).includes("paracet"));
   assert.ok(actions.includes("message"), "the fixed reply was also sent in writing");
   const { conversationId } = await record();

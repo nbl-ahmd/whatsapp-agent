@@ -94,8 +94,11 @@ function recentCustomerWords(history) {
     .join(" ");
 }
 
-/** Agent prompt, the knowledge that fits this chat, today's date, then the safety rule. */
-export async function buildSystemContent({ agent, organization, contact, conversation, history }) {
+/**
+ * Agent prompt, the knowledge that fits this chat, today's date, then the safety
+ * rule. `onCall` leaves out stepping aside in silence: a phone line needs a goodbye.
+ */
+export async function buildSystemContent({ agent, organization, contact, conversation, history, onCall = false }) {
   const knowledge = await knowledgeFor({
     organizationId: organization?.id ?? agent.organizationId,
     channel: conversation?.channel ?? "whatsapp",
@@ -111,7 +114,7 @@ export async function buildSystemContent({ agent, organization, contact, convers
     ? describeBookings(organization)
     : "";
   const files = history.some((message) => message.media?.description) ? FILES_RULE : "";
-  return [prompt, knowledge, bookable, today, files, MEDICAL_RULE, HANDOFF_RULE].filter(Boolean).join("\n\n");
+  return [prompt, knowledge, bookable, today, files, MEDICAL_RULE, onCall ? "" : HANDOFF_RULE].filter(Boolean).join("\n\n");
 }
 
 /** A photo or file as the model reads it: what it shows, and the words under it. */
@@ -272,11 +275,12 @@ async function handOffWithoutCredits({ organizationId, conversation, agent }) {
 async function followedByMore({ conversationId, history, triggerMessageId }) {
   const trigger = history.find((message) => message.id === triggerMessageId);
   if (!trigger || !LOOKED_AT.includes(trigger.type) || wordsOf(trigger)) return false;
-  const newer = await prisma.message.findFirst({
+  const newer = await prisma.message.findMany({
     where: { conversationId, direction: "inbound", createdAt: { gt: trigger.createdAt } },
-    select: { id: true },
+    select: { context: true },
   });
-  return Boolean(newer);
+  // A call has no job that would answer the photo.
+  return newer.some((message) => !message.context?.call);
 }
 
 async function isSimulated(conversation) {

@@ -2,7 +2,7 @@
 
 A customer taps the call button in WhatsApp and the business's AI agent answers, using the same prompt, knowledge, tools and medical hand-off as in chat. Only calls the customer starts are handled.
 
-**Status: a prototype, off by default.** It passes a simulated call on one machine. It has not taken a call from Meta or spoken through the real Gemini service. Prices and Meta's rules below were read on 27 December 2026.
+**Status: a prototype, off by default.** It passes a simulated call on one machine. It has not taken a call from Meta or spoken through the real Gemini service. Prices and Meta's rules below were read on 27 December 2026. Brought up to date with the live app on 31 December 2026.
 
 ## Recommendation
 
@@ -51,7 +51,7 @@ Customer's phone ◀════════════ sound, WebRTC ═══
 - We connect with `pre_accept`, then send `accept` with the same SDP, then let sound flow, so the caller's first words are not lost.
 - The call is one message in the chat, with what was said. The team sees it, and the AI remembers it in later messages. Calls need no database migration.
 
-The AI answers only if calls are switched on for the business, the chat is in AI mode, an agent is active and the plan has messages left. Otherwise the call is declined and shown as missed. While calls are switched off, nothing is sent to Meta and the phone just rings out. If a teammate replies or takes the chat over, the AI hangs up.
+The AI answers only if calls are switched on for the business, the chat is in AI mode, an agent is active, Admin has not switched off the AI or its voice, and there are AI credits left (on the business's own key: messages left in the plan). Otherwise the call is declined and shown as missed. The team gets an alert when a person has the chat, when credits or messages ran out, and when something broke. While calls are switched off, nothing is sent to Meta and the phone just rings out. If a teammate replies or takes the chat over, the AI hangs up. In a chat the AI steps aside in silence; on a call it says that the team will write, then says goodbye.
 
 ### Medical questions
 
@@ -92,7 +92,7 @@ Do this on the public **test number** first. Meta lets test numbers use calling 
    ```
 
    Put HTTPS in front of port 4100, for example with Caddy: `caddy reverse-proxy --from calls.example.com --to localhost:4100`. `https://calls.example.com/health` should answer `{"ok":true,"calls":0}`.
-5. **Merge the bookings work first.** This branch is built on `feat/bookings-demo`, so deploying it also ships bookings and runs the `20261227200000_bookings` migration on the live database. Approve that on its own.
+5. **Merge this branch into `main`** when you are ready to deploy. It needs no database migration, and nothing changes for customers until step 6.
 6. **On Render**, set `CALLS_MEDIA_URL=https://calls.example.com` and `CALLS_MEDIA_SECRET` to the same secret, and deploy.
 7. **In the app**, open WhatsApp and switch on **Voice calls**.
 8. **In the Meta app dashboard**, under WhatsApp, Configuration, Webhook fields, subscribe to `calls`.
@@ -116,9 +116,10 @@ Do this on the public **test number** first. Meta lets test numbers use calling 
 
 ### Before real customers
 
+- **Decide what a call costs a client.** A business needs AI credits left to be answered, but a call uses none yet. The cost is also missing from Admin.
+- **Decide who may use calls.** Once step 6 is done, every business sees the **Voice calls** switch, and all their minutes go on the one Google key, "Do it yourself" accounts included. Admin can switch a business off with **AI voice messages and calls**.
 - Say in the privacy policy that Google processes call sound and that what was said is kept in the chat. The sound itself is not stored by us.
 - A caller who hides their number behind a username is not answered yet, because contacts are keyed by phone number.
-- Google is paid with one platform key, and call minutes do not count towards a customer's plan yet.
 - A media server restart ends the calls in progress, and those chats go to a person.
 
 ## Sources

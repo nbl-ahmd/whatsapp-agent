@@ -4,6 +4,7 @@ import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { prisma } from "../../db/prisma.js";
 import { getActiveAgent, handOffMedical } from "../ai/agent.js";
+import { hasCredits } from "../billing/credits.js";
 import { getChannelSwitches } from "../channels/index.js";
 import { upsertContact } from "../contacts/service.js";
 import {
@@ -12,10 +13,11 @@ import {
   recordConversationActivity,
   setConversationMode,
 } from "../conversations/service.js";
-import { PROVIDER_MODE } from "../messages/outbound.js";
+import { PROVIDER_MODE, withoutMessageLimit } from "../messages/outbound.js";
 import { persistInboundMessage } from "../messages/service.js";
-import { assertWithinPlan } from "../plans/index.js";
-import { getMetaConfig } from "../settings/index.js";
+import { assertWithinPlan, isSwitchedOff } from "../plans/index.js";
+import { notifyAboutChat } from "../push/index.js";
+import { getAiConfig, getMetaConfig } from "../settings/index.js";
 import { executeTool } from "../tools/registry.js";
 import { normalizeCall } from "../webhooks/normalize.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
@@ -103,7 +105,10 @@ async function callStarted({ phoneNumber, normalized }) {
   return message;
 }
 
-/** Why the AI must not take this call, or null. `leave` means do not even refuse it. */
+/**
+ * Why the AI must not take this call, or null; the same rules as in chat. `leave`
+ * means do not even refuse it. `tell` puts a person on the chat and says why.
+ */
 async function reasonNotToAnswer({ conversation, normalized }) {
   const { organizationId } = conversation;
   const switches = await getChannelSwitches({ organizationId, channel: "whatsapp" });
@@ -111,13 +116,39 @@ async function reasonNotToAnswer({ conversation, normalized }) {
   if (Date.now() - normalized.timestamp.getTime() > TOO_LATE_MS) return { reason: "too-late", leave: true };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { reason: "not-ai-mode" };
   if (!switches.ai) return { reason: "ai-off-for-channel" };
+  // The operator's switches; a paused business has both off.
+  const off = await Promise.all(["ai", "voice"].map((feature) => isSwitchedOff(organizationId, feature)));
+  if (off.includes(true)) return { reason: "switched-off-by-operator" };
   if (!normalized.offer) return { reason: "no-offer" };
-  try {
-    await assertWithinPlan(organizationId, "monthlyMessages");
-  } catch {
-    return { reason: "plan-limit" };
+
+  // On our key credits decide, and on their own key the plan's message limit does.
+  const config = await getAiConfig({ organizationId });
+  if (!(await hasCredits({ organizationId, config }))) {
+    return { reason: "no-credits", tell: "Missed call: your AI credits are used up" };
+  }
+  if (!config.modelFixed) {
+    try {
+      await assertWithinPlan(organizationId, "monthlyMessages");
+    } catch {
+      return { reason: "plan-limit", tell: "Missed call: your plan's message limit is reached" };
+    }
   }
   return null;
+}
+
+/** Put a person on the chat, unless somebody took it or paused it already. */
+async function needsPerson({ organizationId, conversationId }, reason) {
+  const conversation = await getConversation({ organizationId, conversationId });
+  if (conversation?.mode !== CONVERSATION_MODE.AI) return;
+  await setConversationMode({ organizationId, conversationId, mode: CONVERSATION_MODE.HUMAN, reason });
+}
+
+/** The team hears about a call the AI did not take. */
+async function tellTeam(message, { reason, tell }) {
+  if (tell) return needsPerson(message, tell);
+  if (reason !== "not-ai-mode") return;
+  const { organizationId, conversationId, externalMessageId } = message;
+  await notifyAboutChat({ organizationId, conversationId, kind: "call", key: externalMessageId });
 }
 
 async function answer({ message, conversation, normalized }) {
@@ -132,6 +163,7 @@ async function answer({ message, conversation, normalized }) {
     const no = refusal ?? (agent ? null : { reason: "no-active-agent" });
     if (no) {
       await missed({ callId, reason: no.reason });
+      await tellTeam(message, no);
       if (!no.leave) await signal({ message, action: "reject" });
       return;
     }
@@ -159,10 +191,13 @@ async function answer({ message, conversation, normalized }) {
     });
   } catch (error) {
     logger.error("Could not answer a call", { callId, error: error?.message });
+    // Hanging up early also makes Meta refuse the answer, and then nothing is wrong.
+    const hungUp = (await findCall(callId))?.context.call.endedByMeta;
     const closing = await Promise.allSettled([
       missed({ callId, reason: "error" }),
       media.close(callId),
       signal({ message, action: preAccepted ? "terminate" : "reject" }),
+      hungUp ? null : needsPerson(message, "Missed call: the AI could not answer"),
     ]);
     for (const { reason } of closing) {
       if (reason) logger.warn("Tidying up a call failed", { callId, error: reason.message });
@@ -314,19 +349,22 @@ async function runTool(message, { name, args }) {
     } else {
       const tool = (await callTools({ agent, organization })).find((offered) => offered.name === name);
       if (!tool) throw new ValidationError(`Tool "${name}" is not available on this call`);
-      result = await executeTool({
-        name,
-        args: args ?? {},
-        context: {
-          organizationId,
-          conversationId,
-          contactId,
-          phoneNumberId: message.phoneNumberId,
-          actor: "ai",
-          replyKey: `call:${callId}`,
-        },
-        permissions: [tool.permission || "read"],
-      });
+      const run = () =>
+        executeTool({
+          name,
+          args: args ?? {},
+          context: {
+            organizationId,
+            conversationId,
+            contactId,
+            phoneNumberId: message.phoneNumberId,
+            actor: "ai",
+            replyKey: `call:${callId}`,
+          },
+          permissions: [tool.permission || "read"],
+        });
+      const { modelFixed } = await getAiConfig({ organizationId });
+      result = await (modelFixed ? withoutMessageLimit(run) : run());
     }
   } catch (error) {
     logger.warn("A tool failed during a call", { callId, tool: name, error: error?.message });
@@ -373,11 +411,7 @@ async function mediaEnded(message, reason) {
   }
   // Cut off mid-sentence, so somebody should follow up.
   if (BROKE.has(reason) && context.call.answeredAt && !context.call.endedByMeta && !context.call.handedOff) {
-    await setConversationMode({
-      organizationId: message.organizationId,
-      conversationId: message.conversationId,
-      mode: CONVERSATION_MODE.HUMAN,
-    });
+    await needsPerson(message, "A call was cut off");
   }
   return { ended: true };
 }

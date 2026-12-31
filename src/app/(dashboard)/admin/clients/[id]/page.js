@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 const FEATURES = {
   ai: { label: "AI replies", hint: "Off: people answer every chat." },
-  voice: { label: "AI voice messages", hint: "Off: the AI answers in text only." },
+  voice: { label: "AI voice messages and calls", hint: "Off: the AI answers in text only." },
   campaigns: { label: "Campaigns", hint: "Off: no messages to many people at once." },
 };
 const COST_KINDS = { chat: "Answers", hear: "Listening to voice messages", speak: "Speaking" };

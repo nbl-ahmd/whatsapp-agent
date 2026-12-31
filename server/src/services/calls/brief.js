@@ -13,6 +13,12 @@ const HISTORY_LIMIT = 12;
 // Buttons cannot be tapped during a call, and what it says is already the reply.
 const CHAT_ONLY = new Set(["offer_choices", "send_whatsapp_message"]);
 
+// In a chat the AI steps aside in silence. On the phone that would be a dead line.
+const DESCRIPTIONS = {
+  handoff_to_human:
+    "Put a person from the team on this chat. They are alerted at once and answer in writing after the call. Use it when the caller asks for a person, when you cannot help, or when the request is sensitive. Give a short reason for the team, such as \"Wants a discount for 20 guests\".",
+};
+
 const CALL_TOOLS = [
   {
     name: "search_knowledge",
@@ -40,7 +46,8 @@ The customer rang you on WhatsApp and hears you speak. This replaces any instruc
 - When you look something up, say so first, such as "One moment, let me check".
 - Map pins, photos and forms go to their WhatsApp chat. Say you have sent it there.
 - Read a booking reference out slowly.
-- If the caller wants a person, or you cannot help, call handoff_to_human. Nobody can join this call, so say the team will reply in the chat, then say goodbye.`;
+- If the caller wants a person, or you cannot help, call handoff_to_human. Nobody can join this call, so say the team will reply in the chat, then say goodbye.
+- If someone sincerely asks whether you are an AI, say yes.`;
 
 const greetingFor = (organization) =>
   `[The call has just connected. Greet the caller in one short sentence: you are the AI assistant of ${organization?.name ?? "the business"}. Ask how you can help.]`;
@@ -61,7 +68,7 @@ export async function buildBrief({ agent, conversation, callMessageId }) {
   ]);
   const history = messages.filter((message) => message.id !== callMessageId);
   const [system, tools] = await Promise.all([
-    buildSystemContent({ agent, organization, contact, conversation, history }),
+    buildSystemContent({ agent, organization, contact, conversation, history, onCall: true }),
     callTools({ agent, organization }),
   ]);
   const earlier = history.map(
@@ -79,7 +86,7 @@ export async function buildBrief({ agent, conversation, callMessageId }) {
     tools: [
       ...tools.map(({ name }) => {
         const { description, inputSchema } = getTool(name);
-        return { name, description, inputSchema };
+        return { name, description: DESCRIPTIONS[name] ?? description, inputSchema };
       }),
       ...CALL_TOOLS,
     ],

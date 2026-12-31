@@ -143,11 +143,14 @@ const TYPING_AGAIN_MS = 20_000;
  */
 export async function showRead({ organizationId, conversation, typing = false }) {
   try {
-    const latest = await prisma.message.findFirst({
+    const recent = await prisma.message.findMany({
       where: { conversationId: conversation.id, organizationId, direction: "inbound", externalMessageId: { not: null } },
       orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      take: 10,
       include: { contact: true },
     });
+    // A call is kept as a message too, but Meta cannot mark it as read.
+    const latest = recent.find((message) => !message.context?.call);
     if (!latest) return;
 
     if (conversation.channel === CHANNEL.INSTAGRAM) {
