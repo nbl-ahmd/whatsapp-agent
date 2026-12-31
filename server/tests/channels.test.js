@@ -10,8 +10,10 @@ import {
   updateAutomation,
 } from "../src/services/automation/index.js";
 import { getChannelSwitches, updateChannelSwitches } from "../src/services/channels/index.js";
-import { getOnboarding, dismissOnboarding } from "../src/services/onboarding/index.js";
+import { getOnboarding, dismissOnboarding, recordAiTest } from "../src/services/onboarding/index.js";
 import { registerOrganization } from "../src/services/auth/service.js";
+import { requestIncludedAi } from "../src/services/organizations/service.js";
+import { updateCredentialSettings } from "../src/services/settings/index.js";
 
 process.env.ENCRYPTION_KEY ??= "test-encryption-key";
 const slug = `channels-${Math.random().toString(36).slice(2, 8)}`;
@@ -184,4 +186,60 @@ test("choosing managed at sign-up only joins the waiting list", async () => {
   assert.ok(onboarding.managedRequestedAt);
   assert.equal(onboarding.complete, false);
   assert.ok(onboarding.steps.every((step) => step.done === false));
+});
+
+test("asking for our AI is only a request, at sign-up and later", async (t) => {
+  const before = { ...env.ai };
+  Object.assign(env.ai, { apiKey: "platform-ai", provider: "openai" });
+  t.after(() => Object.assign(env.ai, before));
+  const signUp = async (label, wantsAi) => {
+    const email = `${slug}-${label}@example.test`;
+    emails.push(email);
+    const session = await registerOrganization({
+      organizationName: `${slug} ${label}`,
+      name: "New",
+      email,
+      password: "a-long-test-password",
+      wantsAi,
+    });
+    return session.organization.id;
+  };
+  const check = async (organizationId, waiting) => {
+    const state = await getOnboarding({ organizationId });
+    assert.deepEqual([state.accountType, state.aiWaiting, state.managedRequestedAt], ["byok", waiting, null]);
+    assert.equal(state.steps.find(({ id }) => id === "ai").done, false);
+    return state;
+  };
+  await check(await signUp("wish", true), true);
+
+  const later = await signUp("later", false);
+  await check(later, false);
+  await requestIncludedAi({ organizationId: later });
+  const { aiRequestedAt } = await check(later, true);
+  await requestIncludedAi({ organizationId: later });
+  assert.equal((await check(later, true)).aiRequestedAt, aiRequestedAt);
+
+  await prisma.organization.update({ where: { id: later }, data: { accountType: "ai_included" } });
+  const granted = await getOnboarding({ organizationId: later });
+  assert.equal(granted.aiWaiting, false);
+  assert.equal(granted.steps.find(({ id }) => id === "ai").done, true);
+});
+
+test("an AI key that failed its test does not count as set up", async () => {
+  const email = `${slug}-key@example.test`;
+  emails.push(email);
+  const session = await registerOrganization({
+    organizationName: `${slug} key`,
+    name: "Owner",
+    email,
+    password: "a-long-test-password",
+  });
+  const organizationId = session.organization.id;
+  const aiDone = async () => (await getOnboarding({ organizationId })).steps.find(({ id }) => id === "ai").done;
+  await updateCredentialSettings({ organizationId, data: { ai: { provider: "openai", apiKey: "key" } } });
+  assert.equal(await aiDone(), true);
+  await recordAiTest({ organizationId, ok: false });
+  assert.equal(await aiDone(), false);
+  await recordAiTest({ organizationId, ok: true });
+  assert.equal(await aiDone(), true);
 });

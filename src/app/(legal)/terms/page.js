@@ -4,7 +4,7 @@ import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
   title: "Terms of use",
-  description: "The terms for using WhatsApp Agent.",
+  description: "The terms for using Relura.",
 };
 
 export default function TermsPage() {
@@ -33,8 +33,8 @@ export default function TermsPage() {
 
       <h2>Your own keys</h2>
       <p>
-        With an own-key account you use your own Meta app and AI provider. Their terms and charges are between you and
-        them. You confirm that you may use the accounts and keys you connect.
+        When you connect your own Meta app or AI provider, their terms and charges are between you and them. If AI is included in your account, we provide it through our own AI provider and choose the model. You
+        confirm that you may use the accounts and keys you connect.
       </p>
 
       <h2>What you must do</h2>
@@ -62,8 +62,8 @@ export default function TermsPage() {
 
       <h2>Price</h2>
       <p>
-        We do not charge for accounts today. If we introduce a price, we will show it first, and you will only pay if
-        you agree to it.
+        An account has a price only if we have agreed one with you. We tell you the price, what it covers and for how
+        long before you pay, and your account shows what you have paid. We do not take money from you automatically.
       </p>
 
       <h2>Ending</h2>

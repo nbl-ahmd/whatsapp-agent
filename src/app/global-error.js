@@ -14,7 +14,7 @@ export default function GlobalError({ error, retry }) {
   return (
     <html lang="en">
       <body>
-        <title>Something went wrong — WhatsApp Agent</title>
+        <title>Something went wrong — Relura</title>
         <PageMessage
           className="min-h-dvh"
           title="The app stopped working"

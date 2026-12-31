@@ -11,10 +11,12 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { RETIRING_MODELS, serviceOf } from "@/config/setupGuide";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { personName, plural } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
+import { ModelSelect } from "@/components/ModelSelect";
 import {
   AdminOnly,
   AdminOnlyNote,
@@ -88,6 +90,7 @@ export default function AgentsPage() {
   const tools = useResource("/api/tools");
   const conversations = useResource("/api/conversations?limit=40");
   const channels = useResource("/api/channels");
+  const settings = useResource("/api/settings");
   const { isAdmin } = useAuth();
 
   const [draft, setDraft] = useState(null);
@@ -98,6 +101,9 @@ export default function AgentsPage() {
   const [notice, setNotice] = useState(null);
 
   const agents = list.data?.agents ?? [];
+  // With our AI included, one model serves every agent.
+  const modelFixed = list.data?.modelFixed === true;
+  const service = serviceOf(settings.data?.ai?.baseUrl);
   const toolOptions = useMemo(
     () => tools.data?.tools ?? list.data?.tools ?? [],
     [tools.data, list.data],
@@ -234,8 +240,11 @@ export default function AgentsPage() {
       {channels.data && !channels.data.ai.ready ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
           <Sparkles className="size-4 shrink-0" />
-          <p className="min-w-48 flex-1">Your agent cannot answer customers yet: it has no AI key.</p>
-          {isAdmin ? (
+          <p className="min-w-48 flex-1">
+            Your agent cannot answer customers yet:{" "}
+            {channels.data.ai.waiting ? "we still have to switch on the AI for you." : "it has no AI key."}
+          </p>
+          {isAdmin && !channels.data.ai.waiting ? (
             <Link href="/settings/ai" className="font-semibold underline underline-offset-2">
               Add a key
             </Link>
@@ -279,8 +288,14 @@ export default function AgentsPage() {
                               </StatusBadge>
                             </div>
                             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {agent.model || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
+                              {(!modelFixed && agent.model) || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
                             </p>
+                            {!modelFixed && RETIRING_MODELS[agent.model] ? (
+                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                {agent.model} stops working on {RETIRING_MODELS[agent.model].date}. Edit this agent and
+                                clear the model to use the one in Settings.
+                              </p>
+                            ) : null}
                           </div>
                           <Switch
                             checked={agent.isActive}
@@ -398,14 +413,20 @@ export default function AgentsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="agent-model">Model</Label>
-                  <Input
-                    id="agent-model"
-                    value={active.model}
-                    onChange={(event) => setDraft({ ...active, model: event.target.value })}
-                    placeholder="gpt-4o-mini"
-                  />
+                  {modelFixed ? (
+                    <Input id="agent-model" disabled placeholder="Included" />
+                  ) : (
+                    <ModelSelect
+                      key={`${active.id ?? "new"}-${service}`}
+                      id="agent-model"
+                      service={service}
+                      value={active.model}
+                      onChange={(model) => setDraft({ ...active, model })}
+                      emptyLabel="Same as in Settings"
+                    />
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    Leave empty to use the one in Settings.
+                    {modelFixed ? "The AI is included in your account, so we choose the model." : "Most agents should use the one in Settings."}
                   </p>
                 </div>
               </div>

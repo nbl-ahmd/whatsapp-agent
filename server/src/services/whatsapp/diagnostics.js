@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
+import { unreachable } from "../../lib/unreachable.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
@@ -134,7 +135,7 @@ async function checkSubscription({ wabaId, accessToken, meta }) {
         "Webhook subscription",
         "warning",
         "No app is subscribed to this WABA yet.",
-        "Press “Subscribe app” below (or subscribe from Meta → WhatsApp → Configuration).",
+        "Press “Turn on incoming messages” in step 3 of WhatsApp → Connection.",
       );
     }
     return check(
@@ -231,7 +232,7 @@ export async function testWebhookHandshake({ organizationId, callbackUrl }) {
         "handshake",
         "Webhook handshake",
         "error",
-        error.message,
+        unreachable("your webhook address", error).message,
         "The API could not reach its own public URL. Check the deployment URL, TLS and any proxy rules.",
       ),
     );
@@ -266,10 +267,10 @@ export async function runWhatsAppDiagnostics({
     check(
       "app-secret",
       "App secret",
-      meta.appSecret ? "ok" : "warning",
+      meta.appSecret ? "ok" : "error",
       meta.appSecret
         ? `Configured (source: ${meta.source.appSecret}).`
-        : "No app secret stored; inbound webhooks are accepted without signature verification.",
+        : "No app secret stored, so incoming messages are refused.",
       meta.appSecret
         ? null
         : "Copy App secret from Meta → App settings → Basic and save it in WhatsApp → Connection.",

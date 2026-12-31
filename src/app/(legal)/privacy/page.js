@@ -4,7 +4,7 @@ import { OPERATOR } from "@/config/operator";
 
 export const metadata = {
   title: "Privacy policy",
-  description: "What WhatsApp Agent stores, who receives it, and how to have it deleted.",
+  description: "What Relura stores, who receives it, and how to have it deleted.",
 };
 
 export default function PrivacyPage() {
@@ -37,6 +37,7 @@ export default function PrivacyPage() {
         <li>Name, email address, role and a protected (hashed) password</li>
         <li>Connected WhatsApp numbers and Instagram accounts, and keys for Meta, AI and other services, encrypted</li>
         <li>Settings, automatic replies and the knowledge the business writes for its AI</li>
+        <li>Your plan and payments: amount, date, method and reference number, but never card or bank details</li>
         <li>A log of important actions, with IP address and browser type, for security</li>
       </ul>
 
@@ -53,15 +54,21 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>An AI provider</strong>, when a business has AI replies switched on. It receives the recent messages
-          of the chat, including voice messages so they can be written down, what
+          of the chat, including voice messages so they can be written down, photos, videos and documents so they can be described, what
           the business wrote for its AI, and contact details when a reply needs them. It also turns replies into speech
-          when a business has voice replies switched on. The business (or we, for managed accounts) chooses the provider, for example Google or OpenAI, and that provider&apos;s own terms apply.
+          when a business has voice replies switched on. The business chooses the provider, or we do when AI is included in its account, for example Google or OpenAI, and that provider&apos;s own terms apply.
         </li>
         <li>
           <strong>Hosting companies</strong>: Vercel for the website, Render for the server and Neon for the database.
         </li>
         <li>
-          <strong>Resend</strong>, which sends password and confirmation emails to business users.
+          <strong>Resend</strong>, which sends emails to business users: password and confirmation links, and alerts about
+          a waiting chat. An alert has the customer&apos;s name, or their phone number when there is no name, and a short reason. It never
+          includes the messages themselves.
+        </li>
+        <li>
+          <strong>Google, Apple, Mozilla or Microsoft</strong>, when a team member switches on notifications. They pass
+          on an encrypted note with the customer&apos;s name and a short reason. Only that person&apos;s device can read it.
         </li>
         <li>
           <strong>Services the business connects itself</strong>, such as its shop or customer system.

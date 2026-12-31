@@ -173,7 +173,7 @@ export function describeBookings(organization) {
     "## What can be booked (current prices)",
     ...lines,
     ...(stays ? [`Check-in from ${settings.checkIn}, check-out by ${settings.checkOut}.`] : []),
-    "Never say something is free, booked or cancelled unless a tool just told you so. To book: call check_availability, tell the customer the dates, guests and total it returned, and ask them to confirm. Call create_booking only after they say yes to exactly that. Then give them the reference.",
+    "Never say something is free, booked or cancelled unless a tool just told you so. To book: call check_availability, tell the customer the dates, guests and total it returned, and ask them to confirm. Call create_booking only after they say yes to exactly that. Then give them the reference. To move a booking, use change_booking; never cancel and book again.",
     ...(settings.autoConfirm ? [] : ["The team confirms each booking, so say it is requested, not confirmed."]),
   ].join("\n");
 }
@@ -183,7 +183,7 @@ export function unavailableBookingTools(organization, channel) {
   const settings = bookingSettings(organization);
   const missing = new Set();
   if (!settings.enabled) {
-    for (const name of ["check_availability", "create_booking", "list_my_bookings", "cancel_booking"]) missing.add(name);
+    for (const name of ["check_availability", "create_booking", "change_booking", "list_my_bookings", "cancel_booking"]) missing.add(name);
   }
   if (!settings.enabled || !settings.formId || channel !== "whatsapp") missing.add("send_booking_form");
   if (!settings.location) missing.add("send_location");

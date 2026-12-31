@@ -1,4 +1,5 @@
 import { ExternalServiceError, ValidationError } from "../../../lib/errors.js";
+import { unreachable } from "../../../lib/unreachable.js";
 
 /**
  * Minimal JSON HTTP client for provider adapters.
@@ -12,6 +13,7 @@ export async function requestJson(
   { method = "GET", headers = {}, body, timeoutMs = 10_000 } = {},
 ) {
   let response;
+  let text;
   try {
     response = await fetch(url, {
       method,
@@ -23,13 +25,11 @@ export async function requestJson(
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    text = await response.text();
   } catch (error) {
-    throw new ExternalServiceError("Integration request could not be completed", {
-      cause: error?.name === "TimeoutError" ? "timeout" : "network error",
-    });
+    throw unreachable("the connected service", error, method);
   }
 
-  const text = await response.text();
   let payload = null;
   if (text) {
     try {

@@ -123,8 +123,9 @@ model Organization {
   name      String
   slug      String   @unique
   plan      String   @default("free")
-  /// "byok" uses its own Meta and AI keys; "managed" uses the platform's.
-  /// Only the operator sets "managed" (`npm run account:set`).
+  /// "byok" uses its own Meta and AI keys; "ai_included" its own Meta keys and
+  /// the platform's AI; "managed" the platform's for both.
+  /// Only the operator changes this (`npm run account:set`).
   accountType        String    @default("byok")
   managedRequestedAt DateTime?
   settings  Json?
@@ -154,6 +155,155 @@ model Organization {
   otpCodes         OtpCode[]
   instagramAccounts InstagramAccount[]
   instagramPosts    InstagramPost[]
+  billing           OrganizationBilling?
+  payments          Payment[]
+  paymentRequests   PaymentRequest[]
+  creditEntries     CreditEntry[]
+  aiUsage           AiUsage[]
+}
+
+// ---------------------------------------------------------------------------
+// Plans, payments and AI credits (run by the operator, see services/billing)
+// ---------------------------------------------------------------------------
+
+/// Prices and limits of each plan. A null limit means no limit.
+model Plan {
+  name      String   @id
+  /// Monthly price in the smallest unit (paise, cents). Null until decided.
+  price     Int?
+  /// { whatsappNumbers, instagramAccounts, teamMembers, automations, monthlyMessages, aiCredits }
+  limits    Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Settings of the whole service: the currency and how customers pay.
+model PlatformSetting {
+  id           Int      @id @default(1)
+  currency     String   @default("INR")
+  howToPay     String?
+  /// Price of one extra AI credit in the smallest unit. Null until decided.
+  creditPrice  Int?
+  updatedAt    DateTime @updatedAt
+}
+
+/// What the operator decides for one business. Kept apart from Organization,
+/// whose columns are returned to the business itself.
+model OrganizationBilling {
+  organizationId String    @id
+  /// Agreed monthly price when it differs from the plan's.
+  price          Int?
+  paidUntil      DateTime?
+  /// Limits that differ from the plan's, same keys as Plan.limits.
+  limits         Json?
+  /// Extra credits, used after the plan's monthly ones. They do not expire.
+  credits        Int       @default(0)
+  /// Everything automatic stops; people can still sign in and reply.
+  pausedAt       DateTime?
+  /// Any of "ai", "voice", "campaigns".
+  disabled       String[]  @default([])
+  note           String?
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// Money received, written down by the operator.
+model Payment {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// "plan" or "credits"
+  kind           String
+  amount         Int
+  currency       String
+  method         String
+  reference      String?
+  plan           String?
+  paidUntil      DateTime?
+  credits        Int?
+  /// The plan and date before this payment, so it can be undone.
+  before         Json?
+  /// Sent by the form, so pressing the button twice records one payment.
+  requestId      String    @unique
+  recordedBy     String
+  paidAt         DateTime
+  voidedAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, paidAt])
+}
+
+/// A business says it has paid. It gives nothing until the operator approves it.
+model PaymentRequest {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// "plan" or "credits"
+  kind           String
+  plan           String?
+  months         Int?
+  amount         Int
+  currency       String
+  /// Credits this pays for, at the price of that moment.
+  credits        Int?
+  creditPrice    Int?
+  method         String
+  reference      String?
+  /// "pending", "approved", "rejected" or "cancelled"
+  status         String    @default("pending")
+  /// Why it was rejected, shown to the business.
+  reason         String?
+  /// Sent by the form, so pressing the button twice sends one request.
+  requestId      String    @unique
+  requestedBy    String
+  decidedBy      String?
+  decidedAt      DateTime?
+  paymentId      String?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Every change of a business's AI credits.
+model CreditEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  /// "answer", "topup" or "correction"
+  kind           String
+  /// Negative for an answer.
+  amount         Int
+  /// How much of it came from (or went to) the extra credits.
+  extra          Int      @default(0)
+  /// One charge per customer message, however often it is delivered.
+  key            String?  @unique
+  note           String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, kind, createdAt])
+}
+
+/// One request to an AI model, for what it costs us.
+model AiUsage {
+  id             String   @id @default(cuid())
+  organizationId String
+  /// "chat", "hear" or "speak"
+  kind           String
+  model          String
+  inputTokens    Int?
+  outputTokens   Int?
+  /// Estimated, in millionths of a US dollar. Null when the price is unknown.
+  cost           Int?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
 }
 
 // Organization-level BYOK credentials. Secrets are encrypted at rest and are
@@ -199,10 +349,13 @@ model User {
   emailVerifiedAt DateTime?
   /// Raised to sign out every session issued before it.
   sessionVersion Int       @default(0)
+  /// Runs the whole service. Set only by `npm run operator:set` or another operator.
+  isOperator     Boolean   @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   emailTokens   EmailToken[]
+  pushDevices   PushDevice[]
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   conversations Conversation[] @relation("AssignedAgent")
   auditLogs     AuditLog[]
@@ -225,6 +378,21 @@ model EmailToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, createdAt])
+}
+
+/// A browser or installed app that wants notifications.
+model PushDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, RateLimitError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { hashPassword } from "../../lib/password.js";
-import { emailEnabled, sendEmail } from "../email/index.js";
+import { appUrl, emailEnabled, sendEmail } from "../email/index.js";
 
 /**
  * Links sent by email: password reset and address verification. Each token is
@@ -20,28 +19,18 @@ const KINDS = {
     path: "/reset-password",
     subject: "Reset your password",
     text: (link) =>
-      `Someone asked to reset the password of your WhatsApp Agent account.\n\nChoose a new password here (works once, for one hour):\n${link}\n\nIf this was not you, ignore this email. Your password stays the same.`,
+      `Someone asked to reset the password of your Relura account.\n\nChoose a new password here (works once, for one hour):\n${link}\n\nIf this was not you, ignore this email. Your password stays the same.`,
   },
   verify: {
     ttlMs: 48 * HOUR,
     path: "/verify-email",
     subject: "Confirm your email address",
     text: (link) =>
-      `Confirm that this is your email address, so you can reset your password if you ever need to.\n\nThe link works once, for two days:\n${link}\n\nIf you did not create a WhatsApp Agent account, ignore this email.`,
+      `Confirm that this is your email address, so you can reset your password if you ever need to.\n\nThe link works once, for two days:\n${link}\n\nIf you did not create a Relura account, ignore this email.`,
   },
 };
 
 const hash = (token) => createHash("sha256").update(token).digest("hex");
-
-/** Never taken from the request: a forged Host header must not aim the link. */
-function appUrl() {
-  const origin = env.frontendUrl
-    .split(",")
-    .map((value) => value.trim())
-    .find((value) => value && !value.includes("*"));
-  if (!origin) throw new Error("FRONTEND_URL needs a full address for email links");
-  return origin.replace(/\/+$/, "");
-}
 
 /** @returns {Promise<boolean>} false when this person was sent too many already */
 async function sendLink(user, purpose) {
@@ -104,6 +93,7 @@ export async function resetPassword({ token, newPassword, req = null }) {
       where: { userId, purpose: "reset", usedAt: null },
       data: { usedAt: new Date() },
     });
+    await tx.pushDevice.deleteMany({ where: { userId } });
     const { emailVerifiedAt } = await tx.user.findUnique({ where: { id: userId } });
     return tx.user.update({
       where: { id: userId },

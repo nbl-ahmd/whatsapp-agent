@@ -59,8 +59,7 @@ export async function bootstrapOrganizationDefaults({ organizationId }) {
       trigger: "MESSAGE_RECEIVED",
       conditions: [{ type: "contains", value: "refund" }],
       actions: [
-        { type: "handoff_human", note: "Refund request keyword" },
-        { type: "send_message", text: "Thanks for flagging that - a teammate will pick this up shortly." },
+        { type: "handoff_human", note: "Asks about a refund" },
       ],
     },
   ];
@@ -120,11 +119,33 @@ export async function requestManagedAccount({ organizationId, req = null }) {
   });
 }
 
+/** Ask for our AI on the business's own Meta app. The operator decides here too. */
+export async function requestIncludedAi({ organizationId, req = null }) {
+  const count = await prisma.$executeRaw`
+    UPDATE "Organization"
+    SET "settings" = COALESCE("settings", '{}'::jsonb) || jsonb_build_object('aiRequestedAt', ${new Date().toISOString()}::text)
+    WHERE "id" = ${organizationId} AND "accountType" = 'byok'
+      AND COALESCE("settings", '{}'::jsonb)->>'aiRequestedAt' IS NULL
+  `;
+  if (!count) return;
+  await recordAudit({
+    organizationId,
+    action: "organization.ai_requested",
+    entityType: "Organization",
+    entityId: organizationId,
+    req,
+  });
+}
+
 export async function updateOrganization({ organizationId, data, req = null }) {
   const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
   if (!organization) throw new NotFoundError("Organization not found");
 
   const timezone = data.timezone === undefined ? undefined : asTimezone(data.timezone);
+  const changes = {
+    ...(timezone === undefined ? {} : { timezone }),
+    ...(data.waitingEmails === undefined ? {} : { waitingEmails: data.waitingEmails }),
+  };
   const updated = await prisma.$transaction(async (tx) => {
     // Locked, because the channel switches live in the same settings.
     await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
@@ -136,7 +157,7 @@ export async function updateOrganization({ organizationId, data, req = null }) {
       where: { id: organizationId },
       data: {
         name: data.name,
-        settings: timezone === undefined ? undefined : { ...(settings ?? {}), timezone },
+        settings: Object.keys(changes).length ? { ...(settings ?? {}), ...changes } : undefined,
       },
     });
   });

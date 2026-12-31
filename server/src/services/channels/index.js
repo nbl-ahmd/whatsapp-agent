@@ -1,3 +1,5 @@
+import { getCredits } from "../billing/credits.js";
+import { isSwitchedOff } from "../plans/index.js";
 import { prisma } from "../../db/prisma.js";
 import { env } from "../../config/env.js";
 import { recordAudit } from "../../lib/audit.js";
@@ -81,7 +83,7 @@ export async function updateChannelSwitches({ organizationId, channel, data = {}
 /** Everything the two channel pages show at the top. */
 export async function getChannelOverview({ organizationId }) {
   const [organization, numbers, accounts, rules, waiting, ai, activeAgents] = await Promise.all([
-    prisma.organization.findUnique({ where: { id: organizationId }, select: { settings: true } }),
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { accountType: true, settings: true } }),
     prisma.whatsAppPhoneNumber.findMany({
       where: { organizationId, status: { not: "DISCONNECTED" } },
       select: { displayPhoneNumber: true, providerMode: true, status: true },
@@ -105,6 +107,7 @@ export async function getChannelOverview({ organizationId }) {
     prisma.aIAgent.count({ where: { organizationId, isActive: true } }),
   ]);
 
+  const credits = ai.modelFixed ? await getCredits(organizationId) : null;
   const waitingOn = (channel) => waiting.find((row) => row.channel === channel)?._count._all ?? 0;
   const rulesOn = (channel) =>
     rules.filter(
@@ -112,7 +115,16 @@ export async function getChannelOverview({ organizationId }) {
     ).length;
 
   return {
-    ai: { ready: ai.ready, activeAgent: activeAgents > 0, canSpeak: canSpeak(ai) },
+    ai: {
+      ready: ai.ready,
+      // Asked for our AI, not switched on yet: nothing the business can do about it.
+      waiting: !ai.ready && organization?.accountType === "byok" && Boolean(organization.settings?.aiRequestedAt),
+      activeAgent: activeAgents > 0,
+      // Switched off by the operator, or out of credits: the AI does not answer.
+      switchedOff: await isSwitchedOff(organizationId, "ai"),
+      credits: credits && { left: credits.left, low: credits.low },
+      canSpeak: canSpeak(ai),
+    },
     whatsapp: {
       connected: numbers.length > 0,
       live: numbers.some((number) => number.providerMode === "meta"),

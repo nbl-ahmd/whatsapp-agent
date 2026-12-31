@@ -48,3 +48,12 @@ export const aiTestLimiter = createRateLimiter({
   keyGenerator: (req) => req.auth?.organizationId ?? req.ip,
   message: "Too many AI tests. Wait a minute and try again.",
 });
+
+// Each reported payment emails the people who run the service.
+export const paymentReportLimiter = createRateLimiter({
+  windowMs: 60 * 60_000,
+  max: 20,
+  name: "payment-report",
+  keyGenerator: (req) => req.auth?.organizationId ?? req.ip,
+  message: "Too many payments reported. Try again in an hour, or contact us.",
+});

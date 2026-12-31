@@ -63,6 +63,8 @@ export function acuityOf(conversation) {
   const unread = Number(conversation.unreadCount || 0);
   const age = minutesSince(conversation.lastMessageAt);
 
+  // The AI stepped aside without a word, so opening the chat is not enough.
+  if (conversation.mode === "human" && conversation.variables?.handoff) return ACUITY[1];
   if (conversation.mode === "human") {
     // A person took it: an unanswered inbound is a promise already drifting.
     if (unread > 0 && age >= STALE_HUMAN_MINUTES) return ACUITY[1];
@@ -87,6 +89,7 @@ export function acuityReason(conversation) {
   const unread = Number(conversation.unreadCount || 0);
 
   if (level === 1) {
+    if (conversation.mode === "human" && conversation.variables?.handoff) return conversation.variables.handoff.reason;
     return conversation.mode === "human"
       ? `Human mode, ${unread || 0} unanswered`
       : `AI silent for ${formatShortAge(conversation.lastMessageAt)}`;
@@ -111,6 +114,13 @@ export function rankConversations(conversations = []) {
     const rightAt = new Date(b.lastMessageAt || b.createdAt || 0).getTime();
     return leftAt - rightAt;
   });
+}
+
+/** As a messaging app shows them: chats that need a person on top, then the newest. */
+export function newestFirst(conversations = []) {
+  const needsYou = (chat) => (acuityOf(chat).level === 1 ? 1 : 0);
+  const at = (chat) => new Date(chat.lastMessageAt || chat.createdAt || 0).getTime();
+  return [...conversations].sort((a, b) => needsYou(b) - needsYou(a) || at(b) - at(a));
 }
 
 export function countByAcuity(conversations = []) {

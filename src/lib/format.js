@@ -31,6 +31,17 @@ export function formatDay(value) {
   return date.toLocaleDateString([], { month: "short", day: "2-digit" });
 }
 
+/** The last day something is paid for. It is saved as the end of that day in UTC. */
+export function formatPaidUntil(value) {
+  return value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+}
+
+/** A day that must not be misread, such as when a payment is due: "31 Jan 2027". */
+export function formatDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
 export function formatRelative(value) {
   if (!value) return "—";
   const minutes = (Date.now() - new Date(value).getTime()) / 60000;
@@ -75,4 +86,16 @@ export function modeLabel(mode) {
   if (mode === "human") return "Human";
   if (mode === "paused") return "Paused";
   return "AI";
+}
+
+/** When a chat last moved, the way chat lists show it: a time, a weekday, or a date. */
+export function formatChatTime(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight - date.getTime()) / 86400000);
+  if (days <= 0) return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (days === 1) return "Yesterday";
+  if (days < 7) return date.toLocaleDateString([], { weekday: "short" });
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
 }

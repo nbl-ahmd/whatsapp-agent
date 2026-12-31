@@ -4,6 +4,7 @@ import automationsRouter from "./automations.js";
 import bookingsRouter from "./bookings.js";
 import callsRouter from "./calls.js";
 import campaignsRouter from "./campaigns.js";
+import operatorRouter from "./operator.js";
 import otpRouter from "./otp.js";
 import channelsRouter from "./channels.js";
 import contactsRouter from "./contacts.js";
@@ -16,6 +17,7 @@ import instagramWebhookRouter from "./webhooks/instagram.js";
 import integrationsRouter from "./integrations.js";
 import logsRouter from "./logs.js";
 import organizationsRouter from "./organizations.js";
+import pushRouter from "./push.js";
 import settingsRouter from "./settings.js";
 import toolsRouter from "./tools.js";
 import whatsappWebhookRouter from "./webhooks/whatsapp.js";
@@ -33,7 +35,9 @@ export function registerRoutes(app) {
 
   app.use("/api/auth", authRouter);
   app.use("/api/organizations", organizationsRouter);
+  app.use("/api/operator", operatorRouter);
   app.use("/api/settings", settingsRouter);
+  app.use("/api/push", pushRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/channels", channelsRouter);
   app.use("/api/contacts", contactsRouter);

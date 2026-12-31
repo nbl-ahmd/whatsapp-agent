@@ -7,10 +7,13 @@ import {
   authorizeWhatsAppDelivery,
   getAiConfig,
   getCredentialSettings,
+  getInstagramConfig,
   getMetaConfig,
+  instagramWebhookSecrets,
   listWebhookVerifyTokens,
   updateCredentialSettings,
 } from "../src/services/settings/index.js";
+import { chatCompletion } from "../src/services/ai/provider.js";
 
 process.env.ENCRYPTION_KEY ??= "test-encryption-key";
 
@@ -165,6 +168,58 @@ test("only a managed organization may use the platform's keys", async (t) => {
   assert.equal((await getAiConfig({ organizationId: managed.id })).apiKey, "platform-ai");
 });
 
+test("AI included means the platform's AI, never its Meta or Instagram keys", async (t) => {
+  platformKeys(t);
+  const instagram = { ...env.instagram };
+  Object.assign(env.instagram, { appId: "1", appSecret: "platform-ig", configId: "2" });
+  t.after(() => Object.assign(env.instagram, instagram));
+  const { id: organizationId } = await createTenant("ai-included", "ai_included");
+
+  const meta = await getMetaConfig({ organizationId });
+  assert.deepEqual([meta.accessToken, meta.appSecret, meta.verifyToken], [null, null, null]);
+  assert.equal((await getInstagramConfig({ organizationId })).configured, false);
+  assert.deepEqual(await instagramWebhookSecrets({ organizationId }), []);
+  assert.equal((await getCredentialSettings({ organizationId })).accountType, "ai_included");
+
+  // Nor may a delivery signed by the platform's app speak for its number.
+  const account = await prisma.whatsAppAccount.create({ data: { organizationId, name: "own" } });
+  const phoneNumberId = `ai-included-${suffix}`;
+  await prisma.whatsAppPhoneNumber.create({
+    data: { organizationId, whatsappAccountId: account.id, phoneNumberId, displayPhoneNumber: "+15550102", status: "CONNECTED" },
+  });
+  env.isProduction = true;
+  const rawBody = Buffer.from("{}");
+  const delivery = await authorizeWhatsAppDelivery({
+    rawBody,
+    signature: sign(rawBody, "platform-secret"),
+    phoneNumberIds: [phoneNumberId],
+  });
+  assert.equal(delivery.ok, false);
+});
+
+test("the platform's key only runs the platform's model, whatever was chosen before", async (t) => {
+  platformKeys(t);
+  env.ai.model = "platform-model";
+  const { id: organizationId } = await createTenant("stale-model", "ai_included");
+  await updateCredentialSettings({ organizationId, data: { ai: { provider: "mock", model: "gpt-expensive" } } });
+
+  const config = await getAiConfig({ organizationId });
+  assert.deepEqual([config.provider, config.model, config.ready], ["openai", "platform-model", true]);
+  let asked;
+  const fetchImpl = async (_url, { body }) => {
+    asked = JSON.parse(body).model;
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+  };
+  await chatCompletion({ messages: [], model: "gpt-expensive", config, fetchImpl });
+  assert.equal(asked, "platform-model");
+
+  // Its own key brings its own choice back.
+  await updateCredentialSettings({ organizationId, data: { ai: { provider: "openai", apiKey: "own" } } });
+  const own = await getAiConfig({ organizationId });
+  assert.deepEqual([own.apiKey, own.model, own.modelFixed], ["own", "gpt-expensive", false]);
+  assert.equal(own.baseUrl, "https://api.openai.com/v1");
+});
+
 test("the platform's keys are never sent to an address a tenant chose", async (t) => {
   platformKeys(t);
   const managed = await createTenant("redirect", "managed");
@@ -233,4 +288,15 @@ test("a signature speaks only for the numbers of whoever holds the secret", asyn
   assert.equal(mixed.ok, true);
   assert.deepEqual([...mixed.untrusted], [numbers.victim]);
   assert.equal((await deliver([numbers.victim])).ok, false);
+});
+
+test("a Google key with no model chosen uses the one that works with free keys", async () => {
+  const organization = await createTenant("free-gemini");
+  const save = (ai) => updateCredentialSettings({ organizationId: organization.id, data: { ai } });
+  const model = async () => (await getAiConfig({ organizationId: organization.id })).model;
+  await save({ provider: "openai", apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" });
+  assert.equal(await model(), "gemini-3.5-flash-lite");
+  // A paid key can use a bigger one.
+  await save({ model: "gemini-helium" });
+  assert.equal(await model(), "gemini-helium");
 });

@@ -174,8 +174,9 @@ function previewFor(normalized) {
  * A submitted Flow is raised only as FLOW_COMPLETED. Raising it as an ordinary
  * message too would let the AI and a workflow both answer the same submission.
  */
-function flowOrMessageEvent({ flowResponse, text }) {
-  if (!flowResponse) return { type: EVENT_TYPE.MESSAGE_RECEIVED, text };
+function flowOrMessageEvent({ flowResponse, text, media }) {
+  // Words under a photo count as much as words on their own.
+  if (!flowResponse) return { type: EVENT_TYPE.MESSAGE_RECEIVED, text: text ?? media?.caption ?? null };
   return {
     type: EVENT_TYPE.FLOW_COMPLETED,
     // Workflows that listen for FLOW_COMPLETED act on the submitted values.
@@ -185,6 +186,9 @@ function flowOrMessageEvent({ flowResponse, text }) {
 }
 
 export async function processInboundMessage({ phoneNumber, message, contacts }) {
+  // A 👍 on something we said is not a message, so nobody has to answer it.
+  if (message.type === "reaction") return null;
+
   const organizationId = phoneNumber.organizationId;
 
   const normalized = normalizeInboundMessage({

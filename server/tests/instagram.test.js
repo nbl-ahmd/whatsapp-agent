@@ -347,7 +347,7 @@ test("a medical comment goes to a person, not to the rule's message", async (t) 
   await processInboundEvent(job.payload);
 
   assert.equal(texts.length, 1);
-  assert.match(texts[0], /medical/i);
+  assert.match(texts[0], /health questions/);
   const conversation = await prisma.conversation.findFirst({ where: { organizationId: org.id } });
   assert.equal(conversation.mode, "human");
   assert.match(conversation.lastMessagePreview, /^Medical comment: What dose/);

@@ -1,18 +1,20 @@
-import { assertWithinPlan } from "../plans/index.js";
+import { assertCredits, chargeAnswer, hasCredits } from "../billing/credits.js";
+import { assertWithinPlan, isSwitchedOff } from "../plans/index.js";
 import { CONVERSATION_MODE } from "../../lib/constants.js";
 import { recordAudit } from "../../lib/audit.js";
-import { ForbiddenError } from "../../lib/errors.js";
+import { ExternalServiceError, ForbiddenError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { describeNow } from "../../lib/timezone.js";
 import { extractFlowResponse } from "../webhooks/normalize.js";
 import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
-import { sendToConversation } from "../messages/outbound.js";
+import { keepTyping, sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
 import { executeTool, getTool } from "../tools/registry.js";
 import { chatCompletion } from "./provider.js";
 import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
-import { isMedicalQuestion, MEDICAL_REPLY, MEDICAL_RULE } from "./medical.js";
+import { isMedicalMessage, MEDICAL_REPLY, MEDICAL_RULE, wordsOf } from "./medical.js";
+import { LOOKED_AT } from "./look.js";
 import { env } from "../../config/env.js";
 import { getChannelSwitches } from "../channels/index.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
@@ -33,7 +35,25 @@ const HISTORY_LIMIT = 12;
 const CALL_CHARS = 6000;
 // Checking, booking and showing something takes several tool calls in a row.
 const MAX_STEPS = 6;
-const HANDOFF_REPLY = "I've passed this to our team. A person will reply to you here.";
+// Well inside the time the queue gives a job, so nobody else starts it again.
+const MAX_ANSWER_MS = 150_000;
+const WRITE_NOW = "[Note from the system, not the customer] The tools are done. Write your reply to the customer now.";
+// Said last, so it wins over older agent instructions that announce a hand-over.
+const HANDOFF_RULE =
+  "When a person is needed, call handoff_to_human and write nothing. Never tell the customer that you are passing them on, that the team was informed or that someone will reply: a colleague simply answers in this chat. If someone sincerely asks whether you are an AI, say yes.";
+const FILES_RULE =
+  "Photos and files the customer sends are described to you in square brackets. Answer as someone who has seen them, without mentioning a description. A picture never proves a payment: do not confirm it, call handoff_to_human so a person can check the account.";
+const NEWS_FIRST =
+  "[Note from the system, not the customer] A colleague will take over after this. Tell the customer only what you have just done for them. Do not mention the colleague.";
+// After these the customer is waiting to hear that it worked.
+const NEWS = new Set(["create_booking", "change_booking", "cancel_booking"]);
+
+/** Tools after which the customer has heard from us, or will. */
+const endsTurn = (call) => !call.failed && ["send_whatsapp_message", "handoff_to_human"].includes(call.name);
+
+/** Models write **bold**; WhatsApp uses single stars and Instagram has no bold. */
+export const plainBold = (text, channel) =>
+  String(text ?? "").replace(/\*\*(\S(?:.*?\S)?)\*\*/g, channel === "instagram" ? "$1" : "*$1*");
 
 /** The organization's active agent, or null when the team turned AI off. */
 export async function getActiveAgent({ organizationId }) {
@@ -70,7 +90,7 @@ function recentCustomerWords(history) {
   return history
     .filter((message) => message.direction === "inbound")
     .slice(-3)
-    .map((message) => message.text ?? "")
+    .map((message) => [wordsOf(message), message.media?.description?.slice(0, 300)].filter(Boolean).join(" "))
     .join(" ");
 }
 
@@ -90,7 +110,21 @@ export async function buildSystemContent({ agent, organization, contact, convers
   const bookable = agent.tools?.some((tool) => tool.isActive && tool.name === "check_availability")
     ? describeBookings(organization)
     : "";
-  return [prompt, knowledge, bookable, today, MEDICAL_RULE].filter(Boolean).join("\n\n");
+  const files = history.some((message) => message.media?.description) ? FILES_RULE : "";
+  return [prompt, knowledge, bookable, today, files, MEDICAL_RULE, HANDOFF_RULE].filter(Boolean).join("\n\n");
+}
+
+/** A photo or file as the model reads it: what it shows, and the words under it. */
+function describeFile(message) {
+  const { description, filename } = message.media ?? {};
+  const kind = { image: "Photo", document: "Document", video: "Video", sticker: "Sticker" }[message.type];
+  const name = filename ? ` "${filename}"` : "";
+  const note = description
+    ? `[${kind}${name} from the customer. It shows: ${description}]`
+    : message.type === "sticker"
+      ? "[Sticker]"
+      : `[${kind}${name} that you could not open. If it matters, ask kindly what it shows.]`;
+  return [note, wordsOf(message)].filter(Boolean).join(" ");
 }
 
 /** A stored message as the model reads it. */
@@ -110,6 +144,7 @@ export function contentOf(message) {
     const { name, address, latitude, longitude } = message.location ?? {};
     return `[Location pin] ${[name, address, `${latitude}, ${longitude}`].filter(Boolean).join(", ")}`;
   }
+  if (message.direction === "inbound" && LOOKED_AT.includes(message.type)) return describeFile(message);
   if (message.type !== "audio" || message.direction !== "inbound") {
     return message.text ?? `[${message.type} message]`;
   }
@@ -173,6 +208,12 @@ export async function handOffMedical({
   replyKey = null,
   silent = false,
 }) {
+  // A photo and the question after it can both land here. Only one may answer.
+  const { count } = await prisma.conversation.updateMany({
+    where: { id: conversation.id, organizationId, mode: CONVERSATION_MODE.AI },
+    data: { mode: CONVERSATION_MODE.HUMAN },
+  });
+  if (!count) return { skipped: "medical-handoff", handedOff: true };
   await executeTool({
     name: "handoff_to_human",
     args: { reason: "Medical question" },
@@ -205,6 +246,39 @@ export async function handOffMedical({
   return { replied: true, text: MEDICAL_REPLY, toolCalls: [], messageId: message.id };
 }
 
+/** No credits left: a person takes over. */
+async function handOffWithoutCredits({ organizationId, conversation, agent }) {
+  await setConversationMode({
+    organizationId,
+    conversationId: conversation.id,
+    mode: CONVERSATION_MODE.HUMAN,
+    reason: "Your AI credits are used up",
+  });
+  await recordAudit({
+    organizationId,
+    actorType: "ai",
+    action: "ai.no_credits",
+    entityType: "Conversation",
+    entityId: conversation.id,
+    metadata: { agent: agent.name, handedOff: true },
+  });
+  return { skipped: "no-credits", handedOff: true };
+}
+
+/**
+ * Several photos, or a photo and then a question, deserve one answer. The job of
+ * the newest message gives it, so a photo without words leaves it to that one.
+ */
+async function followedByMore({ conversationId, history, triggerMessageId }) {
+  const trigger = history.find((message) => message.id === triggerMessageId);
+  if (!trigger || !LOOKED_AT.includes(trigger.type) || wordsOf(trigger)) return false;
+  const newer = await prisma.message.findFirst({
+    where: { conversationId, direction: "inbound", createdAt: { gt: trigger.createdAt } },
+    select: { id: true },
+  });
+  return Boolean(newer);
+}
+
 async function isSimulated(conversation) {
   if (!conversation.phoneNumberId) return false;
   const number = await prisma.whatsAppPhoneNumber.findUnique({
@@ -221,7 +295,20 @@ async function isSimulated(conversation) {
  * registered tool. If anything fails we hand the conversation to a human rather
  * than leaving the customer without a reply.
  */
-export async function runAgentForConversation({ organizationId, conversationId, triggerMessageId = null }) {
+export async function runAgentForConversation(args) {
+  // On our key, credits decide how much the AI may answer. The message limit on
+  // top of that would stop credits a business has paid for.
+  const { modelFixed } = await getAiConfig({ organizationId: args.organizationId });
+  const typing = { stop: async () => {} };
+  const answer = () => answerConversation({ ...args, typing });
+  try {
+    return await (modelFixed ? withoutMessageLimit(answer) : answer());
+  } finally {
+    await typing.stop();
+  }
+}
+
+async function answerConversation({ organizationId, conversationId, triggerMessageId = null, typing }) {
   const conversation = await getConversation({ organizationId, conversationId });
   if (!conversation) return { skipped: "conversation-not-found" };
   if (conversation.mode !== CONVERSATION_MODE.AI) return { skipped: "not-ai-mode" };
@@ -230,7 +317,13 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     getActiveAgent({ organizationId }),
     getChannelSwitches({ organizationId, channel: conversation.channel }),
   ]);
-  const off = !switches.ai ? "ai-off-for-channel" : !agent ? "no-active-agent" : null;
+  const off = (await isSwitchedOff(organizationId, "ai"))
+    ? "switched-off-by-operator"
+    : !switches.ai
+      ? "ai-off-for-channel"
+      : !agent
+        ? "no-active-agent"
+        : null;
 
   const replyKey = triggerMessageId ? `ai:${triggerMessageId}` : null;
   if (replyKey) {
@@ -254,7 +347,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     (message, index) =>
       message.direction === "inbound" && (index > lastReply || message.id === triggerMessageId),
   );
-  if (unanswered.some((message) => isMedicalQuestion(message.text))) {
+  if (unanswered.some((message) => isMedicalMessage(message))) {
     return handOffMedical({
       organizationId,
       conversation,
@@ -269,8 +362,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   if (!aiConfig.ready && env.isProduction && !(await isSimulated(conversation))) {
     return { skipped: "ai-not-configured" };
   }
+  if (triggerMessageId && (await followedByMore({ conversationId, history, triggerMessageId }))) {
+    return { skipped: "newer-message" };
+  }
   // Don't pay for an answer the plan will not let us send.
-  await assertWithinPlan(organizationId, "monthlyMessages");
+  if (!aiConfig.modelFixed) await assertWithinPlan(organizationId, "monthlyMessages");
+  if (!(await hasCredits({ organizationId, config: aiConfig }))) {
+    return handOffWithoutCredits({ organizationId, conversation, agent });
+  }
 
   const enabledTools = enabledToolsFor({ agent, organization, channel: conversation.channel, activeCategories });
   // Tap-to-answer buttons are harmless and make replies easier to act on.
@@ -287,7 +386,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
   }));
 
   const trigger = unanswered.at(-1);
-  const spoken = willSpeak({ conversation, trigger, switches, config: aiConfig });
+  const spoken =
+    willSpeak({ conversation, trigger, switches, config: aiConfig }) &&
+    !(await isSwitchedOff(organizationId, "voice"));
   const instructions = await buildSystemContent({ agent, organization, contact, conversation, history });
   const messages = [
     { role: "system", content: spoken ? `${instructions}\n\n${SPOKEN_STYLE}` : instructions },
@@ -308,18 +409,26 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     replyKey,
   };
 
+  // Everything that could keep the AI from answering is behind us.
+  typing.stop = keepTyping({ organizationId, conversation });
+
   // Permission levels are shared by many tools, so also require the exact name.
   const offered = new Set(enabledTools.map((tool) => tool.name));
   const toolCalls = [];
   let finalText = "";
   let choices = [];
+  let nudged = false;
+  let wantsPerson = false;
+  const giveUpAt = Date.now() + MAX_ANSWER_MS;
 
-  for (let step = 0; step < MAX_STEPS; step += 1) {
+  // Asking again for a blank reply gets a turn of its own.
+  for (let step = 0; step < MAX_STEPS + (nudged ? 1 : 0); step += 1) {
+    if (Date.now() > giveUpAt) throw new ExternalServiceError("The AI took too long to answer");
     const completion = await chatCompletion({
       messages: toProviderMessages(messages),
       tools: toolDefinitions,
       // The last turn must be words, or the customer would hear nothing.
-      toolChoice: step === MAX_STEPS - 1 ? "none" : "auto",
+      toolChoice: nudged || wantsPerson || step >= MAX_STEPS - 1 ? "none" : "auto",
       model: agent.model,
       temperature: agent.temperature ?? undefined,
       maxTokens: agent.maxTokens ?? undefined,
@@ -328,7 +437,12 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 
     if (!completion.toolCalls?.length) {
       finalText = completion.text ?? "";
-      break;
+      // Small models sometimes go blank after a tool. Ask once more.
+      if (finalText || nudged || !toolCalls.length || (!wantsPerson && toolCalls.some(endsTurn))) break;
+      nudged = true;
+      logger.warn("AI wrote a blank reply; asking again", { conversationId, finishReason: completion.finishReason });
+      messages.push({ role: "user", content: WRITE_NOW });
+      continue;
     }
 
     messages.push({ role: "assistant", content: completion.text ?? "", toolCalls: completion.toolCalls });
@@ -361,6 +475,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
         content: JSON.stringify(result).slice(0, 4000),
       });
     }
+
+    // A person answers from here, so the AI says nothing more. Only news of a
+    // booking it has just made or changed must still reach the customer.
+    if (toolCalls.some((call) => call.name === "handoff_to_human" && !call.failed)) {
+      if (!toolCalls.some((call) => NEWS.has(call.name) && !call.failed)) break;
+      wantsPerson = true;
+      messages.push({ role: "user", content: NEWS_FIRST });
+    }
   }
 
   const spokeByTool = toolCalls.some((call) => call.name === "send_whatsapp_message" && !call.failed);
@@ -370,8 +492,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     throw new Error("The AI used its tools but wrote no answer");
   }
 
-  // Never leave someone wondering whether they were heard.
-  if (!finalText && handedOff && !spokeByTool) finalText = HANDOFF_REPLY;
+  finalText = plainBold(finalText, conversation.channel);
 
   // Buttons the AI asked for need a written message. Speaking takes a while, so
   // it happens before the check below.
@@ -381,10 +502,11 @@ export async function runAgentForConversation({ organizationId, conversationId, 
       : null;
 
   // A human may have taken over while the agent was thinking. When the agent
-  // handed off itself, the customer still needs to hear that it did.
+  // handed off itself, whatever it wrote is news the customer needs.
   const fresh = await getConversation({ organizationId, conversationId });
   const maySend = fresh?.mode === CONVERSATION_MODE.AI || handedOff;
 
+  await typing.stop();
   let sentMessage = null;
   if (finalText && maySend) {
     const reply = {
@@ -397,7 +519,9 @@ export async function runAgentForConversation({ organizationId, conversationId, 
         ? []
         : choices.length
           ? choices
-          : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
+          : toolCalls.length && !GREETING.test(trigger?.text ?? "")
+            ? [] // The reply is about something specific by now.
+            : openingChoicesFor({ agent, history, triggerText: trigger?.text }),
       idempotencyKey: replyKey,
     };
     if (voice?.media) {
@@ -412,6 +536,14 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     }
     if (!sentMessage) ({ message: sentMessage } = await sendToConversation(reply));
   }
+  // The customer has their answer, so a problem here must not reach them.
+  if (sentMessage || spokeByTool) {
+    await chargeAnswer({
+      organizationId,
+      config: aiConfig,
+      key: triggerMessageId ? `answer:${triggerMessageId}` : null,
+    }).catch((error) => logger.error("Could not charge an AI credit", { conversationId, error: error.message }));
+  }
 
   await recordAudit({
     organizationId,
@@ -422,7 +554,7 @@ export async function runAgentForConversation({ organizationId, conversationId, 
     metadata: {
       agent: agent.name,
       provider: agent.provider,
-      model: agent.model,
+      model: (!aiConfig.modelFixed && agent.model) || aiConfig.model,
       triggerMessageId,
       replied: Boolean(sentMessage),
       spoken: sentMessage?.type === "audio",
@@ -441,23 +573,28 @@ export async function runAgentForConversation({ organizationId, conversationId, 
 }
 
 /**
- * Entry point used by workers: answer, but never let an AI failure leave the
- * customer hanging.
+ * Entry point used by workers: answer, and when the AI fails put a person on the
+ * chat, who is alerted in the app.
  */
 export async function handleInboundWithAgent({ organizationId, conversationId, messageId = null }) {
   try {
     return await runAgentForConversation({ organizationId, conversationId, triggerMessageId: messageId });
   } catch (error) {
+    // Someone may have taken over while the AI was failing; do not talk over them.
+    const before = await getConversation({ organizationId, conversationId }).catch(() => null);
     logger.error("AI agent failed; handing off to a human", {
       conversationId,
       error: error?.message,
     });
 
-    await setConversationMode({
-      organizationId,
-      conversationId,
-      mode: CONVERSATION_MODE.HUMAN,
-    }).catch(() => null);
+    if (before?.mode !== CONVERSATION_MODE.HUMAN) {
+      await setConversationMode({
+        organizationId,
+        conversationId,
+        mode: CONVERSATION_MODE.HUMAN,
+        reason: "The AI could not answer",
+      }).catch(() => null);
+    }
 
     await recordAudit({
       organizationId,
@@ -486,7 +623,11 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     ? await listConversationMessages({ organizationId, conversationId, take: HISTORY_LIMIT })
     : [];
 
+  const config = await getAiConfig({ organizationId });
+  await assertCredits({ organizationId, config });
   const completion = await chatCompletion({
+    // Someone is watching.
+    retrySlow: false,
     messages: [
       {
         role: "system",
@@ -505,8 +646,9 @@ export async function previewAgentReply({ organizationId, agentId, conversationI
     ],
     tools: [],
     model: agent.model,
-    config: await getAiConfig({ organizationId }),
+    config,
   });
+  await chargeAnswer({ organizationId, config });
 
   return { text: completion.text, provider: completion.provider, steps: history.length };
 }

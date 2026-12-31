@@ -4,20 +4,25 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ChevronsUpDown,
   CircleHelp,
   Compass,
   LifeBuoy,
+  ListChecks,
   LogOut,
   MessageCircle,
   Search,
   Settings as SettingsIcon,
   UserRound,
 } from "lucide-react";
-import { NAV_GROUPS, NAV_ITEMS, SUB_PAGES } from "@/config/navigation";
+import { NAV_GROUPS, NAV_ITEMS, OPERATOR_GROUP, PHONE_TABS, SUB_PAGES } from "@/config/navigation";
 import { OPERATOR } from "@/config/operator";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
+import { startPush } from "@/lib/push";
+import { useWaiting } from "@/lib/useWaiting";
+import { usePaymentsWaiting } from "@/lib/usePaymentsWaiting";
 import { Notifications, attentionItems } from "@/components/Notifications";
 import { Tour } from "@/components/onboarding/Tour";
 import { VerifyEmailNotice } from "@/components/VerifyEmailNotice";
@@ -97,7 +102,6 @@ export default function AppShell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, organization, signOut } = useAuth();
-  const [overview, setOverview] = useState(null);
   const [channels, setChannels] = useState(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
@@ -105,10 +109,6 @@ export default function AppShell({ children }) {
 
   useEffect(() => {
     let active = true;
-    api
-      .get("/api/dashboard")
-      .then((data) => active && setOverview(data))
-      .catch(() => {});
     api
       .get("/api/channels")
       .then((data) => active && setChannels(data))
@@ -129,10 +129,26 @@ export default function AppShell({ children }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // Notifications on this device, and opening the chat of one that was tapped.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    startPush(user.id);
+    const onMessage = ({ data }) => {
+      if (data?.type === "open" && /^\/(?!\/)/.test(data.path)) router.push(data.path);
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, [user?.id, router]);
+
   // Show a new business around once. Anyone already set up is left alone.
   const tourKey = user?.id ? `tour:${user.id}` : null;
   useEffect(() => {
     if (!tourKey || localStorage.getItem(tourKey)) return undefined;
+    // The setup guide is a first look of its own, and offers the tour itself.
+    if (window.location.pathname === "/setup") {
+      localStorage.setItem(tourKey, "seen");
+      return undefined;
+    }
     let active = true;
     api
       .get("/api/organizations/onboarding")
@@ -145,13 +161,24 @@ export default function AppShell({ children }) {
     };
   }, [tourKey]);
 
+  useEffect(() => {
+    const start = () => setTourOpen(true);
+    window.addEventListener("start-tour", start);
+    return () => window.removeEventListener("start-tour", start);
+  }, []);
+
   const closeTour = () => {
     if (tourKey) localStorage.setItem(tourKey, "seen");
     setTourOpen(false);
   };
 
+  const navGroups = user?.isOperator ? [...NAV_GROUPS, OPERATOR_GROUP] : NAV_GROUPS;
   const isCurrent = (href) => pathname === href || pathname.startsWith(`${href}/`);
-  const unread = overview?.conversations?.unread ?? 0;
+  const paymentsWaiting = usePaymentsWaiting();
+  const waiting = useWaiting();
+  const badges = { unread: waiting.unread ?? 0, payments: paymentsWaiting };
+
+  const tab = PHONE_TABS.find((item) => item.href === pathname);
 
   const health = (() => {
     if (!channels) return { tone: "idle", text: "Checking channels" };
@@ -195,7 +222,7 @@ export default function AppShell({ children }) {
                     <MessageCircle className="size-4" />
                   </span>
                   <span className="grid min-w-0 flex-1 leading-tight">
-                    <span className="truncate text-sm font-semibold">WhatsApp Agent</span>
+                    <span className="truncate text-sm font-semibold">Relura</span>
                     <span className="truncate text-xs text-muted-foreground">
                       {organization?.name ?? "Operator desk"}
                     </span>
@@ -207,7 +234,7 @@ export default function AppShell({ children }) {
         </SidebarHeader>
 
         <SidebarContent>
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <SidebarGroup key={group.label}>
               <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
               <SidebarGroupContent>
@@ -223,9 +250,9 @@ export default function AppShell({ children }) {
                             <span>{item.label}</span>
                           </Link>
                         </SidebarMenuButton>
-                        {item.badge === "unread" && unread > 0 ? (
+                        {badges[item.badge] > 0 ? (
                           <SidebarMenuBadge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-                            {unread}
+                            {badges[item.badge]}
                           </SidebarMenuBadge>
                         ) : null}
                       </SidebarMenuItem>
@@ -281,9 +308,26 @@ export default function AppShell({ children }) {
       </Sidebar>
 
       <SidebarInset id="desk" className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-sm md:px-4">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 h-5" />
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-sm max-md:box-content max-md:border-0 max-md:pt-[env(safe-area-inset-top)] md:px-4">
+          <SidebarTrigger className="-ml-1 max-md:hidden" />
+          <Separator orientation="vertical" className="mr-1 h-5 max-md:hidden" />
+
+          {/* An installed app has no browser buttons, so pages behind a tab bring their own way back. */}
+          {tab ? (
+            <span className="min-w-0 truncate pl-1 text-xl font-bold tracking-tight md:hidden">
+              {tab.href === "/inbox" ? <h1>Chats</h1> : (organization?.name ?? "Relura")}
+            </span>
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              className="md:hidden"
+              aria-label="Back"
+              onClick={() => (window.history.length > 1 ? router.back() : router.push("/more"))}
+            >
+              <ArrowLeft className="size-5" />
+            </Button>
+          )}
 
           <button
             type="button"
@@ -312,11 +356,11 @@ export default function AppShell({ children }) {
               {health.text}
             </span>
 
-            <Notifications channels={channels} />
+            <Notifications channels={channels} waiting={waiting} paymentsWaiting={paymentsWaiting} />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Help">
+                <Button variant="ghost" size="icon" className="max-md:hidden" aria-label="Help">
                   <CircleHelp />
                 </Button>
               </DropdownMenuTrigger>
@@ -331,6 +375,12 @@ export default function AppShell({ children }) {
                   setTourOpen(true);
                 }}
               >
+                {organization?.accountType === "managed" ? null : (
+                  <DropdownMenuItem onSelect={() => go("/setup")}>
+                    <ListChecks />
+                    Setup guide
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={() => {
                     tourWanted.current = true;
@@ -350,7 +400,7 @@ export default function AppShell({ children }) {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account">
+                <Button variant="ghost" size="icon" className="rounded-full max-md:hidden" aria-label="Account">
                   <PersonAvatar name={user?.name} className="size-8" />
                 </Button>
               </DropdownMenuTrigger>
@@ -373,18 +423,56 @@ export default function AppShell({ children }) {
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+        <div className="flex flex-1 flex-col gap-5 p-4 max-md:pt-2 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))] md:p-6">
           <VerifyEmailNotice />
           {children}
         </div>
       </SidebarInset>
+
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden [@media(max-height:450px)]:hidden"
+      >
+        <ul className="mx-auto flex max-w-lg">
+          {PHONE_TABS.map(({ href, label, icon: Icon, badge, tour }) => {
+            // Everything without a tab of its own is found under More.
+            const current = href === "/more" ? !PHONE_TABS.some((item) => item.href !== href && isCurrent(item.href)) : isCurrent(href);
+            return (
+              <li key={href} className="flex-1">
+                <Link
+                  href={href}
+                  data-tour={tour}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex h-15 flex-col items-center justify-center gap-1 text-xs ${
+                    current ? "font-semibold text-foreground" : "font-medium text-muted-foreground"
+                  }`}
+                >
+                  <span
+                    className={`relative grid h-7 w-14 place-items-center rounded-full ${
+                      current ? "bg-primary/12 text-primary" : ""
+                    }`}
+                  >
+                    <Icon className="size-5" />
+                    {badges[badge] > 0 ? (
+                      <span className="absolute -top-1 left-8 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground tabular-nums">
+                        {badges[badge] > 99 ? "99+" : badges[badge]}
+                      </span>
+                    ) : null}
+                  </span>
+                  {label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
 
       <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
         <CommandInput placeholder="Jump to a page…" />
         <CommandList>
           <CommandEmpty>No matching page.</CommandEmpty>
           <CommandGroup heading="Pages">
-            {[...NAV_ITEMS, ...SUB_PAGES].map((item) => {
+            {[...NAV_ITEMS, ...(user?.isOperator ? OPERATOR_GROUP.items : []), ...SUB_PAGES].map((item) => {
               const Icon = item.icon;
               return (
                 <CommandItem key={item.href} value={item.label} onSelect={() => go(item.href)}>

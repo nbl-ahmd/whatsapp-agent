@@ -1,5 +1,6 @@
 import { env } from "../../config/env.js";
 import { ExternalServiceError } from "../../lib/errors.js";
+import { unreachable } from "../../lib/unreachable.js";
 
 /**
  * Low-level Meta Graph API client. This is the only place that knows about
@@ -8,6 +9,23 @@ import { ExternalServiceError } from "../../lib/errors.js";
  */
 
 const DEFAULT_TIMEOUT_MS = 15000;
+
+/** Meta's most common refusals during setup, with what to do. The rest keep Meta's own words. */
+export function plainGraphError(error, status) {
+  if (error?.code === 190) {
+    return `Meta no longer accepts this access token. Make a new one in Meta and save it under Connection. Meta said: ${error.message}`;
+  }
+  if (error?.code === 100 && error.error_subcode === 33) {
+    return `Meta did not find that ID, or your access token may not use it. Check the ID, and that the token is from the same business. Meta said: ${error.message}`;
+  }
+  if (error?.code === 10 || (error?.code >= 200 && error?.code < 300)) {
+    return `Your access token is missing a permission. Meta said: ${error.message}`;
+  }
+  if (status >= 500 || [1, 2].includes(error?.code)) {
+    return `Meta has a problem right now. Try again in a few minutes.${error?.message ? ` Meta said: ${error.message}` : ""}`;
+  }
+  return error?.message || `Meta refused the request (${status}).`;
+}
 
 export function buildGraphUrl(path, baseUrl, version) {
   // Pagination links returned by Graph are absolute; use them unchanged.
@@ -61,6 +79,7 @@ export async function callGraphApi(path, options = {}) {
   }
 
   let response;
+  let text;
   try {
     response = await fetchImpl(buildGraphUrl(path, baseUrl, version), {
       method,
@@ -68,13 +87,11 @@ export async function callGraphApi(path, options = {}) {
       body: requestBody,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    text = await response.text();
   } catch (error) {
-    throw new ExternalServiceError(`Graph API request failed: ${error.message}`, {
-      path,
-    });
+    throw unreachable("Meta", error, method);
   }
 
-  const text = await response.text();
   let data;
   try {
     data = text ? JSON.parse(text) : {};
@@ -85,7 +102,7 @@ export async function callGraphApi(path, options = {}) {
   if (!response.ok) {
     const graphError = data?.error;
     throw new ExternalServiceError(
-      graphError?.message || `Graph API request failed with status ${response.status}`,
+      plainGraphError(graphError, response.status),
       { status: response.status, path, error: graphError },
     );
   }

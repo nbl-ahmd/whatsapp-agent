@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/ui";
  * A write-only value. The API reports only whether something is stored, so a
  * blank field always means "keep what is there".
  */
-export function SecretField({ id, label, hint, stored, value, onChange, disabled, onClear, action }) {
+export function SecretField({ id, label, hint, stored, value, onChange, disabled, onClear, action, warning }) {
   return (
     <div className="space-y-1.5">
       <div className="flex min-h-5.5 items-center justify-between gap-2">
@@ -38,7 +38,13 @@ export function SecretField({ id, label, hint, stored, value, onChange, disabled
         />
         {action}
       </div>
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      {warning ? (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+          {warning}
+        </p>
+      ) : hint ? (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
   );
 }

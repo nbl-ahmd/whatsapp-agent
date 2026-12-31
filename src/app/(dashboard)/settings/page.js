@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { formatDateTime, titleCase } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
+import { InstallApp, NotificationSwitch } from "@/components/DeviceAlerts";
+import { Switch } from "@/components/ui/switch";
+import { ACCOUNT_TYPE_NAMES } from "@/config/accountTypes";
 
 function TimeZone({ saved, isAdmin, reload }) {
   const [draft, setDraft] = useState(null);
@@ -70,18 +72,62 @@ function TimeZone({ saved, isAdmin, reload }) {
   );
 }
 
-function AccountType({ onboarding, isAdmin, reload }) {
+function WaitingEmails({ on, available, isAdmin, reload }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const managed = onboarding.accountType === "managed";
-  const requested = onboarding.managedRequestedAt;
 
-  async function join() {
+  async function flip(next) {
     setBusy(true);
     setError(null);
     try {
-      await api.post("/api/organizations/managed-request", {});
-      toast.success("You are on the list");
+      await api.patch("/api/organizations", { waitingEmails: next });
+      toast.success(next ? "Switched on" : "Switched off");
+      reload();
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SectionCard title="Email alerts" contentClassName="space-y-3">
+      <ErrorAlert error={error} />
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label htmlFor="waiting-emails">Email us when a customer is waiting</Label>
+          <p id="waiting-emails-hint" className="mt-1 text-sm text-muted-foreground">
+            If the AI passes a chat to your team and nobody replies within 5 minutes, everyone on your team gets one
+            email. It has the customer&apos;s name, the reason and a link to the chat, not their messages.
+          </p>
+        </div>
+        <Switch
+          id="waiting-emails"
+          aria-describedby="waiting-emails-hint"
+          checked={on}
+          disabled={!isAdmin || busy}
+          onCheckedChange={flip}
+        />
+      </div>
+      {available ? null : (
+        <p className="text-sm text-amber-700 dark:text-amber-300">
+          Email is not set up on this server yet, so no emails are sent for now.
+        </p>
+      )}
+    </SectionCard>
+  );
+}
+
+function AccountType({ onboarding, isAdmin, reload }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function ask(path, message) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(path, {});
+      toast.success(message);
       reload();
     } catch (caught) {
       setError(caught);
@@ -92,88 +138,82 @@ function AccountType({ onboarding, isAdmin, reload }) {
 
   const options = [
     {
-      name: "Your own keys",
-      current: !managed,
-      body: "You bring your Meta app and AI key. You pay Meta and your AI provider directly.",
+      type: "byok",
+      name: ACCOUNT_TYPE_NAMES.byok,
+      body: "You connect your own Meta and AI accounts, and pay each of them directly.",
     },
     {
-      name: "Managed",
-      current: managed,
-      body: "We handle the Meta app and the AI for you. You connect your number and start. Meta still charges you for messages.",
+      type: "ai_included",
+      name: ACCOUNT_TYPE_NAMES.ai_included,
+      body: "You connect your own Meta account and pay Meta directly. The AI comes with your account.",
+      note: "Needs our approval",
+      requestedAt: onboarding.aiRequestedAt,
+      requested: "Asked for on",
+      action: "Ask for this",
+      ask: () => ask("/api/organizations/ai-request", "Request sent"),
+    },
+    {
+      type: "managed",
+      name: ACCOUNT_TYPE_NAMES.managed,
+      body: "We do the setup and include the AI. You connect your number and start. Meta still charges you for messages.",
+      note: "Opening later",
+      requestedAt: onboarding.managedRequestedAt,
+      requested: "On the list since",
+      action: "Join the waiting list",
+      ask: () => ask("/api/organizations/managed-request", "You are on the list"),
     },
   ];
 
   return (
     <SectionCard title="Account type" contentClassName="space-y-3">
       <ErrorAlert error={error} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {options.map((option) => (
-          <div
-            key={option.name}
-            className={`flex flex-col gap-2 rounded-lg border p-4 ${option.current ? "border-primary" : ""}`}
-          >
-            <p className="flex items-center gap-2 text-sm font-medium">
-              {option.name}
-              {option.current ? (
-                <StatusBadge tone="indigo">
-                  <Check className="size-3" />
-                  Current
-                </StatusBadge>
-              ) : option.name === "Managed" ? (
-                <StatusBadge>Opening later</StatusBadge>
+      <div className="grid gap-3 md:grid-cols-3">
+        {options.map((option, index) => {
+          const current = option.type === onboarding.accountType;
+          // Only offer what adds to what the account already has.
+          const offered = option.ask && index > options.findIndex(({ type }) => type === onboarding.accountType);
+          return (
+            <div
+              key={option.type}
+              className={`flex flex-col gap-2 rounded-lg border p-4 ${current ? "border-primary" : ""}`}
+            >
+              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {option.name}
+                {current ? (
+                  <StatusBadge tone="indigo">
+                    <Check className="size-3" />
+                    Current
+                  </StatusBadge>
+                ) : offered ? (
+                  <StatusBadge>{option.note}</StatusBadge>
+                ) : null}
+              </p>
+              <p className="text-sm text-muted-foreground">{option.body}</p>
+              {current && option.type !== "managed" ? (
+                <Button size="sm" variant="outline" className="mt-auto w-fit" asChild>
+                  <Link href="/setup">Open the setup guide</Link>
+                </Button>
               ) : null}
-            </p>
-            <p className="text-sm text-muted-foreground">{option.body}</p>
-            {option.name === "Managed" && !managed ? (
-              requested ? (
+              {offered && option.requestedAt ? (
                 <p className="mt-auto text-sm text-emerald-700 dark:text-emerald-300">
-                  On the list since {formatDateTime(requested)}
+                  {option.requested} {formatDateTime(option.requestedAt)}
                 </p>
-              ) : (
+              ) : null}
+              {offered && !option.requestedAt ? (
                 <Button
                   size="sm"
                   variant="outline"
                   className="mt-auto w-fit"
                   disabled={!isAdmin || busy}
-                  onClick={join}
+                  onClick={option.ask}
                 >
-                  {busy ? <Loader2 className="animate-spin" /> : null}
-                  Join the waiting list
+                  {option.action}
                 </Button>
-              )
-            ) : null}
-          </div>
-        ))}
-      </div>
-    </SectionCard>
-  );
-}
-
-function Usage({ usage }) {
-  return (
-    <SectionCard title="Plan and usage" description={`${titleCase(usage?.plan ?? "trial")} plan`}>
-      <dl className="space-y-4 text-sm">
-        {(usage?.items ?? []).map((item) => {
-          const full = item.limit !== null && item.used >= item.limit;
-          return (
-            <div key={item.key} className="space-y-1.5">
-              <div className="flex justify-between gap-4">
-                <dt className="first-letter:uppercase">{item.label}</dt>
-                <dd className={`tabular-nums ${full ? "font-medium text-rose-700 dark:text-rose-300" : "text-muted-foreground"}`}>
-                  {item.used.toLocaleString()}
-                  {item.limit === null ? "" : ` of ${item.limit.toLocaleString()}`}
-                </dd>
-              </div>
-              {item.limit === null ? null : (
-                <Progress
-                  aria-label={item.label}
-                  value={Math.min(100, (item.used / Math.max(1, item.limit)) * 100)}
-                />
-              )}
+              ) : null}
             </div>
           );
         })}
-      </dl>
+      </div>
     </SectionCard>
   );
 }
@@ -231,8 +271,17 @@ export default function BusinessSettingsPage() {
         isAdmin={isAdmin}
         reload={organization.reload}
       />
+      <SectionCard title="This device" contentClassName="space-y-5">
+        <NotificationSwitch />
+        <InstallApp />
+      </SectionCard>
+      <WaitingEmails
+        on={organization.data.organization.settings?.waitingEmails === true}
+        available={organization.data.emailEnabled}
+        isAdmin={isAdmin}
+        reload={organization.reload}
+      />
       <AccountType onboarding={onboarding.data} isAdmin={isAdmin} reload={onboarding.reload} />
-      <Usage usage={organization.data.usage} />
       <p className="text-sm text-muted-foreground">
         Looking for connections? They are on the{" "}
         <Link href="/whatsapp/connection" className="font-medium text-primary hover:underline">

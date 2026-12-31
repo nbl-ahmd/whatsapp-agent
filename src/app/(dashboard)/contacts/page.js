@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Plus, RefreshCw, Search, Tag as TagIcon, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Loader2, MessageCircle, Plus, RefreshCw, Search, Tag as TagIcon, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { ReminderCard } from "@/components/contacts/ReminderCard";
 import { useResource } from "@/lib/useResource";
@@ -47,6 +48,17 @@ const STEP = 100;
 const MOST = 1000; // the API returns no more than this in one go
 
 export default function ContactsPage() {
+  return (
+    <Suspense>
+      <Contacts />
+    </Suspense>
+  );
+}
+
+function Contacts() {
+  // On a phone the record is a screen of its own, which Back closes.
+  const linkedId = useSearchParams().get("contact");
+  const recordOpen = Boolean(linkedId);
   const [search, setSearch] = useState("");
   const [tagFilter, setTagFilter] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -64,12 +76,19 @@ export default function ContactsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  /** On a phone the record sits below the whole list, so go to it. */
+  /** On a tablet the record sits below the whole list, so go to it. */
   function open(contactId) {
     setSelectedId(contactId);
-    if (window.matchMedia("(max-width: 1279px)").matches) {
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      window.history.pushState({ over: true }, "", `/contacts?contact=${contactId}`);
+    } else if (window.matchMedia("(max-width: 1279px)").matches) {
       requestAnimationFrame(() => record.current?.scrollIntoView({ block: "start" }));
     }
+  }
+
+  function close() {
+    if (window.history.state?.over) window.history.back();
+    else window.history.replaceState(null, "", "/contacts");
   }
 
   const query = useMemo(() => {
@@ -84,7 +103,7 @@ export default function ContactsPage() {
   const tags = useResource("/api/contacts/tags");
   const contacts = list.data?.contacts ?? [];
 
-  const activeId = selectedId ?? contacts[0]?.id ?? null;
+  const activeId = selectedId ?? linkedId ?? contacts[0]?.id ?? null;
 
   useEffect(() => {
     if (!activeId) return undefined;
@@ -319,7 +338,28 @@ export default function ContactsPage() {
           ) : null}
         </Card>
 
-        <div ref={record} className="scroll-mt-18 space-y-5">
+        <div
+          ref={record}
+          className={`scroll-mt-18 space-y-5 ${
+            recordOpen
+              ? "max-md:fixed max-md:inset-0 max-md:z-40 max-md:overflow-y-auto max-md:overscroll-contain max-md:bg-background max-md:p-4 max-md:pt-[calc(env(safe-area-inset-top)+0.5rem)] max-md:pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+              : "max-md:hidden"
+          }`}
+        >
+          <div className="-ml-2 flex items-center gap-1 md:hidden">
+            <Button variant="ghost" size="icon-lg" aria-label="Back to contacts" onClick={close}>
+              <ArrowLeft className="size-5" />
+            </Button>
+            <span className="text-base font-semibold">Contact</span>
+            {detail?.id === activeId && detail?.conversations?.[0] ? (
+              <Button asChild size="sm" className="ml-auto">
+                <Link href={`/inbox?chat=${detail.conversations[0].id}`}>
+                  <MessageCircle />
+                  Message
+                </Link>
+              </Button>
+            ) : null}
+          </div>
           {!detail || detail.id !== activeId ? (
             <SectionCard title="Record">
               <p className="text-sm text-muted-foreground">Choose a contact to edit the record.</p>

@@ -1,9 +1,9 @@
 import { Check } from "lucide-react";
 
 /** One numbered step of a connection guide. Finished steps fold away but can be reopened. */
-export function SetupStep({ number, title, done, optional, children }) {
+export function SetupStep({ number, title, done, optional, open = !done, children }) {
   return (
-    <details open={!done} className="group border-b last:border-b-0">
+    <details open={open} className="group border-b last:border-b-0">
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
         <span
           className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${

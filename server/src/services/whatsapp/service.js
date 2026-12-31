@@ -30,6 +30,23 @@ export async function sendText({ phoneNumberId, accessToken, to, text, previewUr
   return { externalMessageId: extractMessageId(response), response };
 }
 
+/**
+ * Blue ticks on a customer's message and every one before it, and "typing…" for
+ * up to 25 seconds or until we send. WhatsApp offers businesses no "recording…".
+ */
+export function markRead({ phoneNumberId, accessToken, messageId, typing = false, ...options }) {
+  return metaClient.sendMessage(
+    phoneNumberId,
+    {
+      messaging_product: "whatsapp",
+      status: "read",
+      message_id: messageId,
+      ...(typing ? { typing_indicator: { type: "text" } } : {}),
+    },
+    { ...options, accessToken },
+  );
+}
+
 export async function sendImage({ phoneNumberId, accessToken, to, link, id, caption, ...options }) {
   const image = id ? { id } : { link };
   if (caption) image.caption = caption;

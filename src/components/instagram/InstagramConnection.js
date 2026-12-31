@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { weSetUp } from "@/config/accountTypes";
 import { api } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { CopyField } from "@/components/CopyField";
 import { SecretField } from "@/components/SecretField";
+import { HowTo } from "@/components/setup/HowTo";
+import { FullStepsToggle, WeDoThisNote } from "@/components/setup/WeDoThis";
 import { SetupStep } from "@/components/SetupStep";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -28,16 +31,19 @@ export function InstagramConnection() {
   const { isAdmin } = useAuth();
   const accounts = useResource("/api/instagram/accounts");
   const settings = useResource("/api/settings");
+  const onboarding = useResource("/api/organizations/onboarding");
+  const [technical, setTechnical] = useState(false);
   const [app, setApp] = useState({});
   const [newToken, setNewToken] = useState("");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
   if (accounts.error || settings.error) return <ErrorAlert error={accounts.error ?? settings.error} />;
-  if (!accounts.data || !settings.data) return <LoadingRows rows={4} />;
+  if (!accounts.data || !settings.data || (!onboarding.data && !onboarding.error)) return <LoadingRows rows={4} />;
 
   const { instagram, accountType } = settings.data;
   const managed = accountType === "managed";
+  const assisted = weSetUp(onboarding.data);
   const { configured, redirectUri, callbackUrl } = accounts.data;
   const list = accounts.data.accounts;
   const connected = list.some((account) => account.status === "connected");
@@ -143,7 +149,21 @@ export function InstagramConnection() {
         </SectionCard>
       ) : null}
 
-      {managed ? null : (
+      {assisted && !technical ? (
+        <WeDoThisNote
+          title={connected ? "We look after the connection" : "We connect Instagram for you"}
+          body={
+            connected
+              ? "Want to change something? Tell us, and we do it with you."
+              : "Tell us if you want Instagram too. You need a Business or Creator account, which is free."
+          }
+        >
+          {configured && !connected ? connectButton : null}
+        </WeDoThisNote>
+      ) : null}
+      {assisted ? <FullStepsToggle open={technical} onToggle={() => setTechnical(!technical)} /> : null}
+
+      {managed || (assisted && !technical) ? null : (
         <SectionCard
           title="Connect with your own Meta app"
           description="You need a free Meta developer account and an Instagram Business or Creator account."
@@ -152,20 +172,10 @@ export function InstagramConnection() {
         >
           <div className="-mt-4">
             <SetupStep number={1} title="Set up your Meta app" done={Boolean(configured && instagram.stored.verifyToken)}>
-              <p className="text-sm text-muted-foreground">
-                At{" "}
-                <a
-                  href="https://developers.facebook.com/apps"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                >
-                  Meta for Developers <ExternalLink className="size-3" />
-                </a>
-                , create a business app and add Instagram and Facebook Login for Business. Then paste these into it.
-              </p>
+              <HowTo id="instagramAccount" />
+              <p className="text-sm text-muted-foreground">Your Meta app needs these three values from here.</p>
               <CopyField label="Redirect address" value={redirectUri} hint="Facebook Login for Business → Settings → Valid OAuth Redirect URIs" />
-              <CopyField label="Callback URL" value={callbackUrl} hint="Webhooks → Instagram. Switch on the messages and comments fields." />
+              <CopyField label="Callback URL" value={callbackUrl} hint="Webhook settings for Instagram" />
               {newToken ? (
                 <CopyField label="Verify token" value={newToken} hint="Copy it now. It is saved here but not shown again." />
               ) : (
@@ -187,9 +197,11 @@ export function InstagramConnection() {
                   {instagram.stored.verifyToken ? <StatusBadge tone="green">Saved</StatusBadge> : null}
                 </div>
               )}
+              <HowTo id="instagramApp" />
             </SetupStep>
 
             <SetupStep number={2} title="Paste your app's details" done={configured}>
+              <HowTo id="instagramConfig" />
               <form className="space-y-4" onSubmit={saveApp}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   {[
@@ -238,6 +250,7 @@ export function InstagramConnection() {
                 Set the app to Live in Meta, or messages do not arrive. For comments, Meta also asks for Advanced
                 Access, which needs its App Review. Start with direct messages.
               </p>
+              <HowTo id="publish" />
               {connectButton}
               {configured ? null : (
                 <p className="text-xs text-muted-foreground">Finish step 2 first.</p>

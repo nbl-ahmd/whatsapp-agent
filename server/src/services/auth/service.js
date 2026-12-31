@@ -2,7 +2,7 @@ import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
-import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../../lib/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../../lib/errors.js";
 import { hashPassword, verifyPassword } from "../../lib/password.js";
 import { createToken } from "../../lib/tokens.js";
 import { asString } from "../../lib/validate.js";
@@ -62,6 +62,7 @@ export async function registerOrganization({
   email,
   password,
   wantsManaged = false,
+  wantsAi = false,
   req = null,
 }) {
   const orgName = asString(organizationName, "organizationName", { required: true, max: 120 });
@@ -79,8 +80,9 @@ export async function registerOrganization({
       name: orgName,
       slug,
       plan: "trial",
-      // A wish only: every new account starts on its own keys.
+      // Wishes only: every new account starts on its own keys.
       managedRequestedAt: wantsManaged === true ? new Date() : null,
+      settings: wantsAi === true ? { aiRequestedAt: new Date().toISOString() } : undefined,
       users: {
         create: {
           email: normalizedEmail,
@@ -153,6 +155,7 @@ function pickUser(user) {
     role: user.role,
     isActive: user.isActive,
     lastLoginAt: user.lastLoginAt,
+    isOperator: user.isOperator,
     // A reminder only: an unverified user can still work.
     needsEmailVerification: !user.emailVerifiedAt && emailEnabled(),
   };
@@ -189,7 +192,9 @@ export async function changePassword({ userId, organizationId, currentPassword, 
     data: { passwordHash: await hashPassword(newPassword ?? ""), sessionVersion: { increment: 1 } },
   });
 
-  // Every other session is signed out; this one goes on with a new token.
+  // Every other session is signed out; this one goes on with a new token. The same
+  // for notifications: this device adds itself again the next time the app opens.
+  await prisma.pushDevice.deleteMany({ where: { userId: user.id } });
   return {
     changed: true,
     token: createToken({ userId: user.id, organizationId, role: user.role, sessionVersion }),
@@ -249,6 +254,10 @@ export async function createTeamMember({ organizationId, name, email, password, 
 export async function updateTeamMember({ organizationId, userId, data, req = null }) {
   const user = await prisma.user.findFirst({ where: { id: userId, organizationId } });
   if (!user) throw new NotFoundError("Team member not found");
+  // Their login opens every business, so a teammate must not be able to take it.
+  if (user.isOperator && req?.auth?.userId !== user.id) {
+    throw new ForbiddenError("Only this person can change their own login");
+  }
 
   const role = data.role ?? undefined;
   if (role && !["OWNER", "ADMIN", "AGENT", "VIEWER"].includes(role)) {

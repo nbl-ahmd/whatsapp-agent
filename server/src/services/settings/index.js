@@ -15,18 +15,21 @@ import { verifySignature } from "../webhooks/verify.js";
  * to a client: the API only reports whether a value is stored and where the
  * effective value came from ("settings", "env" or "none").
  *
- * Environment variables hold the platform's own keys. Only a "managed"
- * organization may use them: anyone can sign up, so falling back for everyone
- * would run strangers on the operator's Meta token and AI account.
+ * Environment variables hold the platform's own keys. Anyone can sign up, so
+ * using them for everyone would run strangers on the operator's Meta token and
+ * AI account. Only the operator grants them: "managed" gets both, and
+ * "ai_included" gets the AI but always brings its own Meta app.
  */
 
-export const ACCOUNT_TYPE = Object.freeze({ BYOK: "byok", MANAGED: "managed" });
+export const ACCOUNT_TYPE = Object.freeze({ BYOK: "byok", AI_INCLUDED: "ai_included", MANAGED: "managed" });
 
 export const AI_PROVIDERS = Object.freeze(["mock", "openai"]);
 
 const DEFAULT_GRAPH_URL = "https://graph.facebook.com";
 const DEFAULT_AI_URL = "https://api.openai.com/v1";
-const DEFAULT_AI_MODEL = "gpt-4o-mini";
+const DEFAULT_AI_MODEL = "gpt-6-luna";
+// Works with free Google keys as well as paid ones.
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const NO_KEYS = Object.freeze({});
 
 const META_SECRET_FIELDS = ["metaAppSecret", "metaVerifyToken", "metaAccessToken"];
@@ -82,26 +85,33 @@ function buildMetaConfig(row, managed) {
   };
 }
 
-function buildAiConfig(row, managed) {
-  const platform = managed ? env.ai : NO_KEYS;
+function buildAiConfig(row, included) {
   const storedKey = row?.aiApiKey ? safeDecrypt(row.aiApiKey, "aiApiKey") : null;
+  // A tenant's own key never goes to the platform's address either.
+  const platform = included && !storedKey ? env.ai : NO_KEYS;
   const apiKey = storedKey || platform.apiKey || null;
-  const provider = row?.aiProvider || platform.provider || (apiKey ? "openai" : "mock");
-  // The platform's key only ever goes to the platform's address.
+  // The platform's key only ever goes to the platform's address, and with the
+  // platform's model: a tenant's leftover choice could fail there or cost more.
   const usesPlatformKey = !storedKey && Boolean(apiKey);
+  const own = usesPlatformKey ? null : row;
+  const baseUrl = own?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL;
+  const defaultModel = baseUrl.includes("generativelanguage.googleapis.com") ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL;
+  const provider = own?.aiProvider || platform.provider || (apiKey ? "openai" : "mock");
 
   return {
     provider,
     apiKey,
     /** False means a real customer must not get an AI reply yet. */
     ready: provider === "openai" && Boolean(apiKey),
-    baseUrl: usesPlatformKey ? env.ai.baseUrl : row?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL,
-    model: row?.aiModel || platform.model || DEFAULT_AI_MODEL,
+    baseUrl,
+    model: own?.aiModel || platform.model || defaultModel,
+    /** True means an agent's own model choice is ignored. */
+    modelFixed: usesPlatformKey,
     source: {
-      provider: row?.aiProvider ? "settings" : "env",
+      provider: own?.aiProvider ? "settings" : "env",
       apiKey: source(storedKey, platform.apiKey),
-      baseUrl: row?.aiBaseUrl ? "settings" : "env",
-      model: row?.aiModel ? "settings" : "env",
+      baseUrl: own?.aiBaseUrl ? "settings" : "env",
+      model: own?.aiModel ? "settings" : "env",
     },
     stored: {
       provider: Boolean(row?.aiProvider),
@@ -134,9 +144,13 @@ async function getRow(organizationId) {
     where: { id: organizationId },
     select: { accountType: true, credentialSettings: true },
   });
+  const accountType = organization?.accountType ?? ACCOUNT_TYPE.BYOK;
+  const managed = accountType === ACCOUNT_TYPE.MANAGED;
   return {
     row: organization?.credentialSettings ?? null,
-    managed: organization?.accountType === ACCOUNT_TYPE.MANAGED,
+    accountType,
+    managed,
+    aiIncluded: managed || accountType === ACCOUNT_TYPE.AI_INCLUDED,
   };
 }
 
@@ -146,10 +160,11 @@ export async function getMetaConfig({ organizationId }) {
   return buildMetaConfig(row, managed);
 }
 
-/** Effective AI configuration: the organization's own, or the platform's when managed. */
+/** Effective AI configuration: the organization's own, or the platform's when it is included. */
 export async function getAiConfig({ organizationId }) {
-  const { row, managed } = await getRow(organizationId);
-  return buildAiConfig(row, managed);
+  const { row, aiIncluded } = await getRow(organizationId);
+  // The business is named so that what our key costs can be written down.
+  return { ...buildAiConfig(row, aiIncluded), organizationId };
 }
 
 /** The Meta app this organization connects Instagram through. */
@@ -160,13 +175,13 @@ export async function getInstagramConfig({ organizationId }) {
 
 /** Safe representation for the Settings page: flags and non-secrets only. */
 export async function getCredentialSettings({ organizationId }) {
-  const { row, managed } = await getRow(organizationId);
+  const { row, accountType, managed, aiIncluded } = await getRow(organizationId);
   const meta = buildMetaConfig(row, managed);
-  const ai = buildAiConfig(row, managed);
+  const ai = buildAiConfig(row, aiIncluded);
   const instagram = buildInstagramConfig(row, managed);
 
   return {
-    accountType: managed ? ACCOUNT_TYPE.MANAGED : ACCOUNT_TYPE.BYOK,
+    accountType,
     instagram: {
       configured: instagram.configured,
       source: instagram.source,

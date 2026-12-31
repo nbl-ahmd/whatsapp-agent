@@ -10,7 +10,8 @@ export async function deleteOrganizationData({ organizationId }) {
   return prisma.$transaction(async (tx) => {
     const where = { organizationId };
     const webhookEvents = await tx.webhookEvent.deleteMany({ where });
-    const auditLogs = await tx.auditLog.deleteMany({ where });
+    // What the operator did for this business is logged without it, by its id.
+    const auditLogs = await tx.auditLog.deleteMany({ where: { OR: [where, { entityId: organizationId }] } });
     await tx.organization.delete({ where: { id: organizationId } });
     return { webhookEvents: webhookEvents.count, auditLogs: auditLogs.count };
   });

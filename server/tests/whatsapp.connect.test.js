@@ -179,10 +179,14 @@ test("diagnostics reports the Meta checks without leaking the token", async (t) 
     phoneNumberId: numbers.PN_ONE.id,
   });
 
-  const report = await runWhatsAppDiagnostics({
+  const run = () => runWhatsAppDiagnostics({ organizationId: organization.id, phoneNumberId: number.id });
+  // Without the app secret every incoming message is refused, so this is not "ok".
+  assert.equal((await run()).ok, false);
+  await updateCredentialSettings({
     organizationId: organization.id,
-    phoneNumberId: number.id,
+    data: { meta: { appSecret: "diagnostics-app-secret" } },
   });
+  const report = await run();
   const byId = Object.fromEntries(report.checks.map((entry) => [entry.id, entry]));
 
   assert.equal(report.ok, true);

@@ -1,5 +1,7 @@
 import { ExternalServiceError } from "../../lib/errors.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
+import { recordAiUsage } from "../billing/usage.js";
+import { thinksFirst } from "./provider.js";
 
 /**
  * Speech to text, kept apart from the rest of the app like the chat provider.
@@ -10,7 +12,7 @@ import { assertPublicUrl } from "../../lib/publicUrl.js";
 
 const TIMEOUT_MS = 60_000;
 const NO_SPEECH = "NO_SPEECH";
-const GOOGLE_HOST = "generativelanguage.googleapis.com";
+export const GOOGLE_HOST = "generativelanguage.googleapis.com";
 const MODELS = { "api.openai.com": "gpt-transcribe", "api.groq.com": "whisper-large-v3-turbo" };
 
 const INSTRUCTION =
@@ -31,28 +33,41 @@ async function readJson(response) {
   return data;
 }
 
-async function withGoogle({ audio, type, model, apiKey }) {
+/** Ask a Gemini model about one file: a recording, a picture, a document. */
+export async function askGoogle({ instruction, ask, data: file, type, model, config, kind }) {
   const name = encodeURIComponent(model.replace(/^models\//, ""));
   const response = await fetch(`https://${GOOGLE_HOST}/v1beta/models/${name}:generateContent`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: INSTRUCTION }] },
+      systemInstruction: { parts: [{ text: instruction }] },
       contents: [
         {
           role: "user",
           parts: [
-            { text: "Write down this voice message." },
-            { inlineData: { mimeType: type, data: audio.toString("base64") } },
+            { text: ask },
+            { inlineData: { mimeType: type, data: file.toString("base64") } },
           ],
         },
       ],
-      generationConfig: { temperature: 0 },
+      generationConfig: {
+        temperature: 0,
+        // Writing down what is there needs no long thought. Gemini 2 has no such setting.
+        ...(thinksFirst(model) && !/gemini-2/.test(model) ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+      },
     }),
     redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const data = await readJson(response);
+  const usage = data?.usageMetadata;
+  await recordAiUsage({
+    config,
+    kind,
+    model,
+    inputTokens: usage?.promptTokenCount,
+    outputTokens: usage && (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+  });
   return (data?.candidates?.[0]?.content?.parts ?? [])
     .filter((part) => !part.thought)
     .map((part) => part.text ?? "")
@@ -85,7 +100,15 @@ export async function transcribe({ audio, contentType, model, config }) {
 
   const text =
     host === GOOGLE_HOST
-      ? await withGoogle({ audio, type, model: model || config.model, apiKey: config.apiKey })
+      ? await askGoogle({
+          instruction: INSTRUCTION,
+          ask: "Write down this voice message.",
+          data: audio,
+          type,
+          model: (!config.modelFixed && model) || config.model,
+          config,
+          kind: "hear",
+        })
       : await withOpenAi({ audio, type, host, baseUrl: config.baseUrl, apiKey: config.apiKey });
   const words = String(text ?? "").trim();
   return words && !words.includes(NO_SPEECH) ? words : null;

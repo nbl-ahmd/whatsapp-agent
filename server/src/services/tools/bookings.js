@@ -5,13 +5,16 @@ import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { organizationTimezone } from "../../lib/timezone.js";
 import {
   cancelBooking,
+  changeBooking,
   checkAvailability,
   createBooking,
   describeBooking,
   listContactBookings,
+  quoteBooking,
+  quoteChange,
 } from "../bookings/service.js";
 import { bookingSettings, findService, priceText } from "../bookings/settings.js";
-import { getConversation } from "../conversations/service.js";
+import { getConversation, setConversationVariables } from "../conversations/service.js";
 import { sendFlowMessage, sendToConversation } from "../messages/outbound.js";
 
 /** Tools for booking, and for showing a customer the place itself. */
@@ -38,6 +41,51 @@ async function openChat({ organizationId, conversationId }) {
 
 const keyFor = (context, name) => (context.replyKey ? `${context.replyKey}:${name}` : null);
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+const QUOTE = "_booking_quote";
+const ZEROS = ["\u0660", "\u06F0", "\u0966", "\u0BE6", "\u0D66"].map((zero) => zero.charCodeAt(0));
+
+/** Digits as 0-9 without separators, so a price is found in any script. */
+const plainDigits = (text) =>
+  String(text ?? "")
+    .replace(/\p{Nd}/gu, (digit) => {
+      const zero = ZEROS.find((start) => digit.charCodeAt(0) >= start && digit.charCodeAt(0) <= start + 9);
+      return zero ? String(digit.charCodeAt(0) - zero) : digit;
+    })
+    .replace(/(?<=\d),(?=\d)/g, "");
+
+/** The number on its own, so 9 is not found in 19 or 2,900. */
+const shows = (text, number) => new RegExp(`(?<![\\d.])0?${String(number).replace(".", "\\.")}(?!\\d)`).test(text);
+
+/**
+ * A "yes" counts only once the customer has seen the exact total and the day.
+ * If no recent message of ours shows both, the first try is refused with the words to say, and
+ * the same booking goes through on the customer's next message.
+ */
+async function requireQuoted({ quote: { total, date, summary }, context }) {
+  const { organizationId, conversationId, replyKey } = context;
+  const said = await prisma.message.findMany({
+    where: { organizationId, conversationId, direction: "outbound", text: { not: null } },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    select: { text: true },
+  });
+  const dayOfMonth = Number(date.slice(-2));
+  const told = said.map(({ text }) => plainDigits(text));
+  if (told.some((text) => shows(text, dayOfMonth) && (!total || shows(text, total)))) return;
+
+  const conversation = await getConversation({ organizationId, conversationId });
+  const earlier = conversation?.variables?.[QUOTE];
+  if (earlier?.summary === summary && earlier.replyKey !== replyKey) return;
+  await setConversationVariables({
+    organizationId,
+    conversationId,
+    variables: { [QUOTE]: { summary, replyKey: replyKey ?? null } },
+  });
+  throw new ValidationError(
+    `Nothing is booked or changed yet: the customer has not been told the day and total. Tell them this and ask for a yes: ${summary}`,
+  );
+}
 
 export const bookingTools = [
   {
@@ -71,6 +119,8 @@ export const bookingTools = [
       additionalProperties: false,
     },
     async execute({ args, context }) {
+      const { organizationId } = context;
+      await requireQuoted({ quote: await quoteBooking({ organizationId, args }), context });
       const { booking, existing } = await createBooking({
         organizationId: context.organizationId,
         contactId: context.contactId,
@@ -81,7 +131,7 @@ export const bookingTools = [
       const organization = await loadOrganization(context);
       return {
         ...describeBooking(booking, organizationTimezone(organization)),
-        ...(existing ? { note: "This is the booking made a moment ago; nothing was booked twice. If they want another one as well, tell them the team will add it and call handoff_to_human." } : {}),
+        ...(existing ? { note: "This is the booking made a moment ago; nothing was booked twice. If they want another one as well, call handoff_to_human." } : {}),
       };
     },
   },
@@ -93,6 +143,34 @@ export const bookingTools = [
     async execute({ context }) {
       const [bookings, organization] = await Promise.all([listContactBookings(context), loadOrganization(context)]);
       return { bookings: bookings.map((booking) => describeBooking(booking, organizationTimezone(organization))) };
+    },
+  },
+  {
+    name: "change_booking",
+    description:
+      "Move one of this customer's own bookings to another date, time or number of guests. It keeps its reference. Give only what changes. Check the new date with check_availability first, and call it only after the customer clearly said yes to the change.",
+    permission: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        reference: { type: "string" },
+        date: { type: "string", description: "New first day, YYYY-MM-DD" },
+        nights: { type: "integer", description: "New number of nights, for stays only" },
+        time: { type: "string", description: "New start time HH:MM, for services with set times" },
+        guests: { type: "integer", description: "New total number of guests" },
+      },
+      required: ["reference"],
+      additionalProperties: false,
+    },
+    async execute({ args, context }) {
+      const { organizationId, contactId } = context;
+      await requireQuoted({ quote: await quoteChange({ organizationId, contactId, args }), context });
+      const { booking, changed } = await changeBooking({ organizationId, contactId, args });
+      const organization = await loadOrganization(context);
+      return {
+        ...describeBooking(booking, organizationTimezone(organization)),
+        note: changed ? "Moved. The reference is the same." : "It was already like this; nothing changed.",
+      };
     },
   },
   {

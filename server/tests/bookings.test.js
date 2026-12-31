@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { prisma } from "../src/db/prisma.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { zonedInstant } from "../src/lib/timezone.js";
-import { contentOf, runAgentForConversation } from "../src/services/ai/agent.js";
+import { contentOf, handleInboundWithAgent, plainBold, runAgentForConversation } from "../src/services/ai/agent.js";
 import {
   cancelBooking,
+  changeBooking,
   checkAvailability,
   confirmBooking,
   createBooking,
@@ -19,6 +20,7 @@ import {
   updateBookingSettings,
   validateBookingSettings,
 } from "../src/services/bookings/settings.js";
+import { listWaiting } from "../src/services/conversations/service.js";
 import { tokenize, scoreDoc } from "../src/services/knowledge/index.js";
 import { normalizeChoices, sendToConversation } from "../src/services/messages/outbound.js";
 import { executeTool } from "../src/services/tools/index.js";
@@ -225,6 +227,7 @@ test("with booking off the AI is given none of its tools or facts", () => {
   assert.equal(describeBookings({ settings: null }), "");
   assert.deepEqual([...unavailableBookingTools(null, "whatsapp")].sort(), [
     "cancel_booking",
+    "change_booking",
     "check_availability",
     "create_booking",
     "list_my_bookings",
@@ -275,6 +278,7 @@ test("the AI checks, books and answers a filled-in form in one turn", async (t) 
   const { organizationId, contact, conversation, say } = await setUp(t);
   await addAgent(organizationId, ["check_availability", "create_booking"]);
   const args = { service: "Garden Cottage", date: day(5), guests: 2 };
+  await say({ direction: "outbound", text: `Garden Cottage is ₹5,000 for one night from ${Number(day(5).slice(-2))}.` });
   const message = await say({
     type: "flow",
     interactive: { nfm_reply: { name: "flow", response_json: JSON.stringify({ date: args.date, guests: 2 }) } },
@@ -301,6 +305,63 @@ test("the AI checks, books and answers a filled-in form in one turn", async (t) 
   assert.match(offered.find(({ name }) => name === "check_availability").description, /See what is free/);
 });
 
+test("nothing is booked until the customer has been told the total", async (t) => {
+  const { organizationId, contact, conversation, say } = await setUp(t);
+  const book = (replyKey, args = {}) =>
+    executeTool({
+      name: "create_booking",
+      args: { service: "Sunset Cruise", date: day(5), time: "17:00", guests: 2, ...args },
+      context: { organizationId, contactId: contact.id, conversationId: conversation.id, replyKey },
+      permissions: ["write"],
+    });
+  await say({ direction: "outbound", text: "Would you like a Sunset Cruise? It is ₹800 each, or 11,600 for all." });
+  await assert.rejects(book("ai:1"), /booked or changed yet.*1,600/);
+  await assert.rejects(book("ai:1"), /booked or changed yet/);
+  await assert.rejects(book("ai:2", { guests: 3 }), /booked or changed yet.*2,400/);
+  assert.equal(await prisma.booking.count({ where: { organizationId } }), 0);
+
+  // Said in Malayalam digits.
+  await say({ direction: "outbound", text: `${Number(day(5).slice(-2))}-ന് ആകെ ₹൧,൬൦൦. ബുക്ക് ചെയ്യട്ടെ?` });
+  assert.ok((await book("ai:3")).reference);
+
+  // A total spoken only in words still goes through on the next message.
+  await assert.rejects(book("ai:4", { guests: 4, time: "07:00", date: day(6) }), /booked or changed yet/);
+  await say({ direction: "outbound", text: "Three thousand two hundred in total, shall I?" });
+  assert.ok((await book("ai:5", { guests: 4, time: "07:00", date: day(6) })).reference);
+});
+
+test("a move at the same price, and a free table, still need the day to be said", async (t) => {
+  const { organizationId, contact, conversation, say } = await setUp(t, {
+    ...SETTINGS,
+    services: [
+      ...SETTINGS.services,
+      { name: "Dinner", kind: "slot", price: 0, capacity: 4, maxGuests: 6, times: ["19:00"] },
+    ],
+  });
+  const context = (replyKey) => ({ organizationId, contactId: contact.id, conversationId: conversation.id, replyKey });
+  const run = (name, replyKey, args) => executeTool({ name, args, context: context(replyKey), permissions: ["write"] });
+  const { booking } = await createBooking({
+    organizationId,
+    contactId: contact.id,
+    args: { service: "Garden Cottage", date: day(5), guests: 2 },
+  });
+  await say({ direction: "outbound", text: "Booked. The total is ₹5,000." });
+  const move = { reference: booking.reference, date: day(12) };
+  await assert.rejects(run("change_booking", "ai:1", move), /booked or changed yet/);
+  assert.equal((await run("change_booking", "ai:2", move)).reference, booking.reference);
+  assert.match((await run("change_booking", "ai:3", move)).note, /nothing changed/);
+
+  const dinner = { service: "Dinner", date: day(7), time: "19:00", guests: 2 };
+  await assert.rejects(run("create_booking", "ai:4", dinner), /free to reserve/);
+  await say({ direction: "outbound", text: `Dinner on ${Number(day(7).slice(-2))} at 7 pm, free to reserve. Shall I?` });
+  assert.ok((await run("create_booking", "ai:5", dinner)).reference);
+});
+
+test("bold is written the way each app shows it", () => {
+  assert.equal(plainBold("Your reference is **KEJDF4**.", "whatsapp"), "Your reference is *KEJDF4*.");
+  assert.equal(plainBold("Your reference is **KEJDF4**.", "instagram"), "Your reference is KEJDF4.");
+});
+
 test("an AI that keeps calling tools is made to answer, and silence goes to a person", async (t) => {
   const { organizationId, conversation, say } = await setUp(t);
   await addAgent(organizationId, ["check_availability"]);
@@ -317,19 +378,111 @@ test("an AI that keeps calling tools is made to answer, and silence goes to a pe
   assert.deepEqual(choices, ["auto", "auto", "auto", "auto", "auto", "none"]);
 });
 
-test("a hand-off the AI leaves without words still tells the customer", async (t) => {
+test("a blank reply after a tool is asked for again, without the opening buttons", async (t) => {
   const { organizationId, conversation, say } = await setUp(t);
-  await addAgent(organizationId, []);
-  const message = await say({ text: "a wedding for 80 people" });
-  let turn = 0;
-  t.mock.method(globalThis, "fetch", async () => ((turn += 1) === 1 ? call("handoff_to_human") : words("")));
+  const agent = await addAgent(organizationId, ["check_availability"]);
+  await prisma.aIAgent.update({ where: { id: agent.id }, data: { settings: { openingChoices: ["Prices"] } } });
+  const message = await say({ text: "what is free?" });
+  const answers = [call("check_availability", { date: day(3) }), words(""), words("Two rooms are free.")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
   const result = await runAgentForConversation({
     organizationId,
     conversationId: conversation.id,
     triggerMessageId: message.id,
   });
-  assert.equal(result.replied, true);
-  assert.match(result.text, /passed this to our team/);
+  assert.equal(result.text, "Two rooms are free.");
+  const sent = await prisma.message.findUnique({ where: { id: result.messageId } });
+  assert.equal(sent.type, "text");
+});
+
+test("a blank on the very last step still gets another turn", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["check_availability"]);
+  const message = await say({ text: "what is free?" });
+  let turn = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    turn += 1;
+    return turn < 6 ? call("check_availability", { date: day(3) }) : words(turn === 6 ? "" : "Two rooms.");
+  });
+  const result = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.deepEqual([result.text, turn], ["Two rooms.", 7]);
+});
+
+test("a greeting keeps its opening buttons even when the AI looks something up", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  const agent = await addAgent(organizationId, ["get_contact"]);
+  await prisma.aIAgent.update({ where: { id: agent.id }, data: { settings: { openingChoices: ["Prices"] } } });
+  const message = await say({ text: "Hi" });
+  const answers = [call("get_contact"), words("Welcome!")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  const { messageId } = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.equal((await prisma.message.findUnique({ where: { id: messageId } })).type, "interactive");
+});
+
+test("when the AI breaks, the chat goes quietly to a person", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, []);
+  const message = await say({ text: "hello there" });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: { message: "bad" } }, { status: 400 }));
+  const run = () => handleInboundWithAgent({ organizationId, conversationId: conversation.id, messageId: message.id });
+  assert.equal((await run()).handedOff, true);
+  await run();
+  const sent = await prisma.message.findMany({ where: { organizationId, direction: "outbound" } });
+  assert.equal(sent.length, 0);
+  assert.equal((await prisma.conversation.findUnique({ where: { id: conversation.id } })).mode, "human");
+});
+
+test("moving a booking keeps its reference, checks space and does nothing twice", async (t) => {
+  const { organizationId, contact } = await setUp(t);
+  const mine = { organizationId, contactId: contact.id };
+  const stay = { service: "Garden Cottage", nights: 2, guests: 2 };
+  const { booking } = await createBooking({ ...mine, args: { ...stay, date: day(5) } });
+  await createBooking({ ...mine, args: { ...stay, date: day(10), guests: 4 } });
+  const move = (args) => changeBooking({ ...mine, args: { reference: booking.reference.toLowerCase(), ...args } });
+
+  // Its own nights do not stand in the way.
+  const moved = await move({ date: day(6) });
+  assert.equal(moved.booking.reference, booking.reference);
+  assert.equal(moved.changed, true);
+  assert.equal((await move({ date: day(6) })).changed, false);
+  await assert.rejects(move({ date: day(9) }), /Fully booked/);
+  const bigger = await move({ guests: 3, nights: 1 });
+  assert.deepEqual([bigger.booking.units, Number(bigger.booking.total)], [2, 10000]);
+  assert.equal(await prisma.booking.count({ where: { organizationId } }), 2);
+
+  const other = await prisma.contact.create({ data: { organizationId, waId: "15550019" } });
+  await assert.rejects(changeBooking({ ...mine, contactId: other.id, args: { reference: booking.reference } }), /not found/);
+
+  const cruise = await createBooking({ ...mine, args: { service: "Sunset Cruise", date: day(5), time: "17:00", guests: 6 } });
+  const early = await changeBooking({ ...mine, args: { reference: cruise.booking.reference, time: "07:00", guests: 5 } });
+  assert.deepEqual([early.booking.units, Number(early.booking.total)], [5, 4000]);
+});
+
+test("a hand-off is quiet, whatever the AI wrote, and waits for the team", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, []);
+  await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+  const message = await say({ text: "a wedding for 80 people" });
+  let turn = 0;
+  t.mock.method(globalThis, "fetch", async () => ((turn += 1) === 1 ? call("handoff_to_human", { reason: "Wedding" }) : words("I told the team.")));
+  const result = await runAgentForConversation({
+    organizationId,
+    conversationId: conversation.id,
+    triggerMessageId: message.id,
+  });
+  assert.deepEqual([result.replied, turn], [false, 1]);
+  assert.equal(await prisma.message.count({ where: { organizationId, direction: "outbound" } }), 0);
+  const { total, chats } = await listWaiting({ organizationId });
+  assert.deepEqual([total, chats[0].id, chats[0].reason], [1, conversation.id, "Wedding"]);
+
 });
 
 test("the booking form is sent when one is set up", async (t) => {
@@ -349,4 +502,20 @@ test("Malayalam words stay whole and match in their longer forms", () => {
   assert.ok(scoreDoc(doc, tokenize("മുറിയുടെ വാടക")) > 0);
   assert.ok(scoreDoc(doc, tokenize("cottages")) > 0);
   assert.equal(scoreDoc(doc, tokenize("pool")), 0);
+});
+
+test("a booking made just before stepping aside is still confirmed", async (t) => {
+  const { organizationId, conversation, say } = await setUp(t);
+  await addAgent(organizationId, ["create_booking"]);
+  const stay = { service: "Garden Cottage", date: day(4), nights: 1, guests: 2 };
+  const run = (message) =>
+    runAgentForConversation({ organizationId, conversationId: conversation.id, triggerMessageId: message.id });
+  // The first ask only quotes; booking needs a yes in a later message.
+  let answers = [call("create_booking", stay), words("5000. Shall I book it?")];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  await run(await say({ text: "Book the cottage" }));
+  answers = [call("create_booking", stay), call("handoff_to_human"), words("Your cottage is booked.")];
+  const result = await run(await say({ text: "Yes, and I need to talk to someone" }));
+  assert.deepEqual([result.replied, result.text], [true, "Your cottage is booked."]);
+  assert.equal((await prisma.conversation.findUnique({ where: { id: conversation.id } })).mode, "human");
 });

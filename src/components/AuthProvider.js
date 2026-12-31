@@ -23,6 +23,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { api, isTemporary } from "@/lib/api";
+import { keepPush, turnOffPush } from "@/lib/push";
 import { clearSession, readSession, subscribeSession, writeSession } from "@/lib/session";
 
 const AuthContext = createContext(null);
@@ -94,10 +95,10 @@ export function AuthProvider({ children }) {
     return result;
   }, []);
 
-  const register = useCallback(async ({ organizationName, name, email, password, wantsManaged }) => {
+  const register = useCallback(async ({ organizationName, name, email, password, wantsManaged, wantsAi }) => {
     const result = await api.post(
       "/api/auth/register",
-      { organizationName, name, email, password, wantsManaged },
+      { organizationName, name, email, password, wantsManaged, wantsAi },
       { auth: false },
     );
     writeSession({ token: result.token, user: result.user, organization: result.organization });
@@ -106,8 +107,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOut = useCallback(() => {
+    turnOffPush().catch(() => {});
     clearSession();
-    setVerification({ token: null, state: "idle" });
+    setVerification({ token: null, state: "left" });
   }, []);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
@@ -117,11 +119,13 @@ export function AuthProvider({ children }) {
     const session = readSession();
     flushSync(() => setVerification({ token: next, previous: session.token, state: "ok" }));
     writeSession({ ...session, token: next });
+    keepPush(session.user?.id);
   }, []);
 
   const value = useMemo(
     () => ({
       status,
+      choseSignOut: !token && verification.state === "left",
       user: session?.user ?? null,
       organization: session?.organization ?? null,
       isAdmin: ["OWNER", "ADMIN"].includes(session?.user?.role),
@@ -130,7 +134,7 @@ export function AuthProvider({ children }) {
       signOut,
       changePassword,
     }),
-    [status, session, signIn, register, signOut, changePassword],
+    [status, token, verification.state, session, signIn, register, signOut, changePassword],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

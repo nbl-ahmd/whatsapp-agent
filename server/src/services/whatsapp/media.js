@@ -1,3 +1,4 @@
+import { unreachable } from "../../lib/unreachable.js";
 import { Readable } from "node:stream";
 import { prisma } from "../../db/prisma.js";
 import { ExternalServiceError, NotFoundError, ValidationError } from "../../lib/errors.js";
@@ -106,7 +107,7 @@ export async function openMessageMedia({ organizationId, messageId, download = f
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
   } catch (error) {
-    throw new ExternalServiceError(`Could not download the media file: ${error.message}`);
+    throw unreachable("Meta", error);
   }
 
   if (!upstream.ok) {

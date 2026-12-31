@@ -4,6 +4,11 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // A new version has to reach installed apps at once.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+      },
+      {
         source: "/(.*)",
         headers: [
           // Nobody may show the app inside their own page and collect clicks.

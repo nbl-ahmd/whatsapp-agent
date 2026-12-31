@@ -16,7 +16,7 @@ export async function index(req, res) {
   const agents = await listAgents({ organizationId: req.auth.organizationId });
   const tools = await agentToolOptions({ organizationId: req.auth.organizationId });
   const ai = await getAiConfig({ organizationId: req.auth.organizationId });
-  return ok(res, { agents, tools, provider: ai.provider });
+  return ok(res, { agents, tools, provider: ai.provider, modelFixed: ai.modelFixed });
 }
 
 export async function show(req, res) {

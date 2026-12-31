@@ -60,16 +60,20 @@ unreachable. Use `/health/ready` for the platform health check.
 
 `PORT` is injected by Render. Do not set it. `HOST` defaults to `0.0.0.0`.
 
-### Account emails (optional)
+### Emails (optional)
 
-Password reset and email verification use [Resend](https://resend.com). Verify
-a domain there, then set both values. Without them the app runs, but both
-features are off.
+Password reset, email verification and alerts about waiting chats use
+[Resend](https://resend.com). Verify a domain there, then set both values.
+Without them the app runs, but these features are off.
+
+A waiting-chat alert goes to the active team when the AI handed a chat over and
+nobody replied within 5 minutes. It is off until a business switches it on in
+Settings.
 
 | Variable | Notes |
 | --- | --- |
 | `RESEND_API_KEY` | A key with sending access only |
-| `EMAIL_FROM` | A sender on the verified domain, e.g. `WhatsApp Agent <hello@example.com>` |
+| `EMAIL_FROM` | A sender on the verified domain, e.g. `Relura <hello@example.com>` |
 
 Links point at the first `FRONTEND_URL` without a wildcard.
 
@@ -86,14 +90,38 @@ npm run data:delete -- org business-slug
 
 The operator's name and contact address are in `src/config/operator.js`.
 
+### Admin: clients, plans, payments and AI credits
+
+People who run the service see **Admin** in the menu. It approves AI, changes
+plans, limits and switches, records payments and shows what the AI costs. Give
+the first person access with `DATABASE_URL` set, in `server`; they add others
+under **Admin → Plans and setup**.
+
+```bash
+npm run operator:set -- someone@example.com
+```
+
+Until there is a payment gateway, clients pay outside the app and report it under
+**Settings → Plan and payments**. It gives them nothing until someone approves it
+under **Admin → Payments to check**. Set the price of one AI credit first; without
+it only plans can be paid for.
+
+An operator can change every business, so use a login that no client shares.
+Payments are only written down there; nothing charges a card. One AI credit is
+one answer on the server's own AI key. Costs are estimates from
+`server/src/services/billing/prices.js`; update it when the AI model changes.
+
 ### WhatsApp / AI
 
 These can be set as environment variables, or per organization in
 **WhatsApp → Connection** and **Settings → AI provider** (encrypted in
-PostgreSQL). Environment values are only used by *managed* organizations. An
-organization that brings its own keys (`byok`, the default for every sign-up)
+PostgreSQL). Environment values are only used by organizations you allow: *managed*
+("Done for you") ones use all of them, *ai_included* ones ("AI included") only the AI key. An
+organization that brings its own keys (`byok`, "Do it yourself", the default for every sign-up)
 never falls back to them, so strangers cannot spend your credits. Change the
-type with `cd server && npm run account:set -- <slug> <byok|managed>`.
+type with `cd server && npm run account:set -- <slug> <byok|ai_included|managed>`.
+Without arguments it lists every business and who asked for what. On your AI key
+only `AI_MODEL` is used, whatever model the business or its agents had chosen.
 
 ```env
 WHATSAPP_VERIFY_TOKEN=
@@ -106,7 +134,7 @@ WHATSAPP_GRAPH_API_VERSION=v21.0
 AI_PROVIDER=openai
 AI_API_KEY=
 AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=gpt-4o-mini
+AI_MODEL=gpt-6-luna
 ```
 
 Optional:

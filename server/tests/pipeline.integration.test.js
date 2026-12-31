@@ -179,7 +179,7 @@ test(
     assert.equal(runs[0].status, "success");
     assert.deepEqual(
       runs[0].result.actions.map((action) => action.type),
-      ["handoff_human", "send_message"],
+      ["handoff_human"],
     );
   },
 );
@@ -216,7 +216,7 @@ test(
   },
 );
 
-test("the AI tells the customer when it hands the chat to a human", { skip: testProvider !== "mock" }, async () => {
+test("the AI hands the chat to a human without telling the customer", { skip: testProvider !== "mock" }, async () => {
   const { organization, phoneNumber } = await setup();
   const waId = "15550100077";
   const payload = inboundPayload({
@@ -235,7 +235,7 @@ test("the AI tells the customer when it hands the chat to a human", { skip: test
   });
 
   assert.ok(result.toolCalls.some((call) => call.name === "handoff_to_human"));
-  assert.equal(result.replied, true);
+  assert.equal(result.replied, false);
 });
 
 test("webhook to queue to reply, once, however often it is delivered", { skip: testProvider !== "mock" }, async () => {

@@ -64,8 +64,15 @@ export const MEDICAL_PATTERNS = Object.freeze([ENGLISH, MALAYALAM]);
 
 export const isMedicalQuestion = (text) => MEDICAL_PATTERNS.some((pattern) => pattern.test(text ?? ""));
 
+/** The customer's own words: typed, spoken, or written under a photo. */
+export const wordsOf = (message) => message?.text ?? message?.media?.caption ?? null;
+
+/** Is this message about health, in its words or in what its photo shows? */
+export const isMedicalMessage = (message) =>
+  Boolean(message.media?.medical) || isMedicalQuestion(wordsOf(message)) || isMedicalQuestion(message.media?.description);
+
 export const MEDICAL_REPLY =
-  "I can't answer medical questions here. I've passed your message to our team and a person will reply. If this is urgent, please contact a doctor or emergency services.";
+  "Sorry, I can't advise on health questions. If this is urgent, please contact a doctor or emergency services right away.";
 
 export const MEDICAL_RULE =
   "Never give medical advice or information about medicines, symptoms, doses or treatment. For any such question, call handoff_to_human.";

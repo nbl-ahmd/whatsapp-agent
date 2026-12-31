@@ -5,11 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  AtSign,
   Bot,
   Check,
   CheckCheck,
   ChevronRight,
   CircleAlert,
+  Clock,
   Headset,
   Inbox as InboxIcon,
   MapPin,
@@ -25,9 +27,12 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { ACUITY, acuityOf, countByAcuity, formatShortAge, rankConversations } from "@/lib/acuity";
+import { cn } from "cn";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ACUITY, acuityOf, countByAcuity, formatShortAge, newestFirst, rankConversations } from "@/lib/acuity";
 import { formatRelative, formatDay, personName, phoneOf, titleCase } from "@/lib/format";
 import { useAuth } from "@/components/AuthProvider";
+import { PhoneChatRow } from "@/components/inbox/PhoneChatRow";
 import {
   EmptyState,
   ErrorAlert,
@@ -40,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -52,6 +58,9 @@ import {
 /**
  * The inbox: the ranked queue on the left, the live thread in the middle, and the
  * customer on the right. Ranking is acuity-first, then longest-waiting.
+ *
+ * A phone works like a messaging app instead: a list with the newest on top, each
+ * chat on a screen of its own, and the customer behind their name.
  */
 
 const NO_MESSAGES = [];
@@ -68,25 +77,43 @@ function useDebounced(value, delayMs = 300) {
   return settled;
 }
 
-function useMediaQuery(query) {
-  const [matches, setMatches] = useState(false);
-
+/** An iPhone lays its keyboard over the page, so a full-screen chat has to shrink itself. */
+function useFitAboveKeyboard(ref, on) {
   useEffect(() => {
-    const list = window.matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener("change", update);
-    return () => list.removeEventListener("change", update);
-  }, [query]);
+    const view = window.visualViewport;
+    const element = ref.current;
+    if (!on || !view || !element) return undefined;
+    const fit = () => {
+      if (view.scale > 1.01) return; // zoomed in by hand
+      element.style.top = `${view.offsetTop}px`;
+      element.style.height = `${view.height}px`;
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+      element.style.top = "";
+      element.style.height = "";
+    };
+  }, [ref, on]);
+}
 
-  return matches;
+/** The line under the name on a phone. It promises an AI answer only when one can come. */
+function whoHasIt(chat, overview) {
+  if (chat.mode === "human") return chat.variables?.handoff ? "Waiting for your team" : "Your team is answering";
+  if (chat.mode === "paused") return "Paused";
+  const ai = overview?.ai;
+  const on = ai?.ready && ai.activeAgent && !ai.waiting && overview[chat.channel]?.switches.ai;
+  return on ? "The AI is answering" : phoneOf(chat.contact);
 }
 
 const LEVELS = [1, 2, 3, 4];
 const LEVEL_LABEL = { 1: "Urgent", 2: "Waiting", 3: "AI", 4: "Closed" };
 
 /** Say plainly whether the AI will answer this chat, and how to change that. */
-function WhoAnswers({ mode, channel, overview, busy, onMode }) {
+function WhoAnswers({ mode, handoff, channel, overview, busy, onMode }) {
   const state = overview?.[channel];
   const change = (label, next) => (
     <button
@@ -108,7 +135,9 @@ function WhoAnswers({ mode, channel, overview, busy, onMode }) {
   let action = change("Take over", "human");
   let quiet = true;
   if (mode === "human") {
-    text = "The AI is quiet in this chat because a person has it.";
+    text = handoff
+      ? `This chat needs you: ${handoff.reason}. The AI has stepped aside, so please reply.`
+      : "The AI is quiet in this chat because a person has it.";
     action = change("Let the AI answer again", "ai");
   } else if (mode === "paused") {
     text = "This chat is paused, so nobody answers automatically.";
@@ -116,6 +145,9 @@ function WhoAnswers({ mode, channel, overview, busy, onMode }) {
   } else if (state && !state.switches.ai) {
     text = "AI replies are switched off for this channel.";
     action = fix("Go to the switch", `/${channel}`);
+  } else if (overview?.ai.waiting) {
+    text = "The AI cannot answer yet: we still have to switch it on for you.";
+    action = null;
   } else if (overview && !overview.ai.ready) {
     text = "The AI cannot answer yet: it has no key.";
     action = fix("Add a key", "/settings/ai");
@@ -151,13 +183,16 @@ export default function InboxPage() {
 
 function Inbox() {
   const { user } = useAuth();
-  const linkedChat = useSearchParams().get("chat");
-  const narrow = useMediaQuery("(max-width: 767px)");
+  const params = useSearchParams();
+  const linkedChat = params.get("chat");
+  const infoOpen = params.get("info") === "1";
+  const narrow = useIsMobile();
 
   const [level, setLevel] = useState(null);
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(linkedChat);
+  const [followed, setFollowed] = useState(linkedChat);
   const [detail, setDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesFor, setMessagesFor] = useState(null);
@@ -174,6 +209,44 @@ function Inbox() {
   const threadRef = useRef(null);
   const stickToBottom = useRef(true);
   const openChat = useRef(null);
+  const chatRef = useRef(null);
+
+  // An alert opened while the inbox is already on screen only changes the address.
+  if (linkedChat !== followed) {
+    setFollowed(linkedChat);
+    if (linkedChat && linkedChat !== selectedId) switchTo(linkedChat);
+    // The phone's own Back button leaves the chat, not the inbox.
+    if (!linkedChat && narrow) switchTo(null);
+  }
+
+  /** Nothing prepared for one customer may follow you to another. */
+  function switchTo(conversationId) {
+    setAttachment(null);
+    setThreadLimit(THREAD_STEP);
+    setError(null);
+    setSelectedId(conversationId);
+  }
+
+  /** Keep the address on the open chat, so an alert for another one always changes it. */
+  function choose(conversationId) {
+    const address = conversationId ? `/inbox?chat=${conversationId}` : "/inbox";
+    // On a phone a chat is a screen of its own, so Back has to find the list.
+    if (narrow && conversationId && !selectedId) window.history.pushState({ over: true }, "", address);
+    else window.history.replaceState(null, "", address);
+    setSelectedId(conversationId);
+  }
+
+  /** Close the top screen the way the phone's own Back button does. */
+  function goBack(address) {
+    if (window.history.state?.over) window.history.back();
+    else window.history.replaceState(null, "", address);
+  }
+
+  function showInfo(open) {
+    const address = `/inbox?chat=${activeId}`;
+    if (!open) goBack(address);
+    else window.history.pushState({ over: true }, "", `${address}&info=1`);
+  }
 
   const needle = useDebounced(search.trim());
   const list = useResource(
@@ -182,7 +255,10 @@ function Inbox() {
   );
   const channels = useResource("/api/channels", { refreshMs: 60000 });
   const conversations = useMemo(() => list.data?.conversations ?? [], [list.data]);
-  const ranked = useMemo(() => rankConversations(conversations), [conversations]);
+  const ranked = useMemo(
+    () => (narrow ? newestFirst(conversations) : rankConversations(conversations)),
+    [conversations, narrow],
+  );
   const counts = useMemo(() => countByAcuity(conversations), [conversations]);
 
   const filtered = useMemo(() => {
@@ -201,7 +277,7 @@ function Inbox() {
 
   /** Starting a reply settles which chat is open, so a re-ranked list cannot swap it. */
   function holdChat() {
-    if (activeId && !selectedId) setSelectedId(activeId);
+    if (activeId && !selectedId) choose(activeId);
   }
 
   function setDraft(text) {
@@ -210,10 +286,8 @@ function Inbox() {
   }
 
   function openConversation(conversationId) {
-    setAttachment(null);
-    setThreadLimit(THREAD_STEP);
-    setError(null);
-    setSelectedId(conversationId);
+    switchTo(conversationId);
+    choose(conversationId);
   }
 
   const loadThread = useCallback((conversationId) => {
@@ -261,6 +335,20 @@ function Inbox() {
     const element = threadRef.current;
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
   }, [activeId, messages.length, messagesFor]);
+
+  const chatOnPhone = narrow && Boolean(activeId);
+  useFitAboveKeyboard(chatRef, chatOnPhone);
+
+  // The keyboard makes the thread shorter; keep the newest message above it.
+  useEffect(() => {
+    const element = threadRef.current;
+    if (!element || !chatOnPhone) return undefined;
+    const watch = new ResizeObserver(() => {
+      if (stickToBottom.current) element.scrollTop = element.scrollHeight;
+    });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [chatOnPhone, messagesFor]);
 
   function trackScroll(event) {
     const element = event.currentTarget;
@@ -420,34 +508,166 @@ function Inbox() {
     return byDay;
   }, [thread]);
 
-  const showList = !narrow || !selected;
-  const showThread = !narrow || Boolean(selected);
   const canSend = attachment
     ? attachment.type === "template"
       ? Boolean(attachment.name?.trim())
       : Boolean(attachment.link?.trim())
     : Boolean(draft.trim());
 
+  const customer = selected ? (
+    <>
+      <div className="flex flex-col items-center gap-2 border-b px-4 py-5 text-center">
+        <PersonAvatar name={personName(selectedContact)} className="size-14 text-base" />
+        <div>
+          <p className="text-base font-semibold">{personName(selectedContact)}</p>
+          <p className="text-xs text-muted-foreground">{phoneOf(selectedContact)}</p>
+        </div>
+        <div className="flex gap-2">
+          <PriorityBadge level={selectedAcuity.level} />
+          <ModePill mode={selected.mode} />
+        </div>
+      </div>
+
+      <div className="space-y-3 border-b px-4 py-4 text-sm">
+        {selected.channel === "instagram" ? (
+          <DetailRow icon={AtSign} label="Instagram" value={`to @${selected.instagramAccount?.username ?? "account"}`} />
+        ) : (
+          <DetailRow icon={Phone} label="WhatsApp" value={phoneOf(selectedContact)} />
+        )}
+        {selectedContact?.createdAt ? (
+          <DetailRow icon={MapPin} label="Customer since" value={new Date(selectedContact.createdAt).toLocaleDateString([], { month: "short", year: "numeric" })} />
+        ) : null}
+        <DetailRow icon={MessageCircle} label="Last message" value={formatRelative(selected.lastMessageAt)} />
+      </div>
+
+      <div className="space-y-2 border-b px-4 py-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold">Assigned agent</p>
+          {!selected.assignedUser && user ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary hover:underline"
+              disabled={busy}
+              onClick={() => act(`/api/conversations/${selected.id}/assign`, { userId: user.id })}
+            >
+              Assign to me
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary hover:underline"
+              disabled={busy}
+              onClick={() => act(`/api/conversations/${selected.id}/assign`, { userId: null })}
+            >
+              {selected.assignedUser ? "Unassign" : "Assign"}
+            </button>
+          )}
+        </div>
+        {selected.assignedUser ? (
+          <div className="flex items-center gap-2 rounded-lg border p-2">
+            <PersonAvatar name={selected.assignedUser.name} className="size-8" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{selected.assignedUser.name}</p>
+              <p className="truncate text-xs text-muted-foreground">Agent</p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Nobody owns this thread yet.</p>
+        )}
+      </div>
+
+      <div className="space-y-2 border-b px-4 py-4">
+        <p className="text-sm font-semibold">Status</p>
+        <div className="grid gap-1.5">
+          {["open", "pending", "closed"].map((status) => (
+            <button
+              key={status}
+              type="button"
+              disabled={busy}
+              onClick={() => act(`/api/conversations/${selected.id}/status`, { status })}
+              className={`flex items-center justify-between rounded-lg border px-3 py-1.5 text-sm transition-colors ${
+                selected.status === status
+                  ? "border-primary/40 bg-primary/5 font-medium text-primary"
+                  : "hover:bg-muted"
+              }`}
+            >
+              {titleCase(status)}
+              {selected.status === status ? <Check className="size-4" /> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2 border-b px-4 py-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold">Tags</p>
+        </div>
+        {(selectedContact?.tags ?? []).length === 0 ? (
+          <p className="text-xs text-muted-foreground">No tags on this contact.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {(selectedContact?.tags ?? []).map((tag) => (
+              <StatusBadge key={tag} tone="indigo">
+                {tag}
+              </StatusBadge>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2 px-4 py-4">
+        <p className="text-sm font-semibold">Previous conversations</p>
+        {history.length === 0 ? (
+          <p className="text-xs text-muted-foreground">First conversation with this customer.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {history.map((row) => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachment(null);
+                    openConversation(row.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs text-muted-foreground">
+                      {row.lastMessagePreview || "No preview"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{formatRelative(row.lastMessageAt)}</p>
+                  </div>
+                  <PriorityBadge level={acuityOf(row).level} showDot={false} />
+                  <ChevronRight className="size-3.5 text-muted-foreground" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  ) : null;
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div>
+        <div className="max-md:hidden">
           <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
           <p className="text-sm text-muted-foreground">
             {openCount} open · {counts[1]} need a person
           </p>
         </div>
-        <div className="relative ml-auto min-w-0 flex-1 basis-48 sm:max-w-72">
+        <div className="relative ml-auto min-w-0 flex-1 basis-48 md:max-w-72">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search name, number or message"
             aria-label="Search conversations"
-            className="pl-8"
+            className="pl-8 max-md:h-10 max-md:rounded-full max-md:border-transparent max-md:bg-muted max-md:pl-9"
           />
         </div>
-        <Button variant="outline" onClick={list.reload} aria-label="Refresh">
+        <Button variant="outline" className="max-md:hidden" onClick={list.reload} aria-label="Refresh">
           <RefreshCw />
           <span className="hidden sm:inline">Refresh</span>
         </Button>
@@ -455,13 +675,13 @@ function Inbox() {
 
       {list.error ? <ErrorAlert error={list.error} /> : null}
 
-      <div className="flex h-[calc(100dvh-11.5rem)] min-h-0 overflow-hidden rounded-xl border bg-card">
-        {showList ? (
-          <section
-            aria-label="Ranked queue"
+      <div className="flex min-h-0 max-md:-mx-4 md:h-[calc(100dvh-11.5rem)] md:overflow-hidden md:rounded-xl md:border md:bg-card">
+        <section
+            aria-label="Chats"
+            inert={chatOnPhone}
             className="flex w-full min-w-0 flex-col md:max-w-[300px] md:shrink-0 md:border-r"
           >
-            <div className="flex flex-wrap items-center gap-1 border-b px-2 py-2">
+            <div className="flex items-center gap-1 px-2 py-2 max-md:gap-2 max-md:overflow-x-auto max-md:px-4 max-md:pt-0 max-md:[scrollbar-width:none] md:flex-wrap md:border-b max-md:[&::-webkit-scrollbar]:hidden">
               <FilterChip active={!level} onClick={() => setLevel(null)} count={conversations.length}>
                 All
               </FilterChip>
@@ -480,8 +700,8 @@ function Inbox() {
                 type="button"
                 aria-pressed={mine}
                 onClick={() => setMine((value) => !value)}
-                className={`ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                  mine ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors max-md:h-8 max-md:px-3.5 max-md:text-sm md:ml-auto ${
+                  mine ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted max-md:bg-muted"
                 }`}
               >
                 Mine
@@ -514,6 +734,13 @@ function Inbox() {
                   {filtered.map((conversation) => {
                     const acuity = acuityOf(conversation);
                     const isSelected = conversation.id === activeId;
+                    if (narrow) {
+                      return (
+                        <li key={conversation.id}>
+                          <PhoneChatRow conversation={conversation} onOpen={openConversation} />
+                        </li>
+                      );
+                    }
                     return (
                       <li key={conversation.id}>
                         <button
@@ -574,15 +801,29 @@ function Inbox() {
               ) : null}
             </div>
 
-            <div className="border-t px-3 py-1.5 text-xs text-muted-foreground">
+            <div className="border-t px-3 py-1.5 text-xs text-muted-foreground max-md:hidden">
               {filtered.length} shown · priority first, then longest waiting
             </div>
           </section>
-        ) : null}
 
-        {showThread ? (
-          <section className="flex min-w-0 flex-1 flex-col" aria-label="Conversation">
-            {!selected ? (
+        {!narrow || activeId ? (
+          <section
+            ref={chatRef}
+            aria-label="Conversation"
+            className="flex min-w-0 flex-1 flex-col max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-40 max-md:h-dvh max-md:bg-background"
+          >
+            {!selected && narrow ? (
+              <>
+                <header className="flex items-center gap-3 border-b px-2 pt-[env(safe-area-inset-top)]">
+                  <Button variant="ghost" size="icon-lg" onClick={() => goBack("/inbox")} aria-label="Back to chats">
+                    <ArrowLeft className="size-5" />
+                  </Button>
+                  <p className="py-4 text-sm text-muted-foreground" role="status">
+                    {error ?? "Opening the chat…"}
+                  </p>
+                </header>
+              </>
+            ) : !selected ? (
               <div className="grid flex-1 place-items-center p-6">
                 <EmptyState
                   icon={MessageCircle}
@@ -592,18 +833,30 @@ function Inbox() {
               </div>
             ) : (
               <>
-                <header className="flex items-center gap-3 border-b px-4 py-3">
+                <header className="flex items-center gap-3 border-b px-4 py-3 max-md:gap-1 max-md:bg-background max-md:px-2 max-md:py-1.5 max-md:pt-[calc(env(safe-area-inset-top)+0.375rem)]">
                   {narrow ? (
-                    <Button variant="ghost" size="icon-sm" onClick={() => setSelectedId(null)} aria-label="Back to queue">
-                      <ArrowLeft />
+                    <Button variant="ghost" size="icon-lg" onClick={() => goBack("/inbox")} aria-label="Back to chats">
+                      <ArrowLeft className="size-5" />
                     </Button>
                   ) : null}
-                  <PersonAvatar name={personName(selectedContact)} className="size-9" />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{personName(selectedContact)}</p>
-                    <p className="truncate text-xs text-muted-foreground">{phoneOf(selectedContact)}</p>
-                  </div>
-                  <div className="ml-auto flex items-center gap-2">
+                  {/* From xl up the customer is already on screen. */}
+                  <button
+                    type="button"
+                    aria-label={`About ${personName(selectedContact)}`}
+                    onClick={() => showInfo(true)}
+                    className="flex min-w-0 items-center gap-3 rounded-lg text-left max-md:min-h-11 max-md:flex-1 xl:pointer-events-none"
+                  >
+                    <PersonAvatar name={personName(selectedContact)} className="size-9" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold max-md:text-base max-md:leading-5">
+                        {personName(selectedContact)}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {narrow ? whoHasIt(selected, channels.data) : phoneOf(selectedContact)}
+                      </span>
+                    </span>
+                  </button>
+                  <div className="ml-auto flex items-center gap-2 max-md:hidden">
                     <span className="hidden sm:inline-flex">
                       <PriorityBadge level={selectedAcuity.level} />
                     </span>
@@ -634,7 +887,7 @@ function Inbox() {
                 <div
                   ref={threadRef}
                   onScroll={trackScroll}
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 max-md:overscroll-contain max-md:bg-chat max-md:px-3"
                 >
                   {threadLoading ? (
                     <div className="space-y-3">
@@ -663,8 +916,10 @@ function Inbox() {
                       </div>
                     ) : null}
                     {grouped.map((group) => (
-                      <div key={group.day} className="space-y-3">
-                        <p className="text-center text-xs font-medium text-muted-foreground">{group.day}</p>
+                      <div key={group.day} className="space-y-3 max-md:space-y-2">
+                        <p className="text-center text-xs font-medium text-muted-foreground max-md:mx-auto max-md:w-fit max-md:rounded-lg max-md:bg-card max-md:px-3 max-md:py-1 max-md:shadow-xs">
+                          {group.day}
+                        </p>
                         {group.messages.map((message) => (
                           <MessageBubble key={message.id} message={message} />
                         ))}
@@ -674,18 +929,22 @@ function Inbox() {
                   )}
                 </div>
 
-                <div className="border-t bg-card">
+                <div className="border-t bg-card max-md:pb-[env(safe-area-inset-bottom)]">
                   <WhoAnswers
                     mode={selected.mode}
+                    handoff={selected.variables?.handoff}
                     channel={selected.channel}
                     overview={channels.data}
                     busy={busy}
                     onMode={(mode) => act(`/api/conversations/${selected.id}/mode`, { mode })}
                   />
 
-                  <form onSubmit={sendReply} className="space-y-2 p-3">
+                  <form
+                    onSubmit={sendReply}
+                    className="p-3 max-md:flex max-md:flex-wrap max-md:items-end max-md:gap-1.5 max-md:p-2 md:space-y-2"
+                  >
                     {attachment ? (
-                      <div className="space-y-2 rounded-lg border bg-muted/30 p-2.5">
+                      <div className="space-y-2 rounded-lg border bg-muted/30 p-2.5 max-md:w-full">
                         <div className="flex flex-wrap items-end gap-2">
                           <div className="w-[140px] space-y-1">
                             <Label htmlFor="attach-type" className="text-xs">
@@ -860,17 +1119,20 @@ function Inbox() {
                         placeholder={
                           attachment
                             ? "Add a caption (optional)…"
-                            : `Reply as ${user?.name ?? "operator"}…`
+                            : narrow
+                              ? "Message"
+                              : `Reply as ${user?.name ?? "operator"}…`
                         }
-                        className="min-h-20 resize-none"
+                        className="resize-none max-md:order-2 max-md:max-h-32 max-md:min-h-11 max-md:w-0 max-md:flex-1 max-md:rounded-3xl max-md:bg-background max-md:px-4 max-md:py-2.5 md:min-h-20"
                       />
                     ) : null}
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 max-md:contents">
                       {selected.channel === "instagram" ? null : (
                         <Button
                           type="button"
                           variant={attachment ? "secondary" : "ghost"}
-                          size="icon-sm"
+                          size={narrow ? "icon-lg" : "icon-sm"}
+                          className="max-md:order-1 max-md:size-11 max-md:rounded-full"
                           aria-label="Attach image, document or template"
                           aria-pressed={Boolean(attachment)}
                           onClick={() => (attachment ? setAttachment(null) : chooseAttachmentType("image"))}
@@ -878,17 +1140,19 @@ function Inbox() {
                           <Paperclip />
                         </Button>
                       )}
-                      <span className="ml-1 hidden text-xs text-muted-foreground sm:inline">
+                      <span className="ml-1 hidden text-xs text-muted-foreground md:inline">
                         {selected.mode === "human" ? "Replying as you" : "Sending switches to human mode"}
                       </span>
                       <Button
                         type="submit"
                         size="sm"
-                        className="ml-auto"
+                        className="ml-auto max-md:order-3 max-md:size-11 max-md:rounded-full max-md:p-0"
                         disabled={busy || !canSend}
+                        // Keep the keyboard up, to go on typing.
+                        onMouseDown={(event) => event.preventDefault()}
                       >
-                        <Send />
-                        {busy ? "Sending…" : "Send"}
+                        <Send className="size-3.5 max-md:size-5" />
+                        <span className="max-md:sr-only">{busy ? "Sending…" : "Send"}</span>
                       </Button>
                     </div>
                   </form>
@@ -900,136 +1164,21 @@ function Inbox() {
 
         {selected ? (
           <aside className="hidden w-[260px] shrink-0 flex-col overflow-y-auto border-l xl:flex" aria-label="Customer">
-            <div className="flex flex-col items-center gap-2 border-b px-4 py-5 text-center">
-              <PersonAvatar name={personName(selectedContact)} className="size-14 text-base" />
-              <div>
-                <p className="text-base font-semibold">{personName(selectedContact)}</p>
-                <p className="text-xs text-muted-foreground">{phoneOf(selectedContact)}</p>
-              </div>
-              <div className="flex gap-2">
-                <PriorityBadge level={selectedAcuity.level} />
-                <ModePill mode={selected.mode} />
-              </div>
-            </div>
-
-            <div className="space-y-3 border-b px-4 py-4 text-sm">
-              {selected.channel === "instagram" ? (
-                <DetailRow icon={AtSign} label="Instagram" value={`to @${selected.instagramAccount?.username ?? "account"}`} />
-              ) : (
-                <DetailRow icon={Phone} label="WhatsApp" value={phoneOf(selectedContact)} />
-              )}
-              {selectedContact?.createdAt ? (
-                <DetailRow icon={MapPin} label="Customer since" value={new Date(selectedContact.createdAt).toLocaleDateString([], { month: "short", year: "numeric" })} />
-              ) : null}
-              <DetailRow icon={MessageCircle} label="Last message" value={formatRelative(selected.lastMessageAt)} />
-            </div>
-
-            <div className="space-y-2 border-b px-4 py-4">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold">Assigned agent</p>
-                {!selected.assignedUser && user ? (
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-primary hover:underline"
-                    disabled={busy}
-                    onClick={() => act(`/api/conversations/${selected.id}/assign`, { userId: user.id })}
-                  >
-                    Assign to me
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-primary hover:underline"
-                    disabled={busy}
-                    onClick={() => act(`/api/conversations/${selected.id}/assign`, { userId: null })}
-                  >
-                    {selected.assignedUser ? "Unassign" : "Assign"}
-                  </button>
-                )}
-              </div>
-              {selected.assignedUser ? (
-                <div className="flex items-center gap-2 rounded-lg border p-2">
-                  <PersonAvatar name={selected.assignedUser.name} className="size-8" />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{selected.assignedUser.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">Agent</p>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">Nobody owns this thread yet.</p>
-              )}
-            </div>
-
-            <div className="space-y-2 border-b px-4 py-4">
-              <p className="text-sm font-semibold">Status</p>
-              <div className="grid gap-1.5">
-                {["open", "pending", "closed"].map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => act(`/api/conversations/${selected.id}/status`, { status })}
-                    className={`flex items-center justify-between rounded-lg border px-3 py-1.5 text-sm transition-colors ${
-                      selected.status === status
-                        ? "border-primary/40 bg-primary/5 font-medium text-primary"
-                        : "hover:bg-muted"
-                    }`}
-                  >
-                    {titleCase(status)}
-                    {selected.status === status ? <Check className="size-4" /> : null}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2 border-b px-4 py-4">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold">Tags</p>
-              </div>
-              {(selectedContact?.tags ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground">No tags on this contact.</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {(selectedContact?.tags ?? []).map((tag) => (
-                    <StatusBadge key={tag} tone="indigo">
-                      {tag}
-                    </StatusBadge>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2 px-4 py-4">
-              <p className="text-sm font-semibold">Previous conversations</p>
-              {history.length === 0 ? (
-                <p className="text-xs text-muted-foreground">First conversation with this customer.</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {history.map((row) => (
-                    <li key={row.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAttachment(null);
-                          openConversation(row.id);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs text-muted-foreground">
-                            {row.lastMessagePreview || "No preview"}
-                          </p>
-                          <p className="text-xs text-muted-foreground">{formatRelative(row.lastMessageAt)}</p>
-                        </div>
-                        <PriorityBadge level={acuityOf(row).level} showDot={false} />
-                        <ChevronRight className="size-3.5 text-muted-foreground" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {customer}
           </aside>
+        ) : null}
+        {selected ? (
+          <Sheet open={infoOpen} onOpenChange={showInfo}>
+            <SheetContent
+              aria-describedby={undefined}
+              className="gap-0 overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] max-md:data-[side=right]:w-full"
+            >
+              <SheetHeader className="border-b">
+                <SheetTitle>Customer</SheetTitle>
+              </SheetHeader>
+              {customer}
+            </SheetContent>
+          </Sheet>
         ) : null}
       </div>
     </div>
@@ -1050,7 +1199,8 @@ function FilterChip({ active, tone, count, onClick, children }) {
       type="button"
       data-active={active}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted ${toneRing}`}
+      aria-pressed={Boolean(active)}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted max-md:h-8 max-md:px-3.5 max-md:text-sm max-md:data-[active=false]:bg-muted ${toneRing}`}
     >
       {children}
       <span className="rounded-full bg-black/5 px-1.5 tabular-nums dark:bg-white/10">{count}</span>
@@ -1196,31 +1346,60 @@ function offeredOptions(message) {
   return [...buttons, ...rows, form].filter(Boolean);
 }
 
+/** The same signs as WhatsApp: a clock, one tick sent, two delivered, blue once read. */
+const TICKS = {
+  queued: { icon: Clock, label: "Sending" },
+  sent: { icon: Check, label: "Sent" },
+  delivered: { icon: CheckCheck, label: "Delivered" },
+  read: { icon: CheckCheck, label: "Read", tone: "text-sky-600 md:text-sky-500" },
+  failed: { icon: CircleAlert, label: "Not sent", tone: "text-rose-600 md:text-rose-500" },
+};
+
+function Ticks({ status }) {
+  const { icon: Icon, label, tone } = TICKS[status] ?? TICKS.sent;
+  return <Icon role="img" aria-label={label} className={cn("size-3 shrink-0 max-md:size-3.5", tone)} />;
+}
+
 function MessageBubble({ message }) {
   const outbound = message.direction === "outbound";
   const media = message.media ?? null;
   const mediaLink = typeof media?.link === "string" ? media.link : null;
-  const caption = message.text ?? null;
+  const caption = message.text ?? media?.caption ?? null;
   const flowEntries = flowResponseEntries(message);
   const templateName = message.template?.name ?? null;
   const place = message.location?.latitude != null ? message.location : null;
   const options = offeredOptions(message);
   const callLines = message.context?.call?.lines ?? [];
+  const time = new Date(message.timestamp ?? message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  // On a phone the time sits in the bubble, beside the last words when nothing follows them.
+  const besideText =
+    caption && !options.length && !callLines.length && !media?.transcribed && !media?.description && !templateName && !message.error;
+  const stamp = (
+    <span className="float-right mt-1.5 -mb-0.5 ml-3 flex items-center gap-1 text-[11px] leading-4 text-muted-foreground md:hidden">
+      {time}
+      {outbound ? <Ticks status={message.status} /> : null}
+    </span>
+  );
 
   return (
     <div className={`flex items-end gap-2 ${outbound ? "justify-end" : "justify-start"}`}>
       {!outbound ? (
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground max-md:hidden">
           <MessageCircle className="size-3.5" />
         </span>
       ) : null}
-      <div className="max-w-[75%]">
+      <div className="max-w-[75%] max-md:max-w-[84%]">
         <div
-          className={`space-y-2 rounded-2xl px-3.5 py-2 text-sm ${
+          className={cn(
+            "space-y-2 rounded-2xl px-3.5 py-2 text-sm max-md:flow-root max-md:rounded-xl max-md:px-2.5 max-md:py-1.5 max-md:text-[15px] max-md:shadow-xs",
             outbound
-              ? "rounded-br-md bg-primary text-primary-foreground"
-              : "rounded-bl-md border bg-card"
-          }`}
+              ? "rounded-br-md bg-primary text-primary-foreground max-md:rounded-tr-sm max-md:bg-indigo-100 max-md:text-foreground max-md:dark:bg-indigo-500/25"
+              : "rounded-bl-md border bg-card max-md:rounded-tl-sm max-md:border-0",
+          )}
         >
           {["image", "sticker", "video", "audio", "document"].includes(message.type) ? (
             <MessageMedia message={message} mediaLink={mediaLink} />
@@ -1257,7 +1436,12 @@ function MessageBubble({ message }) {
             </a>
           ) : null}
 
-          {caption ? <p className="whitespace-pre-wrap">{caption}</p> : null}
+          {caption ? (
+            <p className="break-words whitespace-pre-wrap">
+              {caption}
+              {besideText ? stamp : null}
+            </p>
+          ) : null}
           {callLines.length > 0 ? (
             <ol aria-label="What was said on the call" className="space-y-1 border-t pt-2 text-xs">
               {callLines.map((line, index) => (
@@ -1280,6 +1464,13 @@ function MessageBubble({ message }) {
             <p className="text-xs opacity-70">Written down by the AI. Play it to check.</p>
           ) : null}
 
+          {media?.description ? (
+            <details className="text-xs opacity-80">
+              <summary className="cursor-pointer">What the AI saw</summary>
+              <p className="mt-1 whitespace-pre-wrap">{media.description}</p>
+            </details>
+          ) : null}
+
           {templateName ? (
             <p className="font-mono text-xs opacity-80">Template · {templateName}</p>
           ) : null}
@@ -1289,31 +1480,20 @@ function MessageBubble({ message }) {
           ) : null}
 
           {message.error ? (
-            <p className={`text-xs ${outbound ? "text-primary-foreground/80" : "text-rose-600"}`}>
+            <p className={`text-xs ${outbound ? "text-primary-foreground/80 max-md:text-rose-700" : "text-rose-600"}`}>
               {message.error}
             </p>
           ) : null}
+          {besideText ? null : stamp}
         </div>
         <div
-          className={`mt-1 flex items-center gap-1 text-[11px] text-muted-foreground ${
+          className={`mt-1 flex max-md:hidden items-center gap-1 text-[11px] text-muted-foreground ${
             outbound ? "justify-end" : ""
           }`}
         >
           {formatDay(message.timestamp ?? message.createdAt)} ·{" "}
-          {new Date(message.timestamp ?? message.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          })}
-          {outbound ? (
-            message.status === "failed" ? (
-              <CircleAlert className="size-3 text-rose-500" />
-            ) : message.status === "read" ? (
-              <CheckCheck className="size-3 text-sky-500" />
-            ) : (
-              <Check className="size-3" />
-            )
-          ) : null}
+          {time}
+          {outbound ? <Ticks status={message.status} /> : null}
         </div>
       </div>
     </div>

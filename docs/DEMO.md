@@ -36,7 +36,8 @@ replies. Cancel test bookings on the Bookings page to free the rooms.
 
 - **Nothing sold twice:** there are two houseboats. Ask for `Both houseboats this
   Friday night, 4 people`, book them, then ask for one more.
-- **Changing plans:** `Cancel my booking`. It explains the rule, asks, then cancels.
+- **Changing plans:** `Can I move my room to Sunday?` The reference stays the same.
+  Or `Cancel my booking`: it explains the rule, asks, then cancels.
 - **Your prices, not guesses:** change a price under Bookings, What can be booked.
   The next answer uses it.
 - **Campaigns:** send an approved template to guests who opted in.

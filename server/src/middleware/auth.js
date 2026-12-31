@@ -1,4 +1,4 @@
-import { ForbiddenError, UnauthorizedError } from "../lib/errors.js";
+import { ForbiddenError, NotFoundError, UnauthorizedError } from "../lib/errors.js";
 import { bearerToken, verifyToken } from "../lib/tokens.js";
 import { getSession } from "../services/auth/service.js";
 
@@ -74,6 +74,14 @@ export function requireRole(...roles) {
     }
     return next();
   };
+}
+
+/**
+ * Only for the people who run the whole service. Read from the database with the
+ * session, never from the token. Others are not told that these routes exist.
+ */
+export function requireOperator(req, _res, next) {
+  return next(req.auth?.user?.isOperator === true ? undefined : new NotFoundError("Not found"));
 }
 
 export const ADMIN_ROLES = ["OWNER", "ADMIN"];

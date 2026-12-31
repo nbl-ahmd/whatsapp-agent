@@ -4,7 +4,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { ValidationError } from "../../lib/errors.js";
 import { getConversationDetail, markConversationRead, setConversationMode } from "../conversations/service.js";
 import { asString } from "../../lib/validate.js";
-import { sendToConversation } from "./outbound.js";
+import { sendToConversation, showRead } from "./outbound.js";
 
 /**
  * A human reply from the inbox.
@@ -32,6 +32,8 @@ export async function replyToConversation({
     if (body.length > 4096) throw new ValidationError("Message text must be at most 4096 characters");
   }
 
+  // Whoever answers has read it.
+  const ticks = showRead({ organizationId, conversation });
   const { message } = await sendToConversation({
     organizationId,
     conversation,
@@ -53,6 +55,7 @@ export async function replyToConversation({
   });
   void endLiveCalls(taken);
   await markConversationRead({ organizationId, conversationId });
+  await ticks;
 
   await recordAudit({
     organizationId,

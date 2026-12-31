@@ -1,15 +1,19 @@
 import {
   BookOpen,
   Bot,
+  ListChecks,
   CalendarCheck,
   Camera,
+  House,
   Inbox,
   LayoutDashboard,
   Megaphone,
+  Menu,
   MessageCircle,
   Plug,
   ScrollText,
   Settings,
+  ShieldCheck,
   Users,
   Workflow,
 } from "lucide-react";
@@ -55,10 +59,33 @@ export const NAV_GROUPS = Object.freeze([
   },
 ]);
 
+/** Only for the people who run the whole service. The server checks this again. */
+export const OPERATOR_GROUP = Object.freeze({
+  label: "Our service",
+  items: [{ label: "Admin", href: "/admin", icon: ShieldCheck, badge: "payments" }],
+});
+
+/** The bar at the bottom of a phone, and what is left for its last tab. */
+const byHref = (href) => NAV_GROUPS.flatMap((group) => group.items).find((item) => item.href === href);
+export const PHONE_TABS = Object.freeze([
+  { ...byHref("/inbox"), label: "Chats", icon: MessageCircle },
+  byHref("/bookings"),
+  byHref("/contacts"),
+  { ...byHref("/dashboard"), label: "Home", icon: House },
+  { label: "More", href: "/more", icon: Menu, badge: "payments" },
+]);
+export const MORE_GROUPS = Object.freeze(
+  NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !PHONE_TABS.some((tab) => tab.href === item.href)),
+  })),
+);
+
 export const NAV_ITEMS = Object.freeze(NAV_GROUPS.flatMap((group) => group.items));
 
 /** Pages inside a section, so search can jump straight to them. */
 export const SUB_PAGES = Object.freeze([
+  { label: "Setup guide: where to get your keys", href: "/setup", icon: ListChecks },
   { label: "What can be booked", href: "/bookings/settings", icon: CalendarCheck },
   { label: "Connect WhatsApp", href: "/whatsapp/connection", icon: MessageCircle },
   { label: "WhatsApp auto-replies", href: "/whatsapp/replies", icon: MessageCircle },
@@ -70,6 +97,7 @@ export const SUB_PAGES = Object.freeze([
   { label: "Instagram comment to DM", href: "/instagram/comments", icon: Camera },
   { label: "Instagram posts and insights", href: "/instagram/posts", icon: Camera },
   { label: "Team", href: "/settings/team", icon: Users },
+  { label: "Plan, credits and payments", href: "/settings/billing", icon: Settings },
   { label: "AI provider and key", href: "/settings/ai", icon: Bot },
   { label: "API keys for developers", href: "/settings/developers", icon: Settings },
   { label: "Change password", href: "/settings/security", icon: Settings },
