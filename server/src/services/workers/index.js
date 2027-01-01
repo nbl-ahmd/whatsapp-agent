@@ -17,6 +17,7 @@ import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { notifyAboutChat, pushAboutChat } from "../push/index.js";
+import { importHistory, syncBusinessApp, syncFailed } from "../whatsapp/coexistence.js";
 import { warnAboutToken } from "../whatsapp/lifecycle.js";
 import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
@@ -218,6 +219,8 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
   queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
   queue.register(QUEUE_TOPIC.PUSH_SEND, pushAboutChat);
+  queue.register(QUEUE_TOPIC.WHATSAPP_SYNC, syncBusinessApp, { onFailed: syncFailed });
+  queue.register(QUEUE_TOPIC.WHATSAPP_HISTORY, importHistory);
   queue.register(QUEUE_TOPIC.WHATSAPP_TOKEN_EXPIRY, warnAboutToken);
   queue.start();
   Promise.all([resumeCampaigns(), resumeReminders(), resumePosts()]).catch((error) =>

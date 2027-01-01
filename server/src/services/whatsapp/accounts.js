@@ -50,6 +50,7 @@ export function serializePhoneNumber(record) {
     qualityRating: record.qualityRating,
     status: record.status,
     providerMode: record.providerMode,
+    onBusinessApp: record.onBusinessApp,
     account: record.whatsappAccount
       ? {
           id: record.whatsappAccount.id,
@@ -637,6 +638,10 @@ export async function activatePhoneNumber({ organizationId, id, pin, req = null 
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
   if (record.providerMode === PROVIDER_MODE.SIMULATOR) {
     throw new ValidationError("Practice numbers do not need activating");
+  }
+  // Registering it here would throw the owner out of the app on their phone.
+  if (record.onBusinessApp) {
+    throw new ValidationError("This number is used in the WhatsApp Business app and is already active");
   }
   if (isBlockedNumber(record)) throw new ValidationError("This number is blocked on this server");
 

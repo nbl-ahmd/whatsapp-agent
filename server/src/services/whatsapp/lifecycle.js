@@ -54,7 +54,7 @@ function effectOf({ event, banState }, account) {
   }
 }
 
-async function tellTeam({ organizationId, subject, text, key }) {
+export async function tellTeam({ organizationId, subject, text, key }) {
   const people = await prisma.user.findMany({
     where: { organizationId, isActive: true, role: { in: ["OWNER", "ADMIN"] } },
     select: { id: true, email: true },

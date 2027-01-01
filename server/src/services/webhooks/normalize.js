@@ -132,6 +132,83 @@ export function extractCallChanges(payload) {
   return changes;
 }
 
+/** Fields Meta sends only for numbers that are also in the WhatsApp Business app. */
+const BUSINESS_APP_FIELDS = {
+  smb_message_echoes: ({ message_echoes: echoes }) => ({ echoes: echoes ?? [] }),
+  smb_app_state_sync: ({ state_sync: contacts }) => ({ phoneContacts: contacts ?? [] }),
+  history: ({ history }) => ({ history: history ?? [] }),
+};
+
+export function extractBusinessAppChanges(payload) {
+  const changes = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry?.changes ?? []) {
+      if (!Object.hasOwn(BUSINESS_APP_FIELDS, change?.field ?? "") || !change.value) continue;
+      changes.push({
+        wabaId: entry.id ?? null,
+        phoneNumberId: change.value.metadata?.phone_number_id ?? null,
+        value: BUSINESS_APP_FIELDS[change.field](change.value),
+      });
+    }
+  }
+  return changes;
+}
+
+const HISTORY_STATUS = { ...STATUS_MAP, played: MESSAGE_STATUS.READ, pending: MESSAGE_STATUS.SENT, error: MESSAGE_STATUS.FAILED };
+
+/** One batch of old chats, as people with their messages. Meta's batches can arrive in any order. */
+export function normalizeHistory(item) {
+  const threads = (item.threads ?? []).map((thread) => {
+    const waId = String(thread.context?.wa_id ?? thread.id ?? "");
+    return {
+      waId,
+      messages: (thread.messages ?? [])
+        .filter((message) => message.id && !["reaction", "system", "revoke", "edit"].includes(message.type))
+        .map((message) => {
+          const inbound = String(message.from ?? "") === waId;
+          return {
+            externalMessageId: message.id,
+            direction: inbound ? "inbound" : "outbound",
+            status: inbound
+              ? MESSAGE_STATUS.RECEIVED
+              : (HISTORY_STATUS[String(message.history_context?.status).toLowerCase()] ?? MESSAGE_STATUS.SENT),
+            type: mapMessageType(message.type),
+            text: extractText(message),
+            media: extractMedia(message),
+            timestamp: toDate(message.timestamp),
+          };
+        }),
+    };
+  });
+  return {
+    threads: threads.filter((thread) => thread.waId && thread.messages.length),
+    progress: Number(item.metadata?.progress ?? 0),
+    // The owner can keep their old chats to themselves.
+    declined: (item.errors ?? []).some((error) => error.code === 2593109),
+  };
+}
+
+/** A message the owner typed on their phone. Null for an edit or a deletion. */
+export function normalizeEcho(message) {
+  if (!message?.id || ["reaction", "revoke", "edit", "system"].includes(message.type)) return null;
+  return {
+    externalMessageId: message.id,
+    waId: message.to ?? null,
+    type: mapMessageType(message.type),
+    text: extractText(message),
+    media: extractMedia(message),
+    location: message.location ?? null,
+    timestamp: toDate(message.timestamp),
+    raw: message,
+  };
+}
+
+/** Someone in the phone's address book. Null when they were removed or have no number. */
+export function normalizePhoneContact({ type, action, contact } = {}) {
+  if (type !== "contact" || action !== "add" || !contact?.phone_number) return null;
+  return { waId: contact.phone_number, name: contact.full_name ?? contact.first_name ?? null };
+}
+
 /**
  * News about a whole account, such as being disconnected. There is no phone number
  * in it. For partner events `entry.id` is the partner's business, not the account.
@@ -167,6 +244,7 @@ export function deriveEventType(payload) {
       ? EVENT_TYPE.CALL_RECEIVED
       : EVENT_TYPE.CALL_ENDED;
   }
+  if (extractBusinessAppChanges(payload).length) return "BUSINESS_APP_SYNC";
   // Not an EVENT_TYPE: businesses cannot build workflows on it.
   if (extractAccountChanges(payload).length) return "ACCOUNT_UPDATED";
   return null;

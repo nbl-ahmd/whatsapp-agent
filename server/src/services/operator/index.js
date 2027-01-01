@@ -56,7 +56,7 @@ export async function listClients() {
     getPlatformSetting(),
     prisma.message.groupBy({
       by: ["organizationId"],
-      where: { direction: "outbound", status: { not: "failed" }, createdAt: { gte: since } },
+      where: { direction: "outbound", origin: null, status: { not: "failed" }, createdAt: { gte: since } },
       _count: { _all: true },
     }),
     prisma.aiUsage.groupBy({ by: ["organizationId"], where: { createdAt: { gte: since } }, _sum: { cost: true } }),

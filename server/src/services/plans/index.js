@@ -43,6 +43,8 @@ const COUNTERS = {
       where: {
         organizationId,
         direction: "outbound",
+        // What the owner typed on their phone did not go through us.
+        origin: null,
         status: { not: "failed" },
         createdAt: { gte: monthStart() },
       },

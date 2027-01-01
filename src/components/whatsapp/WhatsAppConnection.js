@@ -396,7 +396,7 @@ export function WhatsAppConnection() {
                     Disconnect
                   </Button>
                 ) : null}
-                {number.providerMode !== "simulator" && number.status === "PENDING" ? (
+                {number.providerMode !== "simulator" && number.status === "PENDING" && !number.onBusinessApp ? (
                   <form
                     className="w-full space-y-2 rounded-lg bg-muted/50 p-3"
                     onSubmit={(event) => activate(event, number)}

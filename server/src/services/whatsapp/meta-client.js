@@ -269,6 +269,15 @@ export function subscribeApp(wabaId, options = {}) {
   });
 }
 
+/** Ask for the contacts or old chats of a number that is also in the Business app. Once each. */
+export function requestBusinessAppData(phoneNumberId, syncType, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/smb_app_data`, {
+    ...options,
+    method: "POST",
+    body: { messaging_product: "whatsapp", sync_type: syncType },
+  });
+}
+
 /** Stop delivering this WABA's webhooks to our app. */
 export function unsubscribeApp(wabaId, options = {}) {
   return callGraphApi(`/${encodeURIComponent(wabaId)}/subscribed_apps`, { ...options, method: "DELETE" });

@@ -60,7 +60,7 @@ export function readSignupMessage({ origin, data }) {
  * Open the window. Resolves with what to send to our server, or null when the
  * person closed it. Must run directly in a click.
  */
-export function openSignup({ configId }) {
+export function openSignup({ configId, coexistence }) {
   return new Promise((resolve, reject) => {
     let chosen = {};
     const listen = (event) => {
@@ -89,8 +89,8 @@ export function openSignup({ configId }) {
         override_default_response_type: true,
         extras: {
           version: "v5",
-          // On by default. Off until replies sent from the Business app reach us.
-          features: [{ name: "whatsapp_business_app_onboarding", enabled: false }],
+          // On by default at Meta, so switching it off has to be said.
+          ...(coexistence ? {} : { features: [{ name: "whatsapp_business_app_onboarding", enabled: false }] }),
         },
       },
     );

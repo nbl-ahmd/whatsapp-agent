@@ -36,6 +36,7 @@ export function getSignupSetup({ user = null } = {}) {
     appId: env.meta.appId,
     configId: env.meta.embeddedSignupConfigId,
     graphApiVersion: env.meta.graphApiVersion,
+    coexistence: env.meta.coexistence,
   };
 }
 
@@ -95,6 +96,10 @@ async function save({ organizationId, account, number, token }) {
         qualityRating: number.quality_rating ?? null,
         providerMode: PROVIDER_MODE.META,
         status: normalizePhoneStatus(number.status),
+        onBusinessApp: Boolean(number.is_on_biz_app),
+        // A new sign-up may ask Meta for both again.
+        contactsRequestedAt: null,
+        historyRequestedAt: null,
       };
       const { count } = await tx.whatsAppPhoneNumber.updateMany({
         where: { phoneNumberId, organizationId },
@@ -155,8 +160,8 @@ export async function connectFromSignup({
   const number = await getPhoneNumber(chosen.id, { ...options, fields: NUMBER_FIELDS });
   if (!number?.display_phone_number) throw new ValidationError("Meta did not return that phone number. Try again.");
 
-  // The owner's replies from that app do not reach us yet, so the AI would talk over them.
-  if (number.is_on_biz_app) {
+  // Without the owner's own replies from that app, the AI would talk over them.
+  if (number.is_on_biz_app && !env.meta.coexistence) {
     throw new ValidationError(
       "This number is still used in the WhatsApp Business app, which we do not support yet. Use a different number.",
     );
@@ -200,7 +205,7 @@ export async function connectFromSignup({
     phoneNumber: serializePhoneNumber(record),
     subscribed,
     // A new number still needs the PIN its owner chooses (POST /numbers/:id/activate).
-    needsActivation: record.status !== "CONNECTED",
+    needsActivation: !record.onBusinessApp && record.status !== "CONNECTED",
     diagnostics,
   };
 }

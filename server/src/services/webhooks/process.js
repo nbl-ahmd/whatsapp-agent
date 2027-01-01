@@ -13,6 +13,7 @@ import {
 } from "../messages/service.js";
 import { EVENT_TYPE } from "../../lib/constants.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
+import { enqueueHistory, importPhoneContacts, recordPhoneReply } from "../whatsapp/coexistence.js";
 import { applyAccountChange } from "../whatsapp/lifecycle.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { handleCallWebhook } from "../calls/index.js";
@@ -20,6 +21,7 @@ import { enqueueInboundEvent } from "../workers/index.js";
 import {
   deriveEventType,
   extractAccountChanges,
+  extractBusinessAppChanges,
   extractCallChanges,
   extractMessageChanges,
   normalizeInboundMessage,
@@ -43,7 +45,11 @@ export function hashWebhookPayload(rawBody) {
 
 export async function handleWhatsAppWebhook({ rawBody, payload, headers, accounts = [] }) {
   const externalEventId = hashWebhookPayload(rawBody);
-  const changes = [...extractMessageChanges(payload), ...extractCallChanges(payload)];
+  const changes = [
+    ...extractMessageChanges(payload),
+    ...extractCallChanges(payload),
+    ...extractBusinessAppChanges(payload),
+  ];
 
   // Resolve the tenant before persisting, so the raw event is never stored
   // without its organization once a phone number is known.
@@ -107,7 +113,7 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers, account
 
   for (const { change, phoneNumber } of resolved) {
     try {
-      processed += await processChange({ phoneNumber, value: change.value });
+      processed += await processChange({ phoneNumber, value: change.value, eventId: event.id });
     } catch (error) {
       errors.push(error.message);
       logger.error("Failed to process webhook change", {
@@ -153,7 +159,7 @@ export function withoutNumbers(payload, phoneNumberIds) {
   };
 }
 
-async function processChange({ phoneNumber, value }) {
+async function processChange({ phoneNumber, value, eventId }) {
   let processed = 0;
 
   for (const message of value.messages ?? []) {
@@ -173,6 +179,18 @@ async function processChange({ phoneNumber, value }) {
   for (const call of value.calls ?? []) {
     const result = await handleCallWebhook({ phoneNumber, call, contacts: value.contacts });
     if (result) processed += 1;
+  }
+
+  for (const echo of value.echoes ?? []) {
+    if (await recordPhoneReply({ phoneNumber, echo })) processed += 1;
+  }
+
+  if (value.phoneContacts) processed += await importPhoneContacts({ phoneNumber, contacts: value.phoneContacts });
+
+  // Up to months of chats: far too much to save before Meta stops waiting.
+  if (value.history?.length) {
+    await enqueueHistory({ phoneNumber, eventId });
+    processed += 1;
   }
 
   return processed;

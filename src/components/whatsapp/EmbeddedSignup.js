@@ -51,7 +51,13 @@ export function EmbeddedSignup({ setup, again = false, disabled, onConnected }) 
     >
       <ErrorAlert error={error} />
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Use a number that is not in the WhatsApp or WhatsApp Business app.</li>
+        {setup.coexistence ? (
+          <li>
+            You can keep using the WhatsApp Business app. When you answer someone there, the AI leaves that chat to you.
+          </li>
+        ) : (
+          <li>Use a number that is not in the WhatsApp or WhatsApp Business app.</li>
+        )}
         <li>Afterwards, add a payment method in WhatsApp Manager. Meta charges you directly for messages.</li>
       </ul>
       <Button className="self-start" disabled={disabled || busy || !ready} onClick={connect}>

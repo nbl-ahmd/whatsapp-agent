@@ -436,6 +436,11 @@ model WhatsAppPhoneNumber {
   // Outbound provider for this number: "meta" (Graph API) or "simulator"
   // (local dev: outbound is recorded but never leaves the machine).
   providerMode       String            @default("meta")
+  /// Still used in the WhatsApp Business app on the owner's phone as well.
+  onBusinessApp       Boolean           @default(false)
+  /// Meta hands over contacts and old chats once per sign-up, when asked.
+  contactsRequestedAt DateTime?
+  historyRequestedAt  DateTime?
   metadata           Json?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
@@ -535,6 +540,9 @@ model Message {
   status            MessageStatus    @default(queued)
   externalMessageId String?          @unique
   idempotencyKey    String?
+  /// Null: through this app. "phone": typed in the WhatsApp Business app.
+  /// "history": from before the number was connected.
+  origin            String?
   text              String?
   media             Json?
   interactive       Json?
