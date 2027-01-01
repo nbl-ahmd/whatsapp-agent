@@ -314,6 +314,10 @@ export function normalizeMessageStatus({ organizationId, phoneNumberId, status }
     status: mapStatus(status.status),
     recipientId: status.recipient_id ?? null,
     conversationCategory: status.conversation?.category ?? null,
+    // Meta is retiring `billable`, so only these two are kept.
+    pricing: status.pricing?.category
+      ? { pricingCategory: String(status.pricing.category), pricingType: status.pricing.type ?? null }
+      : null,
     error: status.errors?.[0] ?? null,
     timestamp: toDate(status.timestamp),
     raw: status,

@@ -54,19 +54,19 @@ function effectOf({ event, banState }, account) {
   }
 }
 
-export async function tellTeam({ organizationId, subject, text, key }) {
+export async function tellTeam({ organizationId, subject, text, key, path = "/whatsapp/connection" }) {
   const people = await prisma.user.findMany({
     where: { organizationId, isActive: true, role: { in: ["OWNER", "ADMIN"] } },
     select: { id: true, email: true },
   });
-  const link = `${env.frontendUrl.split(",")[0].trim().replace(/\/$/, "")}/whatsapp/connection`;
+  const link = `${env.frontendUrl.split(",")[0].trim().replace(/\/$/, "")}${path}`;
   const results = await Promise.allSettled(
     people.map(({ id, email }) =>
       sendEmail({ to: email, subject, text: `${text}\n\n${link}`, idempotencyKey: `${key}:${id}` }),
     ),
   );
   for (const { reason } of results) {
-    if (reason) logger.warn("Could not email about a WhatsApp connection", { organizationId, error: reason.message });
+    if (reason) logger.warn("Could not email the team", { organizationId, error: reason.message });
   }
 }
 

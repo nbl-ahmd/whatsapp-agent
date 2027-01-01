@@ -543,6 +543,10 @@ model Message {
   /// Null: through this app. "phone": typed in the WhatsApp Business app.
   /// "history": from before the number was connected.
   origin            String?
+  /// How Meta charges for it, from its delivery report: marketing, utility, service…
+  pricingCategory   String?
+  /// regular, free_customer_service, free_entry_point…
+  pricingType       String?
   text              String?
   media             Json?
   interactive       Json?

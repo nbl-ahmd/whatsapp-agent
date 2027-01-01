@@ -323,6 +323,8 @@ export async function processMessageStatus({ phoneNumber, status }) {
   if (!normalized.status) return null;
 
   return updateMessageStatusByExternalId({
+    organizationId: phoneNumber.organizationId,
+    pricing: normalized.pricing,
     externalMessageId: normalized.externalMessageId,
     status: normalized.status,
     timestamp: normalized.timestamp,
