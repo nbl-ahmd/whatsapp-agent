@@ -81,6 +81,10 @@ export const env = {
     accessToken: optional("WHATSAPP_ACCESS_TOKEN"),
     phoneNumberId: optional("WHATSAPP_PHONE_NUMBER_ID"),
     businessAccountId: optional("WHATSAPP_BUSINESS_ACCOUNT_ID"),
+    // Embedded Signup: our app and its login configuration. Off unless both are
+    // set, along with the app secret above, which must be the same app's.
+    appId: optional("WHATSAPP_APP_ID"),
+    embeddedSignupConfigId: optional("WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID"),
     blockedNumbers: optional("WHATSAPP_BLOCKED_NUMBERS", ""),
   },
 

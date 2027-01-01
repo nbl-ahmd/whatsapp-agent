@@ -407,6 +407,11 @@ model WhatsAppAccount {
   accessToken        String? // encrypted at rest (src/lib/crypto.js)
   appSecret          String? // encrypted at rest
   webhookVerifyToken String? // encrypted at rest
+  /// "manual": the business's own Meta app, keys pasted in. "embedded_signup": our
+  /// Meta app, so its deliveries are signed with our app secret. Set by the server only.
+  connectionMethod   String                @default("manual")
+  /// Null when the token does not expire, or when nobody told us.
+  tokenExpiresAt     DateTime?
   status             WhatsAppAccountStatus @default(PENDING)
   metadata           Json?
   createdAt          DateTime              @default(now())

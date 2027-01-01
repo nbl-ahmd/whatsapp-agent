@@ -43,6 +43,8 @@ router.post(
 router.post("/meta/discover", asyncHandler(requireAuth), admin, asyncHandler(accounts.discover));
 router.get("/meta/accounts", asyncHandler(requireAuth), admin, asyncHandler(accounts.metaAccounts));
 router.post("/meta/connect", asyncHandler(requireAuth), admin, asyncHandler(accounts.connect));
+router.get("/meta/embedded-signup", asyncHandler(requireAuth), admin, asyncHandler(accounts.signupSetup));
+router.post("/meta/embedded-signup", asyncHandler(requireAuth), admin, asyncHandler(accounts.embeddedSignup));
 router.post("/webhook-test", asyncHandler(requireAuth), admin, asyncHandler(accounts.webhookTest));
 router.get(
   "/webhook/subscription",

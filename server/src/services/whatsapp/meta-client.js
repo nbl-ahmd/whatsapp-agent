@@ -213,6 +213,32 @@ export function inspectToken(token, options = {}) {
   return callGraphApi(`/debug_token${queryString({ input_token: token })}`, options);
 }
 
+/**
+ * Swap the code from the Embedded Signup popup for the customer's business token.
+ * Meta takes the app secret in the query, so no error from here may carry the URL.
+ */
+export async function exchangeSignupCode({ appId, appSecret, code }) {
+  const query = queryString({ client_id: appId, client_secret: appSecret, code });
+  let response;
+  let data;
+  try {
+    response = await fetch(buildGraphUrl(`/oauth/access_token${query}`), {
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+    data = JSON.parse(await response.text());
+  } catch (error) {
+    if (!response || !(error instanceof SyntaxError)) throw unreachable("Meta", error);
+    data = {};
+  }
+  if (!response.ok || !data?.access_token) {
+    throw new ExternalServiceError(plainGraphError(data?.error, response.status), {
+      status: response.status,
+      error: data?.error,
+    });
+  }
+  return data;
+}
+
 /** The app a token was made for. */
 export function getTokenApp(options = {}) {
   return callGraphApi("/app?fields=id", options);

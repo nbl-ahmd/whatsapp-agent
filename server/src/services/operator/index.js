@@ -9,7 +9,7 @@ import { changeCredits, getCredits } from "../billing/credits.js";
 import { approvePaymentRequest, countWaiting, listPaymentRequests, rejectPaymentRequest } from "../billing/requests.js";
 import { getOnboarding } from "../onboarding/index.js";
 import { LIMIT_KEYS, PLANS, getPlanUsage, listPlans, monthStart, planFor, planName } from "../plans/index.js";
-import { ACCOUNT_TYPE, getCredentialSettings } from "../settings/index.js";
+import { ACCOUNT_TYPE, CONNECTION_METHOD, getCredentialSettings } from "../settings/index.js";
 
 /**
  * The people who run the service look after every business from here. This is the
@@ -167,6 +167,11 @@ export async function getClient({ organizationId }) {
       countWaiting({ organizationId }),
     ]);
 
+  // Connected through our app: there are no keys for them to save.
+  const throughOurApp = await prisma.whatsAppAccount.count({
+    where: { organizationId, connectionMethod: CONNECTION_METHOD.EMBEDDED_SIGNUP },
+  });
+
   const done = Object.fromEntries(onboarding.steps.map((step) => [step.id, step.done]));
   const { billing } = organization;
   return {
@@ -208,7 +213,7 @@ export async function getClient({ organizationId }) {
     // Everything that must be true before real customers write.
     ready: [
       { label: "Plan and AI approved", done: onboarding.steps.some((step) => step.id === "ai") && keys.ai.ready },
-      { label: "Meta keys saved", done: keys.meta.accessTokenConfigured && keys.meta.appSecretConfigured },
+      { label: "Meta keys saved", done: throughOurApp > 0 || (keys.meta.accessTokenConfigured && keys.meta.appSecretConfigured) },
       { label: "WhatsApp number connected", done: numbers.some((number) => number.status === "CONNECTED") },
       { label: "A real message has arrived", done: Boolean(lastLive) },
       { label: "Business facts added", done: done.knowledge },

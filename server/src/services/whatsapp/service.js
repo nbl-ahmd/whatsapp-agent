@@ -224,6 +224,7 @@ export function getPhoneNumber(phoneNumberId, options = {}) {
 }
 
 export const inspectToken = (token, options = {}) => metaClient.inspectToken(token, options);
+export const exchangeSignupCode = (args) => metaClient.exchangeSignupCode(args);
 export const getTokenApp = (options = {}) => metaClient.getTokenApp(options);
 export const getBusinesses = (options = {}) => metaClient.getBusinesses(options);
 export const getBusinessWabas = (businessId, kind, options = {}) =>

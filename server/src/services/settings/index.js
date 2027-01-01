@@ -25,6 +25,9 @@ export const ACCOUNT_TYPE = Object.freeze({ BYOK: "byok", AI_INCLUDED: "ai_inclu
 
 export const AI_PROVIDERS = Object.freeze(["mock", "openai"]);
 
+/** How a WhatsApp account was connected, which decides whose Meta app it belongs to. */
+export const CONNECTION_METHOD = Object.freeze({ MANUAL: "manual", EMBEDDED_SIGNUP: "embedded_signup" });
+
 const DEFAULT_GRAPH_URL = "https://graph.facebook.com";
 const DEFAULT_AI_URL = "https://api.openai.com/v1";
 const DEFAULT_AI_MODEL = "gpt-6-luna";
@@ -158,6 +161,22 @@ async function getRow(organizationId) {
 export async function getMetaConfig({ organizationId }) {
   const { row, managed } = await getRow(organizationId);
   return buildMetaConfig(row, managed);
+}
+
+/**
+ * Effective Meta configuration for one WhatsApp account. An account from Embedded
+ * Signup lives in our app, whatever keys the organization has of its own.
+ */
+export async function getAccountMetaConfig({ organizationId, account }) {
+  if (account?.connectionMethod !== CONNECTION_METHOD.EMBEDDED_SIGNUP) return getMetaConfig({ organizationId });
+  const platform = buildMetaConfig(null, true);
+  const accessToken = account.accessToken ? safeDecrypt(account.accessToken, "accessToken") : null;
+  return {
+    ...platform,
+    // Never our own token: it opens other businesses too.
+    accessToken,
+    source: { ...platform.source, accessToken: accessToken ? CONNECTION_METHOD.EMBEDDED_SIGNUP : "none" },
+  };
 }
 
 /** Effective AI configuration: the organization's own, or the platform's when it is included. */
@@ -356,7 +375,7 @@ export async function authorizeWhatsAppDelivery({ rawBody, signature, phoneNumbe
         where: { phoneNumberId: { in: ids } },
         select: {
           phoneNumberId: true,
-          whatsappAccount: { select: { appSecret: true } },
+          whatsappAccount: { select: { appSecret: true, connectionMethod: true } },
           organization: { select: { accountType: true, credentialSettings: true } },
         },
       })
@@ -382,10 +401,12 @@ export async function authorizeWhatsAppDelivery({ rawBody, signature, phoneNumbe
       organization.credentialSettings,
       organization.accountType === ACCOUNT_TYPE.MANAGED,
     );
-    const secrets = [
-      whatsappAccount?.appSecret ? safeDecrypt(whatsappAccount.appSecret, "appSecret") : null,
-      appSecret,
-    ].filter(Boolean);
+    // Our own secret speaks only for accounts that were connected through our app.
+    const secrets = (
+      whatsappAccount?.connectionMethod === CONNECTION_METHOD.EMBEDDED_SIGNUP
+        ? [env.meta.appSecret]
+        : [whatsappAccount?.appSecret ? safeDecrypt(whatsappAccount.appSecret, "appSecret") : null, appSecret]
+    ).filter(Boolean);
     if (secrets.length) anySecret = true;
     // A development machine without any secret still accepts unsigned events.
     const open = secrets.length === 0 && !env.isProduction;
