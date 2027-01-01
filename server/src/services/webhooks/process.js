@@ -14,6 +14,7 @@ import {
 import { EVENT_TYPE } from "../../lib/constants.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { enqueueHistory, importPhoneContacts, recordPhoneReply } from "../whatsapp/coexistence.js";
+import { recordAdClick } from "../whatsapp/ads.js";
 import { applyAccountChange } from "../whatsapp/lifecycle.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { handleCallWebhook } from "../calls/index.js";
@@ -278,6 +279,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     return null;
   }
 
+  if (normalized.ad) {
+    await recordAdClick({ phoneNumber, contactId: contact.id, message: persisted, ad: normalized.ad });
+  }
+
   // Recorded now, not in the background, so no send can slip in before it.
   if (consent) {
     await setConsent({
@@ -301,6 +306,7 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     ...baseEvent,
     ...flowOrMessageEvent(normalized),
     conversationCreated: created && !consent,
+    ad: consent ? null : normalized.ad,
     consent,
   });
 

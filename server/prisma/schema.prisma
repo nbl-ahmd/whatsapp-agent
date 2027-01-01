@@ -162,6 +162,8 @@ model Organization {
   aiUsage           AiUsage[]
   whatsappForms   WhatsAppFlow[]
   formSubmissions FlowSubmission[]
+  adClicks        AdClick[]
+  adResults       AdResult[]
 }
 
 // ---------------------------------------------------------------------------
@@ -414,6 +416,8 @@ model WhatsAppAccount {
   connectionMethod   String                @default("manual")
   /// Opens what WhatsApp sends our form endpoint. Encrypted at rest.
   flowPrivateKey     String?
+  /// Where Meta takes results of ads. Set only while the business shares them.
+  adDatasetId        String?
   /// Null when the token does not expire, or when nobody told us.
   tokenExpiresAt     DateTime?
   status             WhatsAppAccountStatus @default(PENDING)
@@ -423,6 +427,7 @@ model WhatsAppAccount {
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   phoneNumbers WhatsAppPhoneNumber[]
+  adClicks     AdClick[]
 
   @@unique([organizationId, wabaId])
   @@index([organizationId])
@@ -490,6 +495,7 @@ model Contact {
   forms          FlowSubmission[]
   reminders      Reminder[]
   bookings       Booking[]
+  adClicks       AdClick[]
 
   @@unique([organizationId, waId])
   @@unique([organizationId, instagramId])
@@ -1008,4 +1014,47 @@ model FlowSubmission {
 
   @@index([organizationId, completedAt])
   @@index([contactId])
+}
+
+/// Someone opened a chat from an ad.
+model AdClick {
+  id                String   @id @default(cuid())
+  organizationId    String
+  whatsappAccountId String
+  contactId         String
+  messageId         String   @unique
+  adId              String?
+  /// Meta's id for this one tap. Missing for ads in Status.
+  clickId           String?
+  headline          String?
+  url               String?
+  at                DateTime
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  contact         Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  results         AdResult[]
+
+  @@index([organizationId, at])
+  @@index([contactId, at])
+}
+
+/// What came of a tap: a form sent, a booking made.
+model AdResult {
+  id             String   @id @default(cuid())
+  organizationId String
+  clickId        String
+  event          String
+  /// The form or booking, so it counts once.
+  sourceKey      String   @unique
+  /// kept: only here. waiting, sending, sent, failed: shared with Meta.
+  status         String   @default("kept")
+  error          String?
+  at             DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  click        AdClick      @relation(fields: [clickId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, at])
+  @@index([clickId])
 }

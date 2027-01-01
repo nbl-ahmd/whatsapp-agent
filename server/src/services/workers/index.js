@@ -19,6 +19,7 @@ import { getConversation, setConversationMode } from "../conversations/service.j
 import { notifyAboutChat, pushAboutChat } from "../push/index.js";
 import { saveAnswers, sendFormToCrm, applyAnswers } from "../forms/index.js";
 import { importHistory, syncBusinessApp, syncFailed } from "../whatsapp/coexistence.js";
+import { AD_RESULT, recordAdResult, sendAdResult } from "../whatsapp/ads.js";
 import { warnAboutToken } from "../whatsapp/lifecycle.js";
 import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
@@ -53,6 +54,17 @@ export async function enqueueInboundEvent(event) {
         type: EVENT_TYPE.CONVERSATION_STARTED,
         text: null,
       }, key(EVENT_TYPE.CONVERSATION_STARTED)),
+    );
+  }
+
+  if (event.ad) {
+    jobs.push(
+      queue.enqueue(QUEUE_TOPIC.WEBHOOK_EVENT, {
+        ...event,
+        type: EVENT_TYPE.AD_CONVERSATION_STARTED,
+        // So a rule can look for one ad by the words in its headline.
+        text: event.ad.headline,
+      }, key(EVENT_TYPE.AD_CONVERSATION_STARTED)),
     );
   }
 
@@ -143,6 +155,12 @@ export async function processInboundEvent(received) {
     } else if (submission) {
       // Before the rules run, so they can use what was just filled in.
       await applyAnswers(submission);
+      await recordAdResult({
+        organizationId: event.organizationId,
+        contactId: event.contactId,
+        event: AD_RESULT.FORM,
+        key: `form:${submission.id}`,
+      });
     }
   }
 
@@ -226,6 +244,7 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
   queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
   queue.register(QUEUE_TOPIC.PUSH_SEND, pushAboutChat);
+  queue.register(QUEUE_TOPIC.AD_RESULT, sendAdResult);
   queue.register(QUEUE_TOPIC.FORM_TO_CRM, sendFormToCrm);
   queue.register(QUEUE_TOPIC.WHATSAPP_SYNC, syncBusinessApp, { onFailed: syncFailed });
   queue.register(QUEUE_TOPIC.WHATSAPP_HISTORY, importHistory);

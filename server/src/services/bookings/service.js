@@ -3,6 +3,7 @@ import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { AD_RESULT, recordAdResult } from "../whatsapp/ads.js";
 import { localDate, organizationTimezone, zonedInstant } from "../../lib/timezone.js";
 import { asInt, asString } from "../../lib/validate.js";
 import { sendToConversation } from "../messages/outbound.js";
@@ -292,6 +293,7 @@ export async function createBooking({
       metadata: { reference: result.booking.reference, service: result.booking.serviceKey },
     });
     if (result.booking.status === "confirmed") await scheduleReminder(result.booking);
+    await recordAdResult({ organizationId, contactId, event: AD_RESULT.BOOKING, key: `booking:${result.booking.id}` });
   }
   return result;
 }

@@ -250,6 +250,18 @@ export function deriveEventType(payload) {
   return null;
 }
 
+/** The ad or post this message came from. */
+function extractAd(referral) {
+  if (!referral) return null;
+  const text = (value, max) => (value ? String(value).slice(0, max) : null);
+  return {
+    adId: text(referral.source_id, 64),
+    clickId: text(referral.ctwa_clid, 1000),
+    headline: text(referral.headline, 300),
+    url: text(referral.source_url, 1000),
+  };
+}
+
 export function normalizeInboundMessage({ organizationId, phoneNumberId, message, contacts }) {
   const profile = contacts?.find((contact) => contact.wa_id === message.from) ?? contacts?.[0];
   const flowResponse = extractFlowResponse(message);
@@ -269,6 +281,7 @@ export function normalizeInboundMessage({ organizationId, phoneNumberId, message
     flowResponse,
     location: message.location ?? null,
     context: message.context ?? null,
+    ad: extractAd(message.referral),
     timestamp: toDate(message.timestamp),
     raw: message,
   };
