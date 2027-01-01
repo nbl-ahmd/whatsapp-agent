@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { recordFormSent, withFormToken } from "../forms/index.js";
 import { assertWithinPlan } from "../plans/index.js";
 import { randomUUID } from "node:crypto";
 import { CHANNEL } from "../../lib/constants.js";
@@ -605,7 +606,14 @@ function asInstagramText({ type, media, location, ...message }) {
  *   interactive?: object,
  * }} params
  */
-export async function sendMessage({
+export async function sendMessage(input) {
+  const prepared = withFormToken(input);
+  const result = await sendPrepared(prepared);
+  await recordFormSent(result.message);
+  return result;
+}
+
+async function sendPrepared({
   organizationId,
   phoneNumberId,
   to,

@@ -86,6 +86,10 @@ router.delete(
 
 // WhatsApp Flows.
 router.get("/flows", asyncHandler(requireAuth), asyncHandler(flows.list));
+router.get("/flows/answers", asyncHandler(requireAuth), asyncHandler(flows.answers));
+router.post("/flows/presets", asyncHandler(requireAuth), admin, asyncHandler(flows.createPreset));
+router.get("/flows/:flowId/settings", asyncHandler(requireAuth), admin, asyncHandler(flows.settings));
+router.patch("/flows/:flowId/settings", asyncHandler(requireAuth), admin, asyncHandler(flows.saveSettings));
 router.get("/flows/:flowId", asyncHandler(requireAuth), asyncHandler(flows.detail));
 router.get("/flows/:flowId/assets", asyncHandler(requireAuth), asyncHandler(flows.assets));
 router.get("/flows/:flowId/json", asyncHandler(requireAuth), asyncHandler(flows.json));
