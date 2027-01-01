@@ -115,7 +115,15 @@ async function withSpokenWords(event) {
  * automation already replied or handed the conversation to a human, in which
  * case exactly one responder has acted.
  */
-export async function processInboundEvent(received) {
+export async function processInboundEvent(queued) {
+  // Two contacts can become one while this waits, so the message says whose it is.
+  const message = queued.messageId
+    ? await prisma.message.findFirst({
+        where: { id: queued.messageId, organizationId: queued.organizationId },
+        select: { conversationId: true, contactId: true },
+      })
+    : null;
+  const received = { ...queued, ...message };
   const wrote = [EVENT_TYPE.MESSAGE_RECEIVED, EVENT_TYPE.FLOW_COMPLETED].includes(received.type);
   if (wrote && received.messageId && received.conversationId) {
     // A person has this chat, so nobody else is going to answer.

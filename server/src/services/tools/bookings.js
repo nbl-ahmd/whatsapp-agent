@@ -249,7 +249,7 @@ export const bookingTools = [
       await sendFlowMessage({
         organizationId: context.organizationId,
         phoneNumberId: conversation.phoneNumberId,
-        to: contact.waId,
+        contactId: contact.id,
         flowId: formId,
         flowCta: "Fill in details",
         bodyText: "Tell us your dates and we will check what is free.",

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { CHANNEL } from "../../lib/constants.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
+import { whatsAppAddress } from "../contacts/identity.js";
 import { upsertContact, upsertInstagramContact } from "../contacts/service.js";
 import { findOrCreateConversation, recordConversationActivity } from "../conversations/service.js";
 import { sendPrivateReply, sendSenderAction, sendText as sendInstagramText } from "../instagram/api.js";
@@ -12,6 +13,7 @@ import { logger } from "../../lib/logger.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
 import { getMetaConfig } from "../settings/index.js";
 import { resolveAccessToken, resolvePhoneNumberContext } from "../whatsapp/credentials.js";
+import { isWhatsAppUserId } from "../whatsapp/recipient.js";
 import {
   markRead as markWhatsAppRead,
   sendAudio as sendWhatsAppAudio,
@@ -252,12 +254,24 @@ async function previousAttempt({ organizationId, idempotencyKey }) {
   return { message: record, contact, conversation, providerResponse: null, duplicate: true };
 }
 
+/** A known contact by our id, or whoever `to` names: a phone number or a WhatsApp user id. */
+async function findRecipient({ organizationId, contactId, to }) {
+  if (!contactId) {
+    return upsertContact({ organizationId, ...(isWhatsAppUserId(to) ? { whatsappUserId: to } : { waId: to }) });
+  }
+  const contact = await prisma.contact.findFirst({ where: { id: contactId, organizationId } });
+  if (!contact) throw new NotFoundError("Contact not found");
+  if (!whatsAppAddress(contact)) throw new ValidationError("This contact has no WhatsApp number");
+  return prisma.contact.update({ where: { id: contact.id }, data: { lastSeenAt: new Date() } });
+}
+
 /**
  * Shared delivery path for every outbound type.
  */
 async function deliver({
   organizationId,
   phoneNumberId,
+  contactId,
   to,
   type,
   text,
@@ -281,7 +295,7 @@ async function deliver({
   const meta = await getMetaConfig({ organizationId });
   const accessToken = resolveAccessToken(context.whatsappAccount, meta.accessToken);
 
-  const contact = await upsertContact({ organizationId, waId: to, phone: to });
+  const contact = await findRecipient({ organizationId, contactId, to });
   // Templates are business-initiated. Ordinary replies stay possible, because
   // WhatsApp only allows them after the customer has written again.
   if (type === "template" && contact.optedOutAt) {
@@ -314,7 +328,7 @@ async function deliver({
             accessToken: accessToken ?? null,
             // Callers may pass our record id; Meta needs its own.
             phoneNumberId: context.phoneNumberId,
-            to,
+            to: contactId ? whatsAppAddress(contact) : to,
             baseUrl: meta.graphApiBaseUrl,
             version: meta.graphApiVersion,
           }),
@@ -596,7 +610,8 @@ function asInstagramText({ type, media, location, ...message }) {
  * @param {{
  *   organizationId: string,
  *   phoneNumberId: string,
- *   to: string,
+ *   to?: string,
+ *   contactId?: string, one of our contacts, instead of `to`
  *   type?: "text"|"image"|"document"|"audio"|"template"|"interactive"|"location",
  *   text?: string,
  *   previewUrl?: boolean,
@@ -608,6 +623,7 @@ function asInstagramText({ type, media, location, ...message }) {
 export async function sendMessage({
   organizationId,
   phoneNumberId,
+  contactId = null,
   to,
   type = "text",
   text,
@@ -620,7 +636,7 @@ export async function sendMessage({
   maskAs = null,
 }) {
   const recipient = String(to ?? "").trim();
-  if (!recipient) throw new ValidationError("Recipient (to) is required");
+  if (!recipient && !contactId) throw new ValidationError("Recipient (to) is required");
 
   switch (type) {
     case "text": {
@@ -630,6 +646,7 @@ export async function sendMessage({
         maskAs,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         text: body,
@@ -653,6 +670,7 @@ export async function sendMessage({
         idempotencyKey,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         text: payload.caption ?? undefined,
@@ -690,6 +708,7 @@ export async function sendMessage({
         idempotencyKey,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         // What was said, for the inbox and the AI. WhatsApp sends only the sound.
@@ -712,6 +731,7 @@ export async function sendMessage({
         maskAs,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         template: stored,
@@ -737,6 +757,7 @@ export async function sendMessage({
         idempotencyKey,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         text: typeof interactive.body?.text === "string" ? interactive.body.text : undefined,
@@ -759,6 +780,7 @@ export async function sendMessage({
         idempotencyKey,
         organizationId,
         phoneNumberId,
+        contactId,
         to: recipient,
         type,
         location: place,
@@ -816,18 +838,19 @@ export function sendToConversation({
         : {}),
       organizationId,
       phoneNumberId: conversation.phoneNumberId,
-      to: contact.waId,
+      contactId: contact.id,
     }),
   );
 }
 
-export function sendTextMessage({ organizationId, phoneNumberId, to, text, previewUrl, idempotencyKey }) {
-  return sendMessage({ organizationId, phoneNumberId, to, type: "text", text, previewUrl, idempotencyKey });
+export function sendTextMessage({ organizationId, phoneNumberId, contactId, to, text, previewUrl, idempotencyKey }) {
+  return sendMessage({ organizationId, phoneNumberId, contactId, to, type: "text", text, previewUrl, idempotencyKey });
 }
 
 export function sendTemplateMessage({
   organizationId,
   phoneNumberId,
+  contactId,
   to,
   name,
   language,
@@ -838,6 +861,7 @@ export function sendTemplateMessage({
     idempotencyKey,
     organizationId,
     phoneNumberId,
+    contactId,
     to,
     type: "template",
     template: { name, language, components },
@@ -886,6 +910,7 @@ export function buildFlowTemplateComponents({
 export function sendFlowTemplateMessage({
   organizationId,
   phoneNumberId,
+  contactId,
   to,
   name,
   language = "en_US",
@@ -898,6 +923,7 @@ export function sendFlowTemplateMessage({
     idempotencyKey,
     organizationId,
     phoneNumberId,
+    contactId,
     to,
     type: "template",
     template: {
@@ -916,6 +942,7 @@ export function sendFlowTemplateMessage({
 export function sendFlowMessage({
   organizationId,
   phoneNumberId,
+  contactId,
   to,
   flowId,
   flowName,
@@ -963,6 +990,7 @@ export function sendFlowMessage({
     idempotencyKey,
     organizationId,
     phoneNumberId,
+    contactId,
     to,
     type: "interactive",
     interactive,

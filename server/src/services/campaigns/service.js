@@ -17,7 +17,8 @@ import { isSwitchedOff } from "../plans/index.js";
 
 const audienceWhere = ({ organizationId, tag }) => ({
   organizationId,
-  waId: { not: null },
+  // Not everyone on WhatsApp shows a number; people on Instagram have neither.
+  OR: [{ waId: { not: null } }, { whatsappUserId: { not: null } }],
   optedInAt: { not: null },
   optedOutAt: null,
   ...(tag ? { tags: { has: tag } } : {}),
@@ -243,7 +244,7 @@ export async function sendToRecipient({ organizationId, recipientId }) {
       await sendTemplateMessage({
         organizationId,
         phoneNumberId: campaign.phoneNumberId,
-        to: contact.waId,
+        contactId: contact.id,
         name: campaign.templateName,
         language: campaign.language,
         idempotencyKey: `campaign:${campaign.id}:${contact.id}`,
