@@ -14,6 +14,7 @@ import {
   setCalling,
 } from "./service.js";
 import { isBlockedNumber } from "./blocked.js";
+import { findTokenAccounts } from "./token-accounts.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
@@ -279,6 +280,29 @@ export async function discoverMetaNumbers({
   } catch (error) {
     throw new ValidationError(`Meta could not read that WhatsApp account: ${error.message}`);
   }
+}
+
+/** List the WhatsApp accounts and numbers the saved token can open, so nobody has to copy an ID. */
+export async function listMetaAccounts({ organizationId }) {
+  const { token, meta } = await resolveConnectionToken({ organizationId });
+  // Our own token opens every business we look after. Never list those to one of them.
+  if (meta.source.accessToken !== "settings") {
+    throw new ValidationError("We look after this connection for you. Enter the account ID we gave you, or ask us.");
+  }
+
+  const [{ accounts, problem }, connected] = await Promise.all([
+    findTokenAccounts({ token, appSecret: meta.appSecret, options: graphOptions(meta, token) }),
+    prisma.whatsAppPhoneNumber.findMany({ where: { organizationId }, select: { phoneNumberId: true } }),
+  ]);
+  return {
+    accounts: accounts.map(({ id, name, numbers }) => ({
+      id,
+      name,
+      phoneNumbers: numbers.map(serializeDiscoveredNumber),
+    })),
+    problem,
+    connectedPhoneNumberIds: connected.map((row) => row.phoneNumberId),
+  };
 }
 
 /**

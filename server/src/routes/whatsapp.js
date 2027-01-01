@@ -41,6 +41,7 @@ router.post(
 // Test-number setup: discover numbers under a WABA, connect one, and prove the
 // wiring with diagnostics, a webhook handshake and an optional inbound event.
 router.post("/meta/discover", asyncHandler(requireAuth), admin, asyncHandler(accounts.discover));
+router.get("/meta/accounts", asyncHandler(requireAuth), admin, asyncHandler(accounts.metaAccounts));
 router.post("/meta/connect", asyncHandler(requireAuth), admin, asyncHandler(accounts.connect));
 router.post("/webhook-test", asyncHandler(requireAuth), admin, asyncHandler(accounts.webhookTest));
 router.get(

@@ -94,6 +94,8 @@ export function WhatsAppConnection() {
   const target = live.find((number) => number.id === picked) ?? live.at(-1) ?? null;
   const callbackUrl = webhook.data?.callbackUrl ?? `${API_URL}/api/webhooks/whatsapp`;
   const hasKeys = meta.accessTokenConfigured && meta.appSecretConfigured;
+  // With our shared token the server refuses: it opens other businesses too.
+  const canLookUp = meta.accessTokenConfigured && meta.source.accessToken === "settings";
   const canSaveKeys = Object.values(keys).some((value) => value?.trim());
 
   async function run(name, task) {
@@ -125,21 +127,37 @@ export function WhatsAppConnection() {
       settings.reload();
     });
 
+  const lookUp = () =>
+    run("lookup", async () => {
+      setFound(null);
+      setFound(await api.get("/api/whatsapp/meta/accounts"));
+    });
+
   const find = (event) => {
     event.preventDefault();
     run("find", async () => {
-      const result = await api.post("/api/whatsapp/meta/discover", { wabaId: wabaId.trim() });
-      setFound(result);
+      setFound(null);
+      const result = await api
+        .post("/api/whatsapp/meta/discover", { wabaId: wabaId.trim() })
+        .catch(async (refused) => {
+          // Show what the token can open, or why it opens nothing.
+          if (canLookUp) setFound(await api.get("/api/whatsapp/meta/accounts").catch(() => null));
+          throw refused;
+        });
+      setFound({
+        accounts: [{ id: result.waba.id, name: result.waba.name, phoneNumbers: result.phoneNumbers }],
+        connectedPhoneNumberIds: result.connectedPhoneNumberIds,
+      });
       if (result.phoneNumbers.length === 0) {
         throw new Error("Meta returned no numbers for that account ID. Check that you copied the Messaging account ID, not the Phone number ID.");
       }
     });
   };
 
-  const connect = (number) =>
+  const connect = (number, account) =>
     run(`connect:${number.phoneNumberId}`, async () => {
       await api.post("/api/whatsapp/meta/connect", {
-        wabaId: found.waba?.id ?? wabaId.trim(),
+        wabaId: account.id,
         phoneNumberId: number.phoneNumberId,
       });
       toast.success(`${number.displayPhoneNumber ?? "Number"} connected`);
@@ -201,6 +219,27 @@ export function WhatsAppConnection() {
   };
 
   const spin = (name) => (busy === name ? <Loader2 className="animate-spin" /> : null);
+
+  const idForm = (
+    <form className="flex flex-wrap items-end gap-2" onSubmit={find}>
+      <div className="min-w-60 flex-1 space-y-1.5">
+        <Label htmlFor="waba-id">Messaging account ID</Label>
+        <Input
+          id="waba-id"
+          inputMode="numeric"
+          required
+          value={wabaId}
+          onChange={(event) => setWabaId(event.target.value)}
+          placeholder="Older apps: WhatsApp Business Account ID"
+          disabled={!isAdmin}
+        />
+      </div>
+      <Button type="submit" variant={canLookUp ? "outline" : "default"} disabled={!isAdmin || busy !== null || !meta.accessTokenConfigured}>
+        {spin("find")}
+        {canLookUp ? "Look up this ID" : "Find numbers"}
+      </Button>
+    </form>
+  );
 
   const numberPicker = (id) =>
     live.length > 1 ? (
@@ -429,24 +468,19 @@ export function WhatsAppConnection() {
             )}
 
             <SetupStep number={managed ? 1 : 2} title="Choose your number" done={live.length > 0}>
-              <form className="flex flex-wrap items-end gap-2" onSubmit={find}>
-                <div className="min-w-60 flex-1 space-y-1.5">
-                  <Label htmlFor="waba-id">WhatsApp Business Account ID</Label>
-                  <Input
-                    id="waba-id"
-                    inputMode="numeric"
-                    required
-                    value={wabaId}
-                    onChange={(event) => setWabaId(event.target.value)}
-                    placeholder="Meta calls it Messaging account ID"
-                    disabled={!isAdmin}
-                  />
-                </div>
-                <Button type="submit" disabled={!isAdmin || busy !== null || !meta.accessTokenConfigured}>
-                  {spin("find")}
-                  Find numbers
-                </Button>
-              </form>
+              {canLookUp ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    We ask Meta which numbers your access token can use. You do not need to copy an ID.
+                  </p>
+                  <Button disabled={!isAdmin || busy !== null} onClick={lookUp}>
+                    {spin("lookup")}
+                    Find my numbers
+                  </Button>
+                </>
+              ) : (
+                idForm
+              )}
               {meta.accessTokenConfigured ? null : (
                 <p className="text-xs text-muted-foreground">
                   {managed
@@ -454,29 +488,55 @@ export function WhatsAppConnection() {
                     : "Save your access token in step 1 first."}
                 </p>
               )}
+              {found?.problem ? (
+                <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  {found.problem}
+                </p>
+              ) : null}
+              {found?.accounts.map((account) => (
+                <div key={account.id} className="rounded-lg border">
+                  <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{account.name ?? "WhatsApp account"}</span> · ID {account.id}
+                  </p>
+                  {account.phoneNumbers.length === 0 ? (
+                    <p className="px-3 py-2.5 text-sm text-muted-foreground">
+                      No number in this account yet. Add one in Meta, then look again.
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {account.phoneNumbers.map((number) => (
+                        <li key={number.phoneNumberId} className="flex items-center gap-3 px-3 py-2.5">
+                          <MessageCircle className="size-4 text-emerald-600" />
+                          <span className="min-w-0 flex-1 text-sm">
+                            <span className="block font-medium">{number.displayPhoneNumber ?? number.phoneNumberId}</span>
+                            <span className="text-xs text-muted-foreground">{number.verifiedName}</span>
+                          </span>
+                          <Button size="sm" disabled={busy !== null} onClick={() => connect(number, account)}>
+                            {spin(`connect:${number.phoneNumberId}`)}
+                            {(found.connectedPhoneNumberIds ?? []).includes(number.phoneNumberId) ? "Reconnect" : "Connect"}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+              {canLookUp ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted-foreground">Number not listed? Enter the account ID</summary>
+                  <div className="mt-3 space-y-3">
+                    {idForm}
+                    <HowTo id="accountId" />
+                  </div>
+                </details>
+              ) : null}
               {managed ? null : (
                 <>
-                  <HowTo id="accountId" />
+                  {canLookUp ? null : <HowTo id="accountId" />}
                   <HowTo id="realNumber" />
                 </>
               )}
-              {found?.phoneNumbers.length ? (
-                <ul className="divide-y rounded-lg border">
-                  {found.phoneNumbers.map((number) => (
-                    <li key={number.phoneNumberId} className="flex items-center gap-3 px-3 py-2.5">
-                      <MessageCircle className="size-4 text-emerald-600" />
-                      <span className="min-w-0 flex-1 text-sm">
-                        <span className="block font-medium">{number.displayPhoneNumber ?? number.phoneNumberId}</span>
-                        <span className="text-xs text-muted-foreground">{number.verifiedName}</span>
-                      </span>
-                      <Button size="sm" disabled={busy !== null} onClick={() => connect(number)}>
-                        {spin(`connect:${number.phoneNumberId}`)}
-                        {(found.connectedPhoneNumberIds ?? []).includes(number.phoneNumberId) ? "Reconnect" : "Connect"}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
             </SetupStep>
 
             <SetupStep

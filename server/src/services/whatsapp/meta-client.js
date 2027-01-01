@@ -103,7 +103,8 @@ export async function callGraphApi(path, options = {}) {
     const graphError = data?.error;
     throw new ExternalServiceError(
       plainGraphError(graphError, response.status),
-      { status: response.status, path, error: graphError },
+      // Without the query: looking up a token puts that token in it.
+      { status: response.status, path: path.split("?")[0], error: graphError },
     );
   }
 
@@ -200,6 +201,31 @@ export function getWabaPhoneNumbers(wabaId, options = {}) {
       after: options.after,
       before: options.before,
     })}`,
+    options,
+  );
+}
+
+/**
+ * What Meta knows about a token: whether it works, its permissions, and the
+ * accounts each permission is limited to. Meta only takes it in the query.
+ */
+export function inspectToken(token, options = {}) {
+  return callGraphApi(`/debug_token${queryString({ input_token: token })}`, options);
+}
+
+/** The app a token was made for. */
+export function getTokenApp(options = {}) {
+  return callGraphApi("/app?fields=id", options);
+}
+
+export function getBusinesses(options = {}) {
+  return callGraphApi("/me/businesses?fields=id&limit=25", options);
+}
+
+/** @param {"owned"|"client"} kind */
+export function getBusinessWabas(businessId, kind, options = {}) {
+  return callGraphApi(
+    `/${encodeURIComponent(businessId)}/${kind}_whatsapp_business_accounts?fields=id&limit=25`,
     options,
   );
 }

@@ -223,6 +223,12 @@ export function getPhoneNumber(phoneNumberId, options = {}) {
   return metaClient.getPhoneNumber(phoneNumberId, options);
 }
 
+export const inspectToken = (token, options = {}) => metaClient.inspectToken(token, options);
+export const getTokenApp = (options = {}) => metaClient.getTokenApp(options);
+export const getBusinesses = (options = {}) => metaClient.getBusinesses(options);
+export const getBusinessWabas = (businessId, kind, options = {}) =>
+  metaClient.getBusinessWabas(businessId, kind, options);
+
 export function getWaba(wabaId, options = {}) {
   return metaClient.getWaba(wabaId, options);
 }

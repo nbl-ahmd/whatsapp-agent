@@ -141,7 +141,7 @@ export const GUIDES = {
     note: "It stops working within about a day, so replace it with a permanent one before customers write to you.",
   },
   accountId: {
-    title: "Where to find the account ID",
+    title: "Number not listed? Where to find the account ID",
     link: META_APPS,
     steps: [
       WHATSAPP_MENU,
@@ -181,7 +181,7 @@ export const GUIDES = {
       "Open **Account tools**, then **Phone numbers**, and add your number.",
       "Enter the name customers will see, then the code Meta sends by SMS or call.",
       "Add a payment method for your WhatsApp account in Meta Business Settings.",
-      "Come back here, press **Find numbers** and connect the new number.",
+      "Come back here, press **Find my numbers** and connect the new number.",
       "Not in the list? It is under a different WhatsApp account. Give your system user access to that account in Meta, then paste that account's ID here instead.",
       "Press **Turn on incoming messages** again. A different account needs its own.",
       "If it shows as pending, choose a 6-digit PIN here and press **Activate**.",

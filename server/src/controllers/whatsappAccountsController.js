@@ -3,6 +3,7 @@ import {
   connectMetaNumber,
   createAccount,
   discoverMetaNumbers,
+  listMetaAccounts,
   getWebhookStatus,
   listAccounts,
   listPhoneNumbers,
@@ -90,6 +91,10 @@ export async function discover(req, res) {
     phoneNumberId: body.phoneNumberId,
   });
   return ok(res, result);
+}
+
+export async function metaAccounts(req, res) {
+  return ok(res, await listMetaAccounts({ organizationId: req.auth.organizationId }));
 }
 
 export async function connect(req, res) {
