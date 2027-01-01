@@ -37,8 +37,8 @@ export async function accounts(req, res) {
 
 export async function create(req, res) {
   const phoneNumber = await createAccount({
-    organizationId: req.auth.organizationId,
     ...(req.body ?? {}),
+    organizationId: req.auth.organizationId,
     req,
   });
   return created(res, { phoneNumber });
