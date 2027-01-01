@@ -196,6 +196,23 @@ test("a call is connected, then accepted with the same SDP, and only then has so
   assert.equal(await prisma.job.count({ where: { organizationId: number.organizationId } }), 0);
 });
 
+test("a caller who hides their number is answered, and is nobody else", async (t) => {
+  const { number, organizationId } = await business(t);
+  const ids = [`wacid.${rand()}`, `wacid.${rand()}`];
+  const users = [`IN.${rand()}`, `IN.${rand()}`];
+  for (const [index, id] of ids.entries()) {
+    await deliver(number, connect(id, { from: undefined, from_user_id: users[index] }));
+    await until(async () => (await stateOf(id)) === "live", "the call to be answered");
+  }
+  const contacts = await prisma.contact.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(contacts.map((contact) => [contact.whatsappUserId, contact.waId]), users.map((user) => [user, null]));
+
+  const nobody = `wacid.${rand()}`;
+  const result = await deliver(number, connect(nobody, { from: undefined }));
+  assert.deepEqual([result.processed, result.errors, await row(nobody)], [0, [], null]);
+  assert.equal(await prisma.contact.count({ where: { organizationId } }), 2);
+});
+
 test("a repeated webhook does not answer twice, and Meta's ending is recorded once", async (t) => {
   const { number, id } = await liveCall(t);
   await deliver(number, connect(id));

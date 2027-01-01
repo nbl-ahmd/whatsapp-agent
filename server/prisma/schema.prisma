@@ -470,8 +470,10 @@ model WhatsAppPhoneNumber {
 model Contact {
   id             String    @id @default(cuid())
   organizationId String
-  /// Null for people known only on Instagram.
+  /// The phone number. Null for people on Instagram, and for WhatsApp users who hide it.
   waId           String?
+  /// WhatsApp's own id for this person, for one business. Sent with or without a number.
+  whatsappUserId String?
   instagramId    String?
   phone          String?
   name           String?
@@ -498,6 +500,7 @@ model Contact {
   adClicks       AdClick[]
 
   @@unique([organizationId, waId])
+  @@unique([organizationId, whatsappUserId])
   @@unique([organizationId, instagramId])
   @@index([organizationId])
   @@index([tags], type: Gin)
