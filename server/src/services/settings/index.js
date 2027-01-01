@@ -359,6 +359,36 @@ export async function listWebhookVerifyTokens() {
   return [...tokens];
 }
 
+/** App secrets that may sign deliveries about one account. */
+function secretsFor(account, organization) {
+  // Our own secret speaks only for accounts that were connected through our app.
+  if (account?.connectionMethod === CONNECTION_METHOD.EMBEDDED_SIGNUP) return [env.meta.appSecret].filter(Boolean);
+  const { appSecret } = buildMetaConfig(
+    organization.credentialSettings,
+    organization.accountType === ACCOUNT_TYPE.MANAGED,
+  );
+  return [account?.appSecret ? safeDecrypt(account.appSecret, "appSecret") : null, appSecret].filter(Boolean);
+}
+
+/**
+ * The accounts this signature may speak for, out of those a delivery names. There is
+ * no phone number in such news, so without this one tenant could report another as
+ * disconnected. Two tenants can hold the same account; each is judged by its own secret.
+ */
+export async function authorizeAccountNews({ rawBody, signature, wabaIds = [] }) {
+  if (wabaIds.length === 0) return [];
+  const accounts = await prisma.whatsAppAccount.findMany({
+    where: { wabaId: { in: [...new Set(wabaIds)] } },
+    include: {
+      phoneNumbers: true,
+      organization: { select: { accountType: true, credentialSettings: true } },
+    },
+  });
+  return accounts.filter(({ organization, ...account }) =>
+    secretsFor(account, organization).some((secret) => verifySignature(rawBody, signature, secret)),
+  );
+}
+
 /**
  * Decide which phone numbers named in a delivery its signature may speak for.
  *
@@ -397,16 +427,7 @@ export async function authorizeWhatsAppDelivery({ rawBody, signature, phoneNumbe
   const untrusted = new Set();
   let anySecret = false;
   for (const { phoneNumberId, whatsappAccount, organization } of numbers) {
-    const { appSecret } = buildMetaConfig(
-      organization.credentialSettings,
-      organization.accountType === ACCOUNT_TYPE.MANAGED,
-    );
-    // Our own secret speaks only for accounts that were connected through our app.
-    const secrets = (
-      whatsappAccount?.connectionMethod === CONNECTION_METHOD.EMBEDDED_SIGNUP
-        ? [env.meta.appSecret]
-        : [whatsappAccount?.appSecret ? safeDecrypt(whatsappAccount.appSecret, "appSecret") : null, appSecret]
-    ).filter(Boolean);
+    const secrets = secretsFor(whatsappAccount, organization);
     if (secrets.length) anySecret = true;
     // A development machine without any secret still accepts unsigned events.
     const open = secrets.length === 0 && !env.isProduction;

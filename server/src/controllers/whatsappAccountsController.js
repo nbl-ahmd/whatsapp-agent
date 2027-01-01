@@ -112,7 +112,7 @@ export async function connect(req, res) {
 
 /** What the popup needs to open. Ids only: they are public. */
 export async function signupSetup(req, res) {
-  return ok(res, getSignupSetup());
+  return ok(res, getSignupSetup({ user: req.auth.user }));
 }
 
 export async function embeddedSignup(req, res) {
@@ -123,6 +123,7 @@ export async function embeddedSignup(req, res) {
     phoneNumberId: body.phoneNumberId,
     wabaId: body.wabaId,
     callbackUrl: callbackUrlFor(req),
+    user: req.auth.user,
     req,
   });
   return created(res, result);

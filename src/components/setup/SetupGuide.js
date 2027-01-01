@@ -94,7 +94,10 @@ function buildSteps({ settings, numbers, webhook, onboarding, instagram, ourAi }
     {
       id: "keys",
       title: "Create your Meta app and copy its keys",
-      done: meta.accessTokenConfigured && meta.appSecretConfigured,
+      // A number connected in Meta's window uses our app, so there are no keys to copy.
+      done:
+        (meta.accessTokenConfigured && meta.appSecretConfigured) ||
+        numbers.some((number) => number.account?.connectionMethod === "embedded_signup"),
       body: "This is the longest step. You need two things from Meta: the app secret and an access token.",
       guides: ["metaApp", "appSecret", "permanentToken", "temporaryToken"],
       action: ["/whatsapp/connection", "Paste the keys"],

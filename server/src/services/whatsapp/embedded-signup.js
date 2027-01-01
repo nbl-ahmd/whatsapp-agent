@@ -10,6 +10,7 @@ import { CONNECTION_METHOD } from "../settings/index.js";
 import { assertRoomForNumber, normalizePhoneStatus, serializePhoneNumber } from "./accounts.js";
 import { isBlockedNumber } from "./blocked.js";
 import { runWhatsAppDiagnostics, subscribeWaba } from "./diagnostics.js";
+import { watchTokenExpiry } from "./lifecycle.js";
 import { exchangeSignupCode, getPhoneNumber } from "./service.js";
 import { findTokenAccounts } from "./token-accounts.js";
 
@@ -26,8 +27,10 @@ const TAKEN = "That WhatsApp number is connected to another organization";
 
 const isReady = () => Boolean(env.meta.appId && env.meta.appSecret && env.meta.embeddedSignupConfigId);
 
-export function getSignupSetup() {
-  if (!isReady()) return { available: false };
+const isOpenTo = (user) => isReady() && (env.meta.embeddedSignupOpen || user?.isOperator === true);
+
+export function getSignupSetup({ user = null } = {}) {
+  if (!isOpenTo(user)) return { available: false };
   return {
     available: true,
     appId: env.meta.appId,
@@ -120,9 +123,10 @@ export async function connectFromSignup({
   phoneNumberId = null,
   wabaId = null,
   callbackUrl = null,
+  user = null,
   req = null,
 }) {
-  if (!isReady()) throw new ForbiddenError("Connecting through Meta's window is not available yet");
+  if (!isOpenTo(user)) throw new ForbiddenError("Connecting through Meta's window is not available yet");
   const signupCode = asString(code, "code", { required: true, max: 4096 });
   const hints = {
     phoneNumberId: asString(phoneNumberId, "phoneNumberId", { max: 64 }),
@@ -175,6 +179,8 @@ export async function connectFromSignup({
     metadata: { phoneNumberId: chosen.id, wabaId: record.whatsappAccount.wabaId },
     req,
   });
+
+  await watchTokenExpiry(record.whatsappAccount);
 
   const subscribed = await subscribeWaba({ organizationId, phoneNumberId: record.id, req }).then(
     (result) => result.ok,

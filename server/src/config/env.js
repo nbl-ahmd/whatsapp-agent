@@ -85,6 +85,9 @@ export const env = {
     // set, along with the app secret above, which must be the same app's.
     appId: optional("WHATSAPP_APP_ID"),
     embeddedSignupConfigId: optional("WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID"),
+    // Until Meta approves our app only people with a role in it can sign up, so
+    // only the people who run the service see the button. "true" opens it to all.
+    embeddedSignupOpen: optional("WHATSAPP_EMBEDDED_SIGNUP_OPEN") === "true",
     blockedNumbers: optional("WHATSAPP_BLOCKED_NUMBERS", ""),
   },
 

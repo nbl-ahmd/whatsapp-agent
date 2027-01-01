@@ -13,11 +13,13 @@ import {
 } from "../messages/service.js";
 import { EVENT_TYPE } from "../../lib/constants.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
+import { applyAccountChange } from "../whatsapp/lifecycle.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { handleCallWebhook } from "../calls/index.js";
 import { enqueueInboundEvent } from "../workers/index.js";
 import {
   deriveEventType,
+  extractAccountChanges,
   extractCallChanges,
   extractMessageChanges,
   normalizeInboundMessage,
@@ -39,7 +41,7 @@ export function hashWebhookPayload(rawBody) {
   return createHash("sha256").update(rawBody, "utf8").digest("hex");
 }
 
-export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
+export async function handleWhatsAppWebhook({ rawBody, payload, headers, accounts = [] }) {
   const externalEventId = hashWebhookPayload(rawBody);
   const changes = [...extractMessageChanges(payload), ...extractCallChanges(payload)];
 
@@ -72,6 +74,11 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
   if (blocked.size && blocked.size === new Set(changes.map((c) => c.phoneNumberId)).size) {
     return { duplicate: false, processed: 0, errors: [] };
   }
+
+  const news = extractAccountChanges(payload).flatMap((change) =>
+    accounts.filter((account) => account.wabaId === change.wabaId).map((account) => ({ change, account })),
+  );
+  organizationId ??= news[0]?.account.organizationId ?? null;
 
   let event;
   try {
@@ -107,6 +114,15 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers }) {
         phoneNumberId: change.phoneNumberId,
         error: error.message,
       });
+    }
+  }
+
+  for (const { change, account } of news) {
+    try {
+      if (await applyAccountChange({ account, change, eventId: event.id })) processed += 1;
+    } catch (error) {
+      errors.push(error.message);
+      logger.error("Failed to process account news", { event: change.event, error: error.message });
     }
   }
 

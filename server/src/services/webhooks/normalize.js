@@ -132,6 +132,30 @@ export function extractCallChanges(payload) {
   return changes;
 }
 
+/**
+ * News about a whole account, such as being disconnected. There is no phone number
+ * in it. For partner events `entry.id` is the partner's business, not the account.
+ */
+export function extractAccountChanges(payload) {
+  const changes = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry?.changes ?? []) {
+      if (change?.field !== "account_update" || !change.value?.event) continue;
+      const { value } = change;
+      const wabaId = value.waba_info?.waba_id ?? entry.id;
+      if (!wabaId) continue;
+      changes.push({
+        wabaId: String(wabaId),
+        event: String(value.event),
+        reason: value.disconnection_info?.reason ?? null,
+        banState: value.ban_info?.waba_ban_state ?? null,
+        restrictions: (value.restriction_info ?? []).map((item) => item.restriction_type).filter(Boolean),
+      });
+    }
+  }
+  return changes;
+}
+
 export function deriveEventType(payload) {
   for (const change of extractMessageChanges(payload)) {
     if ((change.value.messages?.length ?? 0) > 0) return EVENT_TYPE.MESSAGE_RECEIVED;
@@ -143,6 +167,8 @@ export function deriveEventType(payload) {
       ? EVENT_TYPE.CALL_RECEIVED
       : EVENT_TYPE.CALL_ENDED;
   }
+  // Not an EVENT_TYPE: businesses cannot build workflows on it.
+  if (extractAccountChanges(payload).length) return "ACCOUNT_UPDATED";
   return null;
 }
 

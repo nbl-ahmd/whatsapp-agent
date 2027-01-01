@@ -108,4 +108,5 @@ export const QUEUE_TOPIC = Object.freeze({
   OUTBOUND_MESSAGE: "outbound.message",
   WAITING_EMAIL: "waiting.email",
   PUSH_SEND: "push.send",
+  WHATSAPP_TOKEN_EXPIRY: "whatsapp.token_expiry",
 });

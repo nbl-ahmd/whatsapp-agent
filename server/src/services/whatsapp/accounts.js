@@ -18,6 +18,7 @@ import { findTokenAccounts } from "./token-accounts.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
+import { stopDeliveries } from "./lifecycle.js";
 import { CONNECTION_METHOD, getMetaConfig, updateCredentialSettings } from "../settings/index.js";
 
 /**
@@ -56,6 +57,7 @@ export function serializePhoneNumber(record) {
           wabaId: record.whatsappAccount.wabaId,
           status: record.whatsappAccount.status,
           connectionMethod: record.whatsappAccount.connectionMethod,
+          tokenExpiresAt: record.whatsappAccount.tokenExpiresAt,
           ...credentialFlags(record.whatsappAccount),
         }
       : null,
@@ -437,6 +439,7 @@ export async function connectMetaNumber({
 export async function removePhoneNumber({ organizationId, id, req = null }) {
   const record = await prisma.whatsAppPhoneNumber.findFirst({
     where: { id, organizationId },
+    include: { whatsappAccount: true },
   });
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
 
@@ -446,6 +449,7 @@ export async function removePhoneNumber({ organizationId, id, req = null }) {
     where: { whatsappAccountId: record.whatsappAccountId },
   });
   if (remaining === 0) {
+    await stopDeliveries(record.whatsappAccount);
     await prisma.whatsAppAccount.delete({ where: { id: record.whatsappAccountId } });
   }
 

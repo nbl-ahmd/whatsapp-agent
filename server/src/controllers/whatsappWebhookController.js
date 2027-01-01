@@ -1,6 +1,7 @@
 import { logger } from "../lib/logger.js";
-import { authorizeWhatsAppDelivery, listWebhookVerifyTokens } from "../services/settings/index.js";
+import { authorizeAccountNews, authorizeWhatsAppDelivery, listWebhookVerifyTokens } from "../services/settings/index.js";
 import { handleWhatsAppWebhook, withoutNumbers } from "../services/webhooks/process.js";
+import { extractAccountChanges } from "../services/webhooks/normalize.js";
 import { verifyChallenge } from "../services/webhooks/verify.js";
 
 /**
@@ -68,6 +69,12 @@ export async function receiveWebhook(req, res) {
     payload = withoutNumbers(payload, delivery.untrusted);
   }
 
+  const accounts = await authorizeAccountNews({
+    rawBody,
+    signature,
+    wabaIds: extractAccountChanges(payload).map((change) => change.wabaId),
+  });
+
   const headers = {
     "content-type": req.get("content-type"),
     "x-hub-signature-256": signature,
@@ -75,7 +82,7 @@ export async function receiveWebhook(req, res) {
   };
 
   try {
-    const result = await handleWhatsAppWebhook({ rawBody, payload, headers });
+    const result = await handleWhatsAppWebhook({ rawBody, payload, headers, accounts });
     if (result.errors.length > 0) return res.status(500).json({ error: "processing_failed" });
     return res.status(200).json({ received: true, ...result });
   } catch (error) {

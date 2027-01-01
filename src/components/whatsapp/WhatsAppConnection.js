@@ -15,6 +15,7 @@ import { HowTo } from "@/components/setup/HowTo";
 import { FullStepsToggle, WeDoThisNote } from "@/components/setup/WeDoThis";
 import { SetupStep } from "@/components/SetupStep";
 import { ErrorAlert, LoadingRows, SectionCard, StatusBadge } from "@/components/ui";
+import { EmbeddedSignup } from "@/components/whatsapp/EmbeddedSignup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,6 +70,7 @@ export function WhatsAppConnection() {
   const webhook = useResource("/api/whatsapp/webhook-status", { refreshMs: 6_000 });
 
   const onboarding = useResource("/api/organizations/onboarding");
+  const signup = useResource("/api/whatsapp/meta/embedded-signup", { enabled: isAdmin });
 
   const [technical, setTechnical] = useState(false);
   const [keys, setKeys] = useState({});
@@ -83,14 +85,18 @@ export function WhatsAppConnection() {
   const [error, setError] = useState(null);
 
   if (settings.error) return <ErrorAlert error={settings.error} />;
-  if (!settings.data || !numbers.data || (!onboarding.data && !onboarding.error)) return <LoadingRows rows={4} />;
+  if (!settings.data || !numbers.data || (!onboarding.data && !onboarding.error) || signup.loading) return <LoadingRows rows={4} />;
 
   const { meta, accountType } = settings.data;
   const managed = accountType === "managed";
-  const assisted = weSetUp(onboarding.data);
+  // In Meta's window everyone can connect by themselves, so nobody waits for us.
+  const canSignUp = Boolean(signup.data?.available);
+  const assisted = weSetUp(onboarding.data) && !canSignUp;
+  const showSteps = technical || !(assisted || canSignUp);
   const list = numbers.data.phoneNumbers;
   const live = list.filter((number) => number.providerMode !== "simulator");
   // Newest first: after replacing a number, the old one is rarely the one meant.
+  const throughOurApp = live.filter((number) => number.account?.connectionMethod === "embedded_signup");
   const target = live.find((number) => number.id === picked) ?? live.at(-1) ?? null;
   const callbackUrl = webhook.data?.callbackUrl ?? `${API_URL}/api/webhooks/whatsapp`;
   const hasKeys = meta.accessTokenConfigured && meta.appSecretConfigured;
@@ -305,6 +311,13 @@ export function WhatsAppConnection() {
     </form>
   );
 
+  const receiving = (
+    <Button size="sm" disabled={!isAdmin || busy !== null || !target} onClick={subscribe}>
+      {spin("subscribe")}
+      Turn on incoming messages
+    </Button>
+  );
+
   const webhookFields = (
     <>
       <p className="text-sm text-muted-foreground">
@@ -362,6 +375,11 @@ export function WhatsAppConnection() {
                       ? "Practice number: nothing is sent to WhatsApp"
                       : (number.verifiedName ?? "No display name yet")}
                   </p>
+                  {number.account?.tokenExpiresAt ? (
+                    <p className="text-xs text-muted-foreground">
+                      Connect again before {new Date(number.account.tokenExpiresAt).toLocaleDateString()}, when Meta&apos;s permission ends.
+                    </p>
+                  ) : null}
                 </div>
                 {number.providerMode === "simulator" ? (
                   <Button variant="outline" size="sm" asChild>
@@ -431,6 +449,27 @@ export function WhatsAppConnection() {
         </div>
       )}
 
+      {canSignUp ? (
+        <>
+          <EmbeddedSignup
+            setup={signup.data}
+            again={live.length > 0}
+            disabled={busy !== null}
+            onConnected={() => {
+              numbers.reload();
+              webhook.reload();
+              onboarding.reload();
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">Have your own Meta developer app?</p>
+            <Button variant="outline" size="sm" aria-expanded={technical} onClick={() => setTechnical(!technical)}>
+              {technical ? "Hide those steps" : "Use my own app instead"}
+            </Button>
+          </div>
+        </>
+      ) : null}
+
       {assisted && !technical ? (
         <WeDoThisNote
           title={live.length > 0 ? "We look after the connection" : "We connect your number for you"}
@@ -449,7 +488,7 @@ export function WhatsAppConnection() {
       ) : null}
       {assisted ? <FullStepsToggle open={technical} onToggle={() => setTechnical(!technical)} /> : null}
 
-      {assisted && !technical ? null : (
+      {showSteps ? (
         <SectionCard
           title="Connect a real number"
           description={managed ? "Choose your number and switch on incoming messages." : "You need a free Meta developer account. Each step shows where to find what it asks for."}
@@ -546,10 +585,7 @@ export function WhatsAppConnection() {
             >
               {managed ? null : webhookFields}
               {numberPicker("subscribe-number")}
-              <Button size="sm" disabled={!isAdmin || busy !== null || !target} onClick={subscribe}>
-                {spin("subscribe")}
-                Turn on incoming messages
-              </Button>
+              {receiving}
             </SetupStep>
 
             <SetupStep
@@ -584,7 +620,7 @@ export function WhatsAppConnection() {
             </SetupStep>
           </div>
         </SectionCard>
-      )}
+      ) : null}
 
       {/* Before we connect a number, a client has nothing to check here. */}
       {assisted && !technical && live.length === 0 ? null : (
@@ -600,6 +636,7 @@ export function WhatsAppConnection() {
             }
           >
             {numberPicker("check-number")}
+            {throughOurApp.length > 0 && !showSteps ? receiving : null}
             {checks ? <CheckList checks={checks} /> : null}
             {webhook.data ? (
               <p className="mt-1 text-sm text-muted-foreground">

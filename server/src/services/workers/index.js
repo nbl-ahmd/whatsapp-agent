@@ -17,6 +17,7 @@ import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { notifyAboutChat, pushAboutChat } from "../push/index.js";
+import { warnAboutToken } from "../whatsapp/lifecycle.js";
 import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
 import { sendToConversation, showRead } from "../messages/outbound.js";
@@ -217,6 +218,7 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
   queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
   queue.register(QUEUE_TOPIC.PUSH_SEND, pushAboutChat);
+  queue.register(QUEUE_TOPIC.WHATSAPP_TOKEN_EXPIRY, warnAboutToken);
   queue.start();
   Promise.all([resumeCampaigns(), resumeReminders(), resumePosts()]).catch((error) =>
     logger.warn("Could not resume scheduled work", { error: error.message }),

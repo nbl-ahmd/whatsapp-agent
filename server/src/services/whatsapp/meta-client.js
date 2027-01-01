@@ -269,6 +269,11 @@ export function subscribeApp(wabaId, options = {}) {
   });
 }
 
+/** Stop delivering this WABA's webhooks to our app. */
+export function unsubscribeApp(wabaId, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(wabaId)}/subscribed_apps`, { ...options, method: "DELETE" });
+}
+
 // ---------------------------------------------------------------------------
 // Message templates
 // ---------------------------------------------------------------------------
