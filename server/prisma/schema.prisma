@@ -122,7 +122,7 @@ model Organization {
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
-  plan      String   @default("free")
+  plan      String   @default("trial")
   /// "byok" uses its own Meta and AI keys; "ai_included" its own Meta keys and
   /// the platform's AI; "managed" the platform's for both.
   /// Only the operator changes this (`npm run account:set`).
@@ -652,7 +652,8 @@ model AIAgent {
   name           String
   description    String?
   provider       String   @default("openai")
-  model          String   @default("gpt-4o-mini")
+  /// Blank follows the model in Settings.
+  model          String   @default("")
   systemPrompt   String?
   temperature    Float?
   maxTokens      Int?
