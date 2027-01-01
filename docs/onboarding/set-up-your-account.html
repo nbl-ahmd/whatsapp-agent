@@ -15,16 +15,13 @@
 <ol><li>Press <b>Create app</b>. The first time, register as a developer. It is free.</li><li>Choose <b>Connect with customers through WhatsApp</b>, then your business portfolio.</li><li>Open <b>App settings &rarr; Basic</b>. Next to <b>App secret</b>, press <b>Show</b> and copy it.</li></ol></div></section>
 
 <section class="step"><div><i>4</i><h2>Choose your number</h2><p class="at"><b>In your Meta app</b>Use cases &rarr; Customize (next to WhatsApp)</p></div><div>
-<table><tr><th style="width:27%">Number</th><th>What to do</th></tr><tr><td>Meta's test number</td><td>For demos and learning. Open <b>Step 1. Try it out</b> and claim it. Under <b>Recipient</b>, add each phone it may write to.</td></tr><tr><td>A new SIM</td><td>For real customers. Open <b>Step 2. Production setup</b>, then <b>Register your WhatsApp phone number</b>. Type the code Meta sends. Then press <b>Add payment method</b>.</td></tr><tr><td>Your current WhatsApp number</td><td><b>Do not use it.</b> It would leave the WhatsApp app and lose its chats.</td></tr></table>
-<h4>Copy the Messaging account ID</h4>
-<table><tr><td style="width:27%">Test number</td><td>It is on the page <b>Step 1. Try it out</b>.</td></tr><tr><td>Your own number</td><td><a href="https://business.facebook.com/latest/settings">Meta Business Settings</a> &rarr; Accounts &rarr; Messaging accounts. Choose the one with your number.</td></tr></table>
-<p>Do not copy the Phone number ID beside it.</p></div></section>
+<table><tr><th style="width:27%">Number</th><th>What to do</th></tr><tr><td>Meta's test number</td><td>For demos and learning. Open <b>Step 1. Try it out</b> and claim it. Under <b>Recipient</b>, add each phone it may write to.</td></tr><tr><td>A new SIM</td><td>For real customers. Open <b>Step 2. Production setup</b>, then <b>Register your WhatsApp phone number</b>. Type the code Meta sends. Then press <b>Add payment method</b>.</td></tr><tr><td>Your current WhatsApp number</td><td><b>Do not use it.</b> It would leave the WhatsApp app and lose its chats.</td></tr></table></div></section>
 
 <section class="step"><div><i>5</i><h2>Make an access token</h2><p class="at"><b>Meta Business Settings</b><a href="https://business.facebook.com/latest/settings">business.facebook.com /latest/settings</a></p></div><div>
 <ol><li>Open <b>Users &rarr; System users &rarr; Add</b>. Choose the role <b>Employee</b>.</li><li>Press <b>Assign assets</b> and give full control of:<br>&bull; your <b>app</b> (Manage app)<br>&bull; your <b>messaging account</b><br>&bull; your <b>WhatsApp account</b>, if Meta lists it separately</li><li>Press <b>Generate token</b> and choose your app. For expiry, choose <b>Never</b> if Meta offers it. With 60 days, make a new one before it ends.</li><li>Tick <code>business_management</code> <code>whatsapp_business_management</code> <code>whatsapp_business_messaging</code></li><li>Copy the token now. Meta does not show it again.</li></ol></div></section>
 
 <section class="step"><div><i>6</i><h2>Connect the number</h2><p class="at"><b>In Relura</b>WhatsApp &rarr; Connection</p></div><div>
-<ol><li>Paste the access token and app secret. Press <b>Save keys</b>.</li><li>Paste the Messaging account ID, press <b>Find numbers</b>, then <b>Connect</b>.</li><li>Number pending? Choose a 6-digit PIN and press <b>Activate</b>. Keep the PIN.</li></ol>
+<ol><li>Paste the access token and app secret. Press <b>Save keys</b>.</li><li>Press <b>Find my numbers</b>. Relura lists the numbers your token can use. You do not need to copy an ID.</li><li>Press <b>Connect</b> next to your number.</li><li>Number pending? Choose a 6-digit PIN and press <b>Activate</b>. Keep the PIN.</li></ol>
 <p class="tip">Relura can now send messages. It cannot receive them until you finish step 7.</p></div></section>
 
 <section class="step"><div><i>7</i><h2>Give Meta your callback URL</h2><p class="at"><b>Everyone must do this</b>once for each Meta app</p></div><div>
@@ -54,7 +51,7 @@
 <tr><td>AI &ldquo;took too long to answer&rdquo;</td><td>Press <b>Use gemini-3.5-flash-lite instead</b>, then <b>Save and test</b>.</td></tr>
 <tr><td>Model &ldquo;does not work with a free key&rdquo;</td><td>Choose a model listed for free keys, or turn on billing at Google.</td></tr>
 <tr><td>AI key not accepted</td><td>Copy the whole key again. A new key can take a minute to work.</td></tr>
-<tr><td>Find numbers shows nothing</td><td>Give the system user your messaging account and WhatsApp account (step 5). Check that you pasted the Messaging account ID.</td></tr>
+<tr><td>Find my numbers shows nothing</td><td>Read the message under the button. Most often, the system user has no messaging account. Assign it (step 5), make a new token and save it.</td></tr><tr><td>Your number is not listed</td><td>Open <b>Number not listed?</b> and enter the Messaging account ID. It is in <a href="https://business.facebook.com/latest/settings">Meta Business Settings</a> &rarr; Accounts &rarr; Messaging accounts. Do not use the Phone number ID.</td></tr>
 <tr><td>Meta refuses the callback URL</td><td>Make a new verify token in Relura and paste that one. Check that the address is complete, with no spaces.</td></tr>
 <tr><td>Meta &ldquo;no longer accepts this access token&rdquo;</td><td>Make a new token (step 5) and save it in WhatsApp &rarr; Connection.</td></tr>
 <tr><td>Messages do not arrive</td><td>Check step 7: the callback URL is saved, <b>messages</b> is on, and you pressed <b>Turn on incoming messages</b>. Check that your app is published. Then press <b>Check connection</b>.</td></tr>
