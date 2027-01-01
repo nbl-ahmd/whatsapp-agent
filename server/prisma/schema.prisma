@@ -412,6 +412,8 @@ model WhatsAppAccount {
   /// "manual": the business's own Meta app, keys pasted in. "embedded_signup": our
   /// Meta app, so its deliveries are signed with our app secret. Set by the server only.
   connectionMethod   String                @default("manual")
+  /// Opens what WhatsApp sends our form endpoint. Encrypted at rest.
+  flowPrivateKey     String?
   /// Null when the token does not expire, or when nobody told us.
   tokenExpiresAt     DateTime?
   status             WhatsAppAccountStatus @default(PENDING)

@@ -389,6 +389,13 @@ export async function authorizeAccountNews({ rawBody, signature, wabaIds = [] })
   );
 }
 
+/** Whether a form request was signed by the Meta app this account is connected through. */
+export function mayAskForForms({ account, rawBody, signature }) {
+  const secrets = secretsFor(account, account.organization);
+  if (!secrets.length) return !env.isProduction;
+  return secrets.some((secret) => verifySignature(rawBody, signature, secret));
+}
+
 /**
  * Decide which phone numbers named in a delivery its signature may speak for.
  *

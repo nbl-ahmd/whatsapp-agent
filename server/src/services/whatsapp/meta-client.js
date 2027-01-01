@@ -269,6 +269,15 @@ export function subscribeApp(wabaId, options = {}) {
   });
 }
 
+/** The key WhatsApp locks form requests with before sending them to us. */
+export function setFlowPublicKey(phoneNumberId, publicKey, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/whatsapp_business_encryption`, {
+    ...options,
+    method: "POST",
+    body: { business_public_key: publicKey },
+  });
+}
+
 /** Ask for the contacts or old chats of a number that is also in the Business app. Once each. */
 export function requestBusinessAppData(phoneNumberId, syncType, options = {}) {
   return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/smb_app_data`, {

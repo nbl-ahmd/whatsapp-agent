@@ -607,7 +607,7 @@ function asInstagramText({ type, media, location, ...message }) {
  * }} params
  */
 export async function sendMessage(input) {
-  const prepared = withFormToken(input);
+  const prepared = await withFormToken(input);
   const result = await sendPrepared(prepared);
   await recordFormSent(result.message);
   return result;

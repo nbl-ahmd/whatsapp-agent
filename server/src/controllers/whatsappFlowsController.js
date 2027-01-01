@@ -164,6 +164,7 @@ export async function createPreset(req, res) {
       userId: req.auth.userId,
       preset,
       phoneNumberId,
+      baseUrl: `${req.protocol}://${req.get("host")}`,
       req,
     }),
   );

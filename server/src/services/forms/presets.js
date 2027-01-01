@@ -2,7 +2,10 @@ import { ConflictError, ForbiddenError, ValidationError } from "../../lib/errors
 import { asString } from "../../lib/validate.js";
 import { createAutomation } from "../automation/index.js";
 import { createFlow } from "../whatsapp/flows.js";
+import { ensureFlowKeys } from "../whatsapp/flow-keys.js";
 import { saveForm } from "./index.js";
+import { LIVE_BOOKING } from "./live.js";
+import { assertBookable, LIVE_BOOKING_JSON } from "./live-booking.js";
 
 /**
  * Ready-made forms. Each comes with places for its answers and a rule that sends it,
@@ -118,6 +121,16 @@ export const FORM_PRESETS = {
   },
 };
 
+// Shows what is free and books it, so it needs our endpoint.
+FORM_PRESETS[LIVE_BOOKING] = {
+  name: "Book a time",
+  category: "APPOINTMENT_BOOKING",
+  json: LIVE_BOOKING_JSON,
+  mapping: [{ field: "name", to: "contact.name" }],
+  rule: { words: "appointment, book, booking", text: "See what is free and book in a minute.", button: "See free times" },
+  live: true,
+};
+
 /** The rule that sends a form, switched off. Null when the plan has no room for one. */
 export async function addFormRule({ organizationId, flowId, name, rule, req }) {
   const create = (title) =>
@@ -143,12 +156,20 @@ export async function addFormRule({ organizationId, flowId, name, rule, req }) {
   }
 }
 
-export async function createPresetForm({ organizationId, preset, phoneNumberId, userId = null, req = null }) {
+export async function createPresetForm({ organizationId, preset, phoneNumberId, baseUrl = null, userId = null, req = null }) {
   const chosen = Object.hasOwn(FORM_PRESETS, preset ?? "") ? FORM_PRESETS[preset] : null;
   if (!chosen) throw new ValidationError(`preset must be one of: ${Object.keys(FORM_PRESETS).join(", ")}`);
+  const number = asString(phoneNumberId, "phoneNumberId", { required: true, max: 64 });
+  let endpointUri = null;
+  if (chosen.live) {
+    await assertBookable({ organizationId });
+    const accountId = await ensureFlowKeys({ organizationId, phoneNumberId: number });
+    endpointUri = `${baseUrl}/api/webhooks/whatsapp/forms/${accountId}`;
+  }
   const { flow } = await createFlow({
     organizationId,
-    phoneNumberId: asString(phoneNumberId, "phoneNumberId", { required: true, max: 64 }),
+    phoneNumberId: number,
+    endpointUri,
     name: chosen.name,
     categories: [chosen.category],
     flowJson: chosen.json,

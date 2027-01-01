@@ -148,6 +148,7 @@ const PRESETS = [
   { key: "lead", label: "Ask for a call" },
   { key: "appointment", label: "Ask for an appointment" },
   { key: "order", label: "Order request" },
+  { key: "live_booking", label: "Book a free time" },
 ];
 
 function templateNameFor(flow) {
@@ -489,8 +490,9 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
                 type: "FLOW",
                 text: templateForm.buttonText,
                 flow_id: templateFlow.id,
-                flow_action: "navigate",
-                navigate_screen: "FIRST_ENTRY_SCREEN",
+                ...(templateFlow.kind === "live_booking"
+                  ? { flow_action: "data_exchange" }
+                  : { flow_action: "navigate", navigate_screen: "FIRST_ENTRY_SCREEN" }),
               },
             ],
           },
