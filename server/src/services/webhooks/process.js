@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { logger } from "../../lib/logger.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { consentKeyword, setConsent } from "../contacts/consent.js";
+import { changeWhatsAppIdentity, linkWhatsAppIds } from "../contacts/identity.js";
 import { upsertContact } from "../contacts/service.js";
 import {
   findOrCreateConversation,
@@ -25,6 +26,7 @@ import {
   extractBusinessAppChanges,
   extractCallChanges,
   extractMessageChanges,
+  normalizeIdentityChange,
   normalizeInboundMessage,
   normalizeMessageStatus,
 } from "./normalize.js";
@@ -226,6 +228,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
 
   const organizationId = phoneNumber.organizationId;
 
+  // WhatsApp telling us about a new number, not the customer saying something.
+  const change = normalizeIdentityChange(message);
+  if (change) return changeWhatsAppIdentity({ organizationId, ...change });
+
   const normalized = normalizeInboundMessage({
     organizationId,
     phoneNumberId: phoneNumber.phoneNumberId,
@@ -233,12 +239,15 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     contacts,
   });
 
-  const contact = await upsertContact({
-    organizationId,
-    waId: normalized.waId,
-    profileName: normalized.profileName,
-    phone: normalized.waId,
-  });
+  // Nobody to attach it to. The raw event is kept; guessing would mix customers.
+  if (!normalized.waId && !normalized.whatsappUserId) {
+    logger.warn("A message came without any sender id and was skipped", {
+      externalMessageId: normalized.externalMessageId,
+    });
+    return null;
+  }
+
+  const contact = await upsertContact(normalized);
 
   const { conversation, created } = await findOrCreateConversation({
     organizationId,
@@ -328,7 +337,7 @@ export async function processMessageStatus({ phoneNumber, status }) {
 
   if (!normalized.status) return null;
 
-  return updateMessageStatusByExternalId({
+  const message = await updateMessageStatusByExternalId({
     organizationId: phoneNumber.organizationId,
     pricing: normalized.pricing,
     externalMessageId: normalized.externalMessageId,
@@ -336,4 +345,9 @@ export async function processMessageStatus({ phoneNumber, status }) {
     timestamp: normalized.timestamp,
     error: normalized.error,
   });
+  // Delivery reports name both ids, so people we write to are linked as well.
+  if (message?.organizationId === normalized.organizationId) {
+    await linkWhatsAppIds({ ...normalized, contactId: message.contactId });
+  }
+  return message;
 }

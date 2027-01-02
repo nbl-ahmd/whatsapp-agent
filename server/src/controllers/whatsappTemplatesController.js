@@ -35,8 +35,8 @@ export async function detail(req, res) {
 export async function create(req, res) {
   const body = req.body ?? {};
   const result = await createTemplate({
-    organizationId: req.auth.organizationId,
     ...body,
+    organizationId: req.auth.organizationId,
     req,
   });
   return created(res, result);
@@ -45,9 +45,9 @@ export async function create(req, res) {
 export async function update(req, res) {
   const body = req.body ?? {};
   const result = await updateTemplate({
+    ...body,
     organizationId: req.auth.organizationId,
     templateId: req.params.templateId,
-    ...body,
     req,
   });
   return ok(res, result);

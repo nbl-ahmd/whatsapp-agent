@@ -14,6 +14,7 @@ import {
   updateCredentialSettings,
 } from "../src/services/settings/index.js";
 import { chatCompletion } from "../src/services/ai/provider.js";
+import { bootstrapOrganizationDefaults } from "../src/services/organizations/service.js";
 
 process.env.ENCRYPTION_KEY ??= "test-encryption-key";
 
@@ -299,4 +300,46 @@ test("a Google key with no model chosen uses the one that works with free keys",
   // A paid key can use a bigger one.
   await save({ model: "gemini-helium" });
   assert.equal(await model(), "gemini-helium");
+});
+
+test("a model the AI service cannot run gives way to the default", async () => {
+  const { id: organizationId } = await createTenant("wrong-model");
+  const google = "https://generativelanguage.googleapis.com/v1beta/openai";
+  const openai = "https://api.openai.com/v1";
+  const save = async (ai) => {
+    await updateCredentialSettings({ organizationId, data: { ai: { provider: "openai", apiKey: "key", ...ai } } });
+    return getAiConfig({ organizationId });
+  };
+  let asked;
+  const fetchImpl = async (_url, { body }) => {
+    asked = JSON.parse(body).model;
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+  };
+  const ask = async (model, config) => {
+    await chatCompletion({ messages: [], model, config, fetchImpl });
+    return asked;
+  };
+
+  // The agent still names an OpenAI model, and the business brought a Google key.
+  let config = await save({ baseUrl: google, model: "gemini-3.8-flash" });
+  assert.equal(await ask("gpt-4o-mini", config), "gemini-3.8-flash");
+  assert.equal(await ask("gemini-helium", config), "gemini-helium");
+  assert.equal(await ask("", config), "gemini-3.8-flash");
+
+  // Back to OpenAI, with Google's model left in Settings.
+  config = await save({ baseUrl: openai });
+  assert.equal(config.model, "gpt-6-luna");
+  assert.equal(await ask("gemini-helium", config), "gpt-6-luna");
+  assert.equal(await ask("gpt-6.1-terra", config), "gpt-6.1-terra");
+  // Switched off by OpenAI on 14 January 2027.
+  assert.equal(await ask("gpt-4o-mini", config), "gpt-6-luna");
+  assert.equal((await save({ model: "gpt-4o-mini" })).model, "gpt-6-luna");
+});
+
+test("a new business starts on the default model", async () => {
+  const { id: organizationId } = await createTenant("new-agent");
+  await bootstrapOrganizationDefaults({ organizationId });
+  await prisma.aIAgent.create({ data: { organizationId, name: "Plain" } });
+  const agents = await prisma.aIAgent.findMany({ where: { organizationId } });
+  assert.deepEqual(agents.map(({ model }) => model), ["", ""]);
 });

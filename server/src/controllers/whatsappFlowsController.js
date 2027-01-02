@@ -61,8 +61,8 @@ export async function json(req, res) {
 export async function create(req, res) {
   const body = req.body ?? {};
   const result = await createFlow({
-    organizationId: req.auth.organizationId,
     ...body,
+    organizationId: req.auth.organizationId,
     req,
   });
   return created(res, result);
@@ -71,9 +71,9 @@ export async function create(req, res) {
 export async function update(req, res) {
   const body = req.body ?? {};
   const result = await updateFlow({
+    ...body,
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...body,
     req,
   });
   return ok(res, result);
@@ -82,9 +82,9 @@ export async function update(req, res) {
 export async function upload(req, res) {
   const body = req.body ?? {};
   const result = await uploadFlowJson({
+    ...body,
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...body,
     req,
   });
   return ok(res, result);
@@ -92,9 +92,9 @@ export async function upload(req, res) {
 
 export async function publish(req, res) {
   const result = await publishFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
@@ -102,9 +102,9 @@ export async function publish(req, res) {
 
 export async function deprecate(req, res) {
   const result = await deprecateFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
@@ -112,9 +112,9 @@ export async function deprecate(req, res) {
 
 export async function remove(req, res) {
   const result = await deleteFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
