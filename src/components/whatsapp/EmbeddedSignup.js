@@ -60,7 +60,7 @@ export function EmbeddedSignup({ setup, again = false, disabled, onConnected }) 
         )}
         <li>Afterwards, add a payment method in WhatsApp Manager. Meta charges you directly for messages.</li>
       </ul>
-      <Button className="self-start" disabled={disabled || busy || !ready} onClick={connect}>
+      <Button className="mt-4" disabled={disabled || busy || !ready} onClick={connect}>
         {busy ? <Loader2 className="animate-spin" /> : null}
         Connect with Meta
       </Button>

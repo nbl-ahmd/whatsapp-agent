@@ -17,7 +17,9 @@ import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { notifyAboutChat, pushAboutChat } from "../push/index.js";
+import { saveAnswers, sendFormToCrm, applyAnswers } from "../forms/index.js";
 import { importHistory, syncBusinessApp, syncFailed } from "../whatsapp/coexistence.js";
+import { AD_RESULT, recordAdResult, sendAdResult } from "../whatsapp/ads.js";
 import { warnAboutToken } from "../whatsapp/lifecycle.js";
 import { emailAboutWaiting } from "../conversations/waitingEmail.js";
 import { CONSENT_REPLY, consentKeyword, setConsent } from "../contacts/consent.js";
@@ -55,6 +57,17 @@ export async function enqueueInboundEvent(event) {
     );
   }
 
+  if (event.ad) {
+    jobs.push(
+      queue.enqueue(QUEUE_TOPIC.WEBHOOK_EVENT, {
+        ...event,
+        type: EVENT_TYPE.AD_CONVERSATION_STARTED,
+        // So a rule can look for one ad by the words in its headline.
+        text: event.ad.headline,
+      }, key(EVENT_TYPE.AD_CONVERSATION_STARTED)),
+    );
+  }
+
   jobs.push(queue.enqueue(QUEUE_TOPIC.WEBHOOK_EVENT, event, key(event.type)));
   await Promise.all(jobs);
 }
@@ -76,10 +89,9 @@ async function confirmConsent({ organizationId, conversationId, messageId, conse
 }
 
 /** A form's free text can hold a medical question, and the AI never reads forms. */
-async function escalateMedicalForm({ organizationId, conversationId, messageId, flowResponse }) {
-  const answers = Object.values(flowResponse?.data ?? {}).join(" ");
-  if (!isMedicalQuestion(answers)) return false;
+const isMedicalForm = ({ flowResponse }) => isMedicalQuestion(Object.values(flowResponse?.data ?? {}).join(" "));
 
+async function escalateMedicalForm({ organizationId, conversationId, messageId }) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, organizationId, mode: CONVERSATION_MODE.AI },
     include: { contact: true },
@@ -117,7 +129,15 @@ async function withSpokenWords(event) {
  * automation already replied or handed the conversation to a human, in which
  * case exactly one responder has acted.
  */
-export async function processInboundEvent(received) {
+export async function processInboundEvent(queued) {
+  // Two contacts can become one while this waits, so the message says whose it is.
+  const message = queued.messageId
+    ? await prisma.message.findFirst({
+        where: { id: queued.messageId, organizationId: queued.organizationId },
+        select: { conversationId: true, contactId: true },
+      })
+    : null;
+  const received = { ...queued, ...message };
   const wrote = [EVENT_TYPE.MESSAGE_RECEIVED, EVENT_TYPE.FLOW_COMPLETED].includes(received.type);
   if (wrote && received.messageId && received.conversationId) {
     // A person has this chat, so nobody else is going to answer.
@@ -135,8 +155,21 @@ export async function processInboundEvent(received) {
     return { automations: null, ai: { skipped: "consent-keyword" } };
   }
 
-  if (event.type === EVENT_TYPE.FLOW_COMPLETED && (await escalateMedicalForm(event))) {
-    return { automations: null, ai: { skipped: "medical-handoff" } };
+  if (event.type === EVENT_TYPE.FLOW_COMPLETED) {
+    const submission = await saveAnswers(event);
+    // Health answers go to a person and nowhere else, least of all a CRM.
+    if (isMedicalForm(event)) {
+      if (await escalateMedicalForm(event)) return { automations: null, ai: { skipped: "medical-handoff" } };
+    } else if (submission) {
+      // Before the rules run, so they can use what was just filled in.
+      await applyAnswers(submission);
+      await recordAdResult({
+        organizationId: event.organizationId,
+        contactId: event.contactId,
+        event: AD_RESULT.FORM,
+        key: `form:${submission.id}`,
+      });
+    }
   }
 
   const medical =
@@ -219,6 +252,8 @@ export function startWorkers() {
   queue.register(QUEUE_TOPIC.INSTAGRAM_PUBLISH, publishPost);
   queue.register(QUEUE_TOPIC.WAITING_EMAIL, emailAboutWaiting);
   queue.register(QUEUE_TOPIC.PUSH_SEND, pushAboutChat);
+  queue.register(QUEUE_TOPIC.AD_RESULT, sendAdResult);
+  queue.register(QUEUE_TOPIC.FORM_TO_CRM, sendFormToCrm);
   queue.register(QUEUE_TOPIC.WHATSAPP_SYNC, syncBusinessApp, { onFailed: syncFailed });
   queue.register(QUEUE_TOPIC.WHATSAPP_HISTORY, importHistory);
   queue.register(QUEUE_TOPIC.WHATSAPP_TOKEN_EXPIRY, warnAboutToken);

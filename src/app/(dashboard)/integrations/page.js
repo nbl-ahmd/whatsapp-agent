@@ -42,6 +42,11 @@ import {
 const STATUS_TONE = { active: "green", inactive: "zinc", error: "red" };
 const ADMIN_ROLES = ["OWNER", "ADMIN"];
 
+const toolNews = ({ tools, toReview }) =>
+  toReview
+    ? `${tools} tools found, ${toReview} new or changed. Those are off: switch them on under AI Agents, then tick them for your agent.`
+    : `${tools} tools found. Nothing has changed.`;
+
 export default function IntegrationsPage() {
   const { user } = useAuth();
   const isAdmin = ADMIN_ROLES.includes(user?.role);
@@ -61,7 +66,9 @@ export default function IntegrationsPage() {
     try {
       const result = await api.post(`/api/integrations/${row.id}/test`);
       setNotice(
-        `${row.providerLabel} responded${result?.detail?.shop ? ` (${result.detail.shop})` : ""}. Connection is healthy.`,
+        row.category === "mcp"
+          ? toolNews(result.detail)
+          : `${row.providerLabel} responded${result?.detail?.shop ? ` (${result.detail.shop})` : ""}. Connection is healthy.`,
       );
       integrations.reload();
     } catch (error) {
@@ -92,7 +99,7 @@ export default function IntegrationsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Integrations"
-        description="Connect your shop or customer list, so the AI can look up real orders and people."
+        description="Connect your shop, customer list or other tools, so the AI can look up real orders and people."
         actions={
           <Button variant="outline" onClick={integrations.reload}>
             <RefreshCw />
@@ -146,9 +153,9 @@ export default function IntegrationsPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      <StatusBadge tone="indigo">{row.category === "crm" ? "CRM" : titleCase(row.category)}</StatusBadge>
-                      <StatusBadge tone={row.hasCredentials ? "green" : "amber"}>
-                        {row.hasCredentials ? "Key saved" : "Key missing"}
+                      <StatusBadge tone="indigo">{["crm", "mcp"].includes(row.category) ? row.category.toUpperCase() : titleCase(row.category)}</StatusBadge>
+                      <StatusBadge tone={row.hasCredentials ? "green" : row.category === "mcp" ? "zinc" : "amber"}>
+                        {row.hasCredentials ? "Key saved" : row.category === "mcp" ? "No key" : "Key missing"}
                       </StatusBadge>
                     </div>
 
@@ -167,7 +174,7 @@ export default function IntegrationsPage() {
                           onClick={() => testConnection(row)}
                         >
                           {busyId === row.id ? <Loader2 className="animate-spin" /> : null}
-                          Test
+                          {row.category === "mcp" ? "Check tools" : "Test"}
                         </Button>
                         <Button
                           variant="ghost"
@@ -242,7 +249,7 @@ function ConnectForm({ providers, onSaved, onError }) {
 
     setPending(true);
     try {
-      await api.post("/api/integrations", {
+      const { integration } = await api.post("/api/integrations", {
         category: selected.category,
         provider: selected.provider,
         name: name || selected.label,
@@ -251,7 +258,10 @@ function ConnectForm({ providers, onSaved, onError }) {
       setProviderKey("");
       setName("");
       setValues({});
-      onSaved(`${selected.label} connected.`);
+      if (selected.category !== "mcp") return onSaved(`${selected.label} connected.`);
+      onSaved(null);
+      const { detail } = await api.post(`/api/integrations/${integration.id}/test`);
+      onSaved(toolNews(detail));
     } catch (error) {
       onError(error);
     } finally {

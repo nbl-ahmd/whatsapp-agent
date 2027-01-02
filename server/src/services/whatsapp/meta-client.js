@@ -269,6 +269,24 @@ export function subscribeApp(wabaId, options = {}) {
   });
 }
 
+/** Where an account's ad results go. Meta returns the one it has, or makes one. */
+export function openAdDataset(wabaId, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(wabaId)}/dataset`, { ...options, method: "POST", body: {} });
+}
+
+export function sendAdEvent(datasetId, event, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(datasetId)}/events`, { ...options, method: "POST", body: { data: [event] } });
+}
+
+/** The key WhatsApp locks form requests with before sending them to us. */
+export function setFlowPublicKey(phoneNumberId, publicKey, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/whatsapp_business_encryption`, {
+    ...options,
+    method: "POST",
+    body: { business_public_key: publicKey },
+  });
+}
+
 /** Ask for the contacts or old chats of a number that is also in the Business app. Once each. */
 export function requestBusinessAppData(phoneNumberId, syncType, options = {}) {
   return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/smb_app_data`, {
