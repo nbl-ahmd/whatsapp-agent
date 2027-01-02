@@ -36,6 +36,8 @@ export default function AiSettingsPage() {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [tested, setTested] = useState(null);
+  // Chats the AI dropped while it was broken.
+  const [stuck, setStuck] = useState(0);
 
   if (settings.error) return <ErrorAlert error={settings.error} />;
   if (!settings.data) return <LoadingRows rows={4} />;
@@ -58,6 +60,7 @@ export default function AiSettingsPage() {
     setBusy(name);
     setError(null);
     setTested(null);
+    setStuck(0);
     try {
       await task();
     } catch (caught) {
@@ -67,7 +70,20 @@ export default function AiSettingsPage() {
     }
   }
 
-  const test = async () => setTested(await api.post("/api/settings/test-ai", {}));
+  const test = async () => {
+    const result = await api.post("/api/settings/test-ai", {});
+    setTested(result);
+    if (result.provider === "mock") return;
+    // The AI works either way, so a failure here must not look like a failed test.
+    const failed = await api.get("/api/conversations/ai-failed").catch(() => null);
+    setStuck(failed?.total ?? 0);
+  };
+
+  const returnChats = () =>
+    run("return", async () => {
+      const { returned } = await api.post("/api/conversations/ai-failed/return", {});
+      toast.success(returned === 1 ? "1 chat is back with the AI" : `${returned} chats are back with the AI`);
+    });
 
   const save = (event) => {
     event.preventDefault();
@@ -187,6 +203,17 @@ export default function AiSettingsPage() {
           <CheckCircle2 className="size-4 text-emerald-600" />
           {tested.provider === "mock" ? "Practice mode: no real AI yet." : `Working. ${tested.model} answered.`}
         </p>
+      ) : null}
+      {stuck > 0 ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="min-w-60 flex-1">
+            {stuck === 1 ? "1 chat is" : `${stuck} chats are`} waiting for a person because the AI failed earlier. If you return{" "}
+            {stuck === 1 ? "it" : "them"}, the AI answers from the customer&apos;s next message.
+          </p>
+          <Button type="button" size="sm" disabled={!isAdmin || busy !== null} onClick={returnChats}>
+            Return to AI
+          </Button>
+        </div>
       ) : null}
 
       {included ? (
