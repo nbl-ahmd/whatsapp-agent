@@ -1,4 +1,5 @@
 import * as metaClient from "./meta-client.js";
+import { recipientFields } from "./recipient.js";
 
 /**
  * Provider-neutral WhatsApp outbound interface. Meta specifics stay in
@@ -25,7 +26,7 @@ export async function sendText({ phoneNumberId, accessToken, to, text, previewUr
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "text",
       text: { preview_url: previewUrl, body: text },
     },
@@ -60,7 +61,7 @@ export async function sendImage({ phoneNumberId, accessToken, to, link, id, capt
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "image",
       image,
     },
@@ -79,7 +80,7 @@ export async function sendDocument({ phoneNumberId, accessToken, to, link, id, f
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "document",
       document,
     },
@@ -103,7 +104,7 @@ export async function sendAudio({ phoneNumberId, accessToken, to, link, id, voic
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "audio",
       audio: { ...(id ? { id } : { link }), ...(voice ? { voice: true } : {}) },
     },
@@ -118,7 +119,7 @@ export async function sendLocation({ phoneNumberId, accessToken, to, location, .
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "location",
       location,
     },
@@ -133,7 +134,7 @@ export async function sendInteractive({ phoneNumberId, accessToken, to, interact
     {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to,
+      ...recipientFields(to),
       type: "interactive",
       interactive,
     },
@@ -203,7 +204,7 @@ export async function sendTemplate({
   const payload = {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to,
+    ...recipientFields(to),
     type: "template",
     template: {
       name,
@@ -224,6 +225,7 @@ export function getPhoneNumber(phoneNumberId, options = {}) {
 }
 
 export const inspectToken = (token, options = {}) => metaClient.inspectToken(token, options);
+export const exchangeSignupCode = (args) => metaClient.exchangeSignupCode(args);
 export const getTokenApp = (options = {}) => metaClient.getTokenApp(options);
 export const getBusinesses = (options = {}) => metaClient.getBusinesses(options);
 export const getBusinessWabas = (businessId, kind, options = {}) =>

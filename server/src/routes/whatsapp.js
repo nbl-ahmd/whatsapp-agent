@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as accounts from "../controllers/whatsappAccountsController.js";
+import * as ads from "../controllers/whatsappAdsController.js";
 import * as flows from "../controllers/whatsappFlowsController.js";
 import * as templates from "../controllers/whatsappTemplatesController.js";
 import { media, sendMessage } from "../controllers/whatsappController.js";
@@ -43,6 +44,8 @@ router.post(
 router.post("/meta/discover", asyncHandler(requireAuth), admin, asyncHandler(accounts.discover));
 router.get("/meta/accounts", asyncHandler(requireAuth), admin, asyncHandler(accounts.metaAccounts));
 router.post("/meta/connect", asyncHandler(requireAuth), admin, asyncHandler(accounts.connect));
+router.get("/meta/embedded-signup", asyncHandler(requireAuth), admin, asyncHandler(accounts.signupSetup));
+router.post("/meta/embedded-signup", asyncHandler(requireAuth), admin, asyncHandler(accounts.embeddedSignup));
 router.post("/webhook-test", asyncHandler(requireAuth), admin, asyncHandler(accounts.webhookTest));
 router.get(
   "/webhook/subscription",
@@ -82,8 +85,16 @@ router.delete(
   asyncHandler(templates.remove),
 );
 
+// Ads that open a chat.
+router.get("/ads", asyncHandler(requireAuth), asyncHandler(ads.report));
+router.patch("/ads/sharing", asyncHandler(requireAuth), admin, asyncHandler(ads.sharing));
+
 // WhatsApp Flows.
 router.get("/flows", asyncHandler(requireAuth), asyncHandler(flows.list));
+router.get("/flows/answers", asyncHandler(requireAuth), asyncHandler(flows.answers));
+router.post("/flows/presets", asyncHandler(requireAuth), admin, asyncHandler(flows.createPreset));
+router.get("/flows/:flowId/settings", asyncHandler(requireAuth), admin, asyncHandler(flows.settings));
+router.patch("/flows/:flowId/settings", asyncHandler(requireAuth), admin, asyncHandler(flows.saveSettings));
 router.get("/flows/:flowId", asyncHandler(requireAuth), asyncHandler(flows.detail));
 router.get("/flows/:flowId/assets", asyncHandler(requireAuth), asyncHandler(flows.assets));
 router.get("/flows/:flowId/json", asyncHandler(requireAuth), asyncHandler(flows.json));

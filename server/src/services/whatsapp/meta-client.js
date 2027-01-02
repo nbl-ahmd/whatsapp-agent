@@ -213,6 +213,32 @@ export function inspectToken(token, options = {}) {
   return callGraphApi(`/debug_token${queryString({ input_token: token })}`, options);
 }
 
+/**
+ * Swap the code from the Embedded Signup popup for the customer's business token.
+ * Meta takes the app secret in the query, so no error from here may carry the URL.
+ */
+export async function exchangeSignupCode({ appId, appSecret, code }) {
+  const query = queryString({ client_id: appId, client_secret: appSecret, code });
+  let response;
+  let data;
+  try {
+    response = await fetch(buildGraphUrl(`/oauth/access_token${query}`), {
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+    data = JSON.parse(await response.text());
+  } catch (error) {
+    if (!response || !(error instanceof SyntaxError)) throw unreachable("Meta", error);
+    data = {};
+  }
+  if (!response.ok || !data?.access_token) {
+    throw new ExternalServiceError(plainGraphError(data?.error, response.status), {
+      status: response.status,
+      error: data?.error,
+    });
+  }
+  return data;
+}
+
 /** The app a token was made for. */
 export function getTokenApp(options = {}) {
   return callGraphApi("/app?fields=id", options);
@@ -241,6 +267,38 @@ export function subscribeApp(wabaId, options = {}) {
     ...options,
     method: "POST",
   });
+}
+
+/** Where an account's ad results go. Meta returns the one it has, or makes one. */
+export function openAdDataset(wabaId, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(wabaId)}/dataset`, { ...options, method: "POST", body: {} });
+}
+
+export function sendAdEvent(datasetId, event, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(datasetId)}/events`, { ...options, method: "POST", body: { data: [event] } });
+}
+
+/** The key WhatsApp locks form requests with before sending them to us. */
+export function setFlowPublicKey(phoneNumberId, publicKey, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/whatsapp_business_encryption`, {
+    ...options,
+    method: "POST",
+    body: { business_public_key: publicKey },
+  });
+}
+
+/** Ask for the contacts or old chats of a number that is also in the Business app. Once each. */
+export function requestBusinessAppData(phoneNumberId, syncType, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(phoneNumberId)}/smb_app_data`, {
+    ...options,
+    method: "POST",
+    body: { messaging_product: "whatsapp", sync_type: syncType },
+  });
+}
+
+/** Stop delivering this WABA's webhooks to our app. */
+export function unsubscribeApp(wabaId, options = {}) {
+  return callGraphApi(`/${encodeURIComponent(wabaId)}/subscribed_apps`, { ...options, method: "DELETE" });
 }
 
 // ---------------------------------------------------------------------------

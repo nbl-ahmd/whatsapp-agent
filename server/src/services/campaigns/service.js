@@ -6,7 +6,9 @@ import { queue } from "../../lib/queue.js";
 import { futureDate } from "../../lib/schedule.js";
 import { asString } from "../../lib/validate.js";
 import { sendTemplateMessage } from "../messages/outbound.js";
+import { assertEnoughMessages, messagesFree } from "../billing/guard.js";
 import { isSwitchedOff } from "../plans/index.js";
+import { tellTeam } from "../whatsapp/lifecycle.js";
 
 /**
  * Campaigns: one template to many contacts.
@@ -17,7 +19,8 @@ import { isSwitchedOff } from "../plans/index.js";
 
 const audienceWhere = ({ organizationId, tag }) => ({
   organizationId,
-  waId: { not: null },
+  // Not everyone on WhatsApp shows a number; people on Instagram have neither.
+  OR: [{ waId: { not: null } }, { whatsappUserId: { not: null } }],
   optedInAt: { not: null },
   optedOutAt: null,
   ...(tag ? { tags: { has: tag } } : {}),
@@ -95,6 +98,7 @@ async function reviewedAudience(campaign, expected) {
   if (contacts.length !== Number(expected)) {
     throw new ConflictError(`The audience is now ${contacts.length}. Review it and send again.`);
   }
+  await assertEnoughMessages(campaign.organizationId, contacts.length);
   return contacts;
 }
 
@@ -191,6 +195,31 @@ export async function startScheduledCampaign({ organizationId, campaignId }) {
     where: audienceWhere(campaign),
     select: { id: true },
   });
+  const free = await messagesFree(organizationId);
+  if (free !== null && contacts.length > free) {
+    // All or nothing: half an audience is worse than none, and nobody is watching now.
+    const { count } = await prisma.campaign.updateMany({
+      where: { id: campaign.id, status: "scheduled" },
+      data: { status: "cancelled" },
+    });
+    if (!count) return;
+    await recordAudit({
+      organizationId,
+      actorType: "system",
+      action: "campaign.cancelled",
+      entityType: "Campaign",
+      entityId: campaign.id,
+      metadata: { reason: "not enough messages left", people: contacts.length, left: free },
+    });
+    await tellTeam({
+      organizationId,
+      subject: `"${campaign.name}" was not sent`,
+      text: `It would go to ${contacts.length} people, but your plan has ${free} messages left this month. Nobody received it.`,
+      key: `campaign-limit:${campaign.id}`,
+      path: "/campaigns",
+    });
+    return;
+  }
   await launch(campaign, "scheduled", contacts);
 }
 
@@ -243,7 +272,7 @@ export async function sendToRecipient({ organizationId, recipientId }) {
       await sendTemplateMessage({
         organizationId,
         phoneNumberId: campaign.phoneNumberId,
-        to: contact.waId,
+        contactId: contact.id,
         name: campaign.templateName,
         language: campaign.language,
         idempotencyKey: `campaign:${campaign.id}:${contact.id}`,

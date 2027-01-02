@@ -8,6 +8,7 @@ import {
   updateAgent,
 } from "../services/ai/agents.js";
 import { previewAgentReply } from "../services/ai/index.js";
+import { modelFor } from "../services/ai/models.js";
 import { getAiConfig } from "../services/settings/index.js";
 import { asString } from "../lib/validate.js";
 import { created, ok } from "../utils/http.js";
@@ -16,7 +17,12 @@ export async function index(req, res) {
   const agents = await listAgents({ organizationId: req.auth.organizationId });
   const tools = await agentToolOptions({ organizationId: req.auth.organizationId });
   const ai = await getAiConfig({ organizationId: req.auth.organizationId });
-  return ok(res, { agents, tools, provider: ai.provider, modelFixed: ai.modelFixed });
+  return ok(res, {
+    agents: agents.map((agent) => ({ ...agent, modelUsed: modelFor(agent.model, ai) })),
+    tools,
+    provider: ai.provider,
+    modelFixed: ai.modelFixed,
+  });
 }
 
 export async function show(req, res) {

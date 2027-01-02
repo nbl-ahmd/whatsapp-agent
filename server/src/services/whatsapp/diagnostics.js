@@ -1,8 +1,9 @@
+import { requestSync } from "./coexistence.js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { unreachable } from "../../lib/unreachable.js";
-import { getMetaConfig } from "../settings/index.js";
+import { getAccountMetaConfig } from "../settings/index.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
@@ -159,9 +160,9 @@ async function checkSubscription({ wabaId, accessToken, meta }) {
  * Run the local webhook handshake against the public callback URL. This proves
  * the endpoint is reachable and that the verify token Meta will send matches.
  */
-export async function testWebhookHandshake({ organizationId, callbackUrl }) {
+export async function testWebhookHandshake({ organizationId, callbackUrl, account = null }) {
   const checks = [];
-  const meta = await getMetaConfig({ organizationId });
+  const meta = await getAccountMetaConfig({ organizationId, account });
 
   if (!meta.verifyToken) {
     checks.push(
@@ -250,7 +251,21 @@ export async function runWhatsAppDiagnostics({
   callbackUrl = null,
 }) {
   const checks = [];
-  const meta = await getMetaConfig({ organizationId });
+  const number = phoneNumberId
+    ? await prisma.whatsAppPhoneNumber.findFirst({
+        where: {
+          organizationId,
+          OR: [{ id: phoneNumberId }, { phoneNumberId }],
+        },
+        include: { whatsappAccount: true },
+      })
+    : await prisma.whatsAppPhoneNumber.findFirst({
+        where: { organizationId },
+        orderBy: { createdAt: "asc" },
+        include: { whatsappAccount: true },
+      });
+
+  const meta = await getAccountMetaConfig({ organizationId, account: number?.whatsappAccount });
 
   checks.push(
     check(
@@ -289,20 +304,6 @@ export async function runWhatsAppDiagnostics({
         : "Pick any value, save it in WhatsApp → Connection, and paste the same value into Meta.",
     ),
   );
-
-  const number = phoneNumberId
-    ? await prisma.whatsAppPhoneNumber.findFirst({
-        where: {
-          organizationId,
-          OR: [{ id: phoneNumberId }, { phoneNumberId }],
-        },
-        include: { whatsappAccount: true },
-      })
-    : await prisma.whatsAppPhoneNumber.findFirst({
-        where: { organizationId },
-        orderBy: { createdAt: "asc" },
-        include: { whatsappAccount: true },
-      });
 
   if (!number) {
     checks.push(
@@ -384,7 +385,11 @@ export async function runWhatsAppDiagnostics({
     }
   }
 
-  const handshake = await testWebhookHandshake({ organizationId, callbackUrl });
+  const handshake = await testWebhookHandshake({
+    organizationId,
+    callbackUrl,
+    account: number?.whatsappAccount,
+  });
   checks.push(...handshake.checks);
 
   return {
@@ -427,6 +432,8 @@ export async function subscribeWaba({ organizationId, phoneNumberId, wabaId = nu
     metadata: { wabaId: context.wabaId },
     req,
   });
+  // The answers come as webhooks, so asking makes sense only from now on.
+  await requestSync(context.account);
 
   return {
     ok: response?.success !== false,

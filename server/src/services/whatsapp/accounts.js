@@ -18,7 +18,8 @@ import { findTokenAccounts } from "./token-accounts.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
-import { getMetaConfig, updateCredentialSettings } from "../settings/index.js";
+import { stopDeliveries } from "./lifecycle.js";
+import { CONNECTION_METHOD, getMetaConfig, updateCredentialSettings } from "../settings/index.js";
 
 /**
  * WhatsApp connection management: accounts, phone numbers, credentials.
@@ -28,6 +29,9 @@ import { getMetaConfig, updateCredentialSettings } from "../settings/index.js";
  */
 
 const PROVIDER_MODES = Object.values(PROVIDER_MODE);
+
+/** A token someone pastes belongs to their own Meta app, not ours. */
+const OWN_APP = Object.freeze({ connectionMethod: CONNECTION_METHOD.MANUAL, tokenExpiresAt: null });
 
 function credentialFlags(account) {
   return {
@@ -46,12 +50,15 @@ export function serializePhoneNumber(record) {
     qualityRating: record.qualityRating,
     status: record.status,
     providerMode: record.providerMode,
+    onBusinessApp: record.onBusinessApp,
     account: record.whatsappAccount
       ? {
           id: record.whatsappAccount.id,
           name: record.whatsappAccount.name,
           wabaId: record.whatsappAccount.wabaId,
           status: record.whatsappAccount.status,
+          connectionMethod: record.whatsappAccount.connectionMethod,
+          tokenExpiresAt: record.whatsappAccount.tokenExpiresAt,
           ...credentialFlags(record.whatsappAccount),
         }
       : null,
@@ -87,7 +94,7 @@ export async function listAccounts({ organizationId }) {
 }
 
 /** Real numbers count toward the plan. Practice numbers are free, one at a time. */
-async function assertRoomForNumber(organizationId, mode) {
+export async function assertRoomForNumber(organizationId, mode) {
   if (mode !== PROVIDER_MODE.SIMULATOR) return assertWithinPlan(organizationId, "whatsappNumbers");
   const practising = await prisma.whatsAppPhoneNumber.count({
     where: { organizationId, providerMode: PROVIDER_MODE.SIMULATOR, status: { not: "DISCONNECTED" } },
@@ -145,6 +152,7 @@ export async function createAccount({
           ...Object.fromEntries(
             Object.entries(secretData).filter(([, value]) => value !== undefined),
           ),
+          ...(accessToken ? OWN_APP : {}),
           status: hasToken || existingAccount.accessToken ? "ACTIVE" : existingAccount.status,
         },
       })
@@ -187,7 +195,7 @@ export async function createAccount({
 
 const PHONE_STATUSES = ["PENDING", "CONNECTED", "FLAGGED", "DISCONNECTED"];
 
-function normalizePhoneStatus(raw) {
+export function normalizePhoneStatus(raw) {
   const value = String(raw ?? "").toUpperCase();
   return PHONE_STATUSES.includes(value) ? value : "CONNECTED";
 }
@@ -371,7 +379,7 @@ export async function connectMetaNumber({
         where: { id: existingAccount.id },
         // A freshly pasted token becomes the organization token below. An older
         // account-level token would otherwise keep winning, expired or not.
-        data: { name: accountName, status: "ACTIVE", ...(supplied ? { accessToken: null } : {}) },
+        data: { name: accountName, status: "ACTIVE", ...(supplied ? { accessToken: null, ...OWN_APP } : {}) },
       })
     : await prisma.whatsAppAccount.create({
         data: {
@@ -432,6 +440,7 @@ export async function connectMetaNumber({
 export async function removePhoneNumber({ organizationId, id, req = null }) {
   const record = await prisma.whatsAppPhoneNumber.findFirst({
     where: { id, organizationId },
+    include: { whatsappAccount: true },
   });
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
 
@@ -441,6 +450,7 @@ export async function removePhoneNumber({ organizationId, id, req = null }) {
     where: { whatsappAccountId: record.whatsappAccountId },
   });
   if (remaining === 0) {
+    await stopDeliveries(record.whatsappAccount);
     await prisma.whatsAppAccount.delete({ where: { id: record.whatsappAccountId } });
   }
 
@@ -492,6 +502,7 @@ export async function updatePhoneNumber({ organizationId, id, data, req = null }
       where: { id: record.whatsappAccountId },
       data: {
         ...secretData,
+        ...(secretData.accessToken === undefined ? {} : OWN_APP),
         status: nextAccessToken ? "ACTIVE" : record.whatsappAccount.status,
       },
     });
@@ -628,6 +639,10 @@ export async function activatePhoneNumber({ organizationId, id, pin, req = null 
   if (record.providerMode === PROVIDER_MODE.SIMULATOR) {
     throw new ValidationError("Practice numbers do not need activating");
   }
+  // Registering it here would throw the owner out of the app on their phone.
+  if (record.onBusinessApp) {
+    throw new ValidationError("This number is used in the WhatsApp Business app and is already active");
+  }
   if (isBlockedNumber(record)) throw new ValidationError("This number is blocked on this server");
 
   const accessToken = await resolveAccessTokenForAccount(record.whatsappAccount);
@@ -746,15 +761,19 @@ export async function getWebhookStatus({ organizationId }) {
 
   const numbers = await prisma.whatsAppPhoneNumber.findMany({
     where: { organizationId },
-    select: { providerMode: true },
+    select: { providerMode: true, whatsappAccount: { select: { connectionMethod: true } } },
   });
 
   const meta = await getMetaConfig({ organizationId });
+  // These numbers use our app, so the organization needs no keys of its own.
+  const throughOurApp = numbers.some(
+    (row) => row.whatsappAccount.connectionMethod === CONNECTION_METHOD.EMBEDDED_SIGNUP,
+  );
 
   return {
-    verifyTokenConfigured: Boolean(meta.verifyToken),
-    appSecretConfigured: Boolean(meta.appSecret),
-    accessTokenConfigured: Boolean(meta.accessToken),
+    verifyTokenConfigured: throughOurApp || Boolean(meta.verifyToken),
+    appSecretConfigured: throughOurApp || Boolean(meta.appSecret),
+    accessTokenConfigured: throughOurApp || Boolean(meta.accessToken),
     credentialSource: meta.source,
     storedCredentials: meta.stored,
     callbackPath: "/api/webhooks/whatsapp",

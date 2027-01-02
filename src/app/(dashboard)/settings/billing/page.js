@@ -54,6 +54,43 @@ function Credits({ credits, canBuy }) {
   );
 }
 
+const CATEGORIES = {
+  marketing: "Marketing",
+  marketing_lite: "Marketing",
+  utility: "Updates (utility)",
+  authentication: "Login codes",
+  "authentication-international": "Login codes, international",
+  service: "Replies to customers",
+};
+
+/** What Meta will charge for, from its own delivery reports. The prices are Meta's, so none are shown. */
+function MetaCharges({ messages }) {
+  const { categories, replies, repliesIncluded } = messages;
+  return (
+    <SectionCard title="What Meta counts" description="Meta charges you directly for WhatsApp messages. These are this month's, in its own groups.">
+      <dl className="space-y-4 text-sm">
+        {categories.map(({ category, charged, free }) => (
+          <div key={category} className="flex justify-between gap-4">
+            <dt>{CATEGORIES[category] ?? category.replaceAll("_", " ")}</dt>
+            <dd className="text-muted-foreground tabular-nums">
+              {charged.toLocaleString()}
+              {free ? ` and ${free.toLocaleString()} free` : ""}
+            </dd>
+          </div>
+        ))}
+        {replies.map(({ number, sent }) => (
+          <Meter key={number} label={`Included replies used by ${number}`} used={sent} limit={repliesIncluded} />
+        ))}
+      </dl>
+      {replies.some(({ sent }) => sent >= repliesIncluded * 0.8) ? (
+        <p className="mt-3 text-sm">
+          Almost all included replies are used. Check that WhatsApp Manager has a payment method, or Meta stops your replies.
+        </p>
+      ) : null}
+    </SectionCard>
+  );
+}
+
 export default function BillingPage() {
   const { isAdmin } = useAuth();
   const { data: loaded, error } = useResource("/api/organizations/billing", { enabled: isAdmin });
@@ -103,6 +140,7 @@ export default function BillingPage() {
           ))}
         </dl>
       </SectionCard>
+      {data.metaMessages?.categories.length ? <MetaCharges messages={data.metaMessages} /> : null}
       <SectionCard title="Payments">
         {data.payments.length ? (
           <ul className="divide-y text-sm">

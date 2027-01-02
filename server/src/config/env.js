@@ -81,6 +81,16 @@ export const env = {
     accessToken: optional("WHATSAPP_ACCESS_TOKEN"),
     phoneNumberId: optional("WHATSAPP_PHONE_NUMBER_ID"),
     businessAccountId: optional("WHATSAPP_BUSINESS_ACCOUNT_ID"),
+    // Embedded Signup: our app and its login configuration. Off unless both are
+    // set, along with the app secret above, which must be the same app's.
+    appId: optional("WHATSAPP_APP_ID"),
+    embeddedSignupConfigId: optional("WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID"),
+    // Until Meta approves our app only people with a role in it can sign up, so
+    // only the people who run the service see the button. "true" opens it to all.
+    embeddedSignupOpen: optional("WHATSAPP_EMBEDDED_SIGNUP_OPEN") === "true",
+    // Numbers that stay in the WhatsApp Business app too. Needs three more webhook
+    // fields at Meta: smb_message_echoes, smb_app_state_sync and history.
+    coexistence: optional("WHATSAPP_COEXISTENCE") === "true",
     blockedNumbers: optional("WHATSAPP_BLOCKED_NUMBERS", ""),
   },
 

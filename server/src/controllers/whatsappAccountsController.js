@@ -17,6 +17,7 @@ import {
   subscribeWaba,
   testWebhookHandshake,
 } from "../services/whatsapp/diagnostics.js";
+import { connectFromSignup, getSignupSetup } from "../services/whatsapp/embedded-signup.js";
 import { simulateInboundMessage } from "../services/whatsapp/testing.js";
 import { asString } from "../lib/validate.js";
 import { created, ok } from "../utils/http.js";
@@ -107,6 +108,25 @@ export async function connect(req, res) {
     req,
   });
   return created(res, { phoneNumber });
+}
+
+/** What the popup needs to open. Ids only: they are public. */
+export async function signupSetup(req, res) {
+  return ok(res, getSignupSetup({ user: req.auth.user }));
+}
+
+export async function embeddedSignup(req, res) {
+  const body = req.body ?? {};
+  const result = await connectFromSignup({
+    organizationId: req.auth.organizationId,
+    code: body.code,
+    phoneNumberId: body.phoneNumberId,
+    wabaId: body.wabaId,
+    callbackUrl: callbackUrlFor(req),
+    user: req.auth.user,
+    req,
+  });
+  return created(res, result);
 }
 
 export async function webhookStatus(req, res) {

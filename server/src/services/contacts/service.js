@@ -1,30 +1,23 @@
 import { NotFoundError } from "../../lib/errors.js";
 import { prisma } from "../../db/prisma.js";
+import { normalizeWaId, resolveWhatsAppContact } from "./identity.js";
+
+export { normalizeWaId };
 
 /**
- * Upsert a contact by WhatsApp id within a tenant. Called once per inbound
- * message (idempotent) and before outbound sends.
+ * Find or create a WhatsApp contact within a tenant, by phone number, by
+ * WhatsApp's own user id, or both. Called once per inbound message (idempotent)
+ * and before outbound sends. Refuses to work without any id, because everyone
+ * without one would become the same contact.
  */
-/** WhatsApp ids are bare digits; people type "+91 98…" with spaces. */
-export const normalizeWaId = (value) => String(value ?? "").replace(/[\s()+-]/g, "");
-
-export async function upsertContact({ organizationId, waId: rawWaId, profileName, name, phone }) {
-  // Meta identifies people by digits only; a typed "+91 89..." must match them.
-  const waId = normalizeWaId(rawWaId);
-  return prisma.contact.upsert({
-    where: { organizationId_waId: { organizationId, waId } },
-    update: {
-      ...(profileName ? { profileName } : {}),
-      lastSeenAt: new Date(),
-    },
-    create: {
-      organizationId,
-      waId,
-      name: name ?? profileName ?? undefined,
-      profileName: profileName ?? undefined,
-      phone: phone === rawWaId ? waId : (phone ?? waId),
-      lastSeenAt: new Date(),
-    },
+export async function upsertContact({ organizationId, waId, whatsappUserId, profileName, name }) {
+  return resolveWhatsAppContact({
+    organizationId,
+    // Meta identifies people by digits only; a typed "+91 89..." must match them.
+    waId: normalizeWaId(waId) || null,
+    whatsappUserId: whatsappUserId || null,
+    seen: { ...(profileName ? { profileName } : {}), lastSeenAt: new Date() },
+    name: name ?? profileName,
   });
 }
 
