@@ -5,6 +5,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.
 import { queue } from "../../lib/queue.js";
 import { futureDate } from "../../lib/schedule.js";
 import { asEnum, asString } from "../../lib/validate.js";
+import { whatsAppAddress } from "../contacts/identity.js";
 import { sendTemplateMessage, sendTextMessage } from "../messages/outbound.js";
 
 /**
@@ -40,7 +41,7 @@ export async function createReminder({ organizationId, contactId, data, userId =
     }),
   ]);
   if (!contact) throw new NotFoundError("Contact not found");
-  if (!contact.waId) throw new ValidationError("This contact has no WhatsApp number");
+  if (!whatsAppAddress(contact)) throw new ValidationError("This contact has no WhatsApp number");
   if (!phoneNumber) throw new ValidationError("Choose one of your connected numbers");
 
   const type = asEnum(data.type, "type", ["text", "template"], { fallback: "text" });
@@ -105,7 +106,7 @@ export async function sendReminder({ organizationId, reminderId }) {
   const target = {
     organizationId,
     phoneNumberId: reminder.phoneNumberId,
-    to: reminder.contact.waId,
+    contactId: reminder.contactId,
     idempotencyKey: `reminder:${reminder.id}`,
   };
   try {

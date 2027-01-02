@@ -122,7 +122,7 @@ model Organization {
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
-  plan      String   @default("free")
+  plan      String   @default("trial")
   /// "byok" uses its own Meta and AI keys; "ai_included" its own Meta keys and
   /// the platform's AI; "managed" the platform's for both.
   /// Only the operator changes this (`npm run account:set`).
@@ -470,8 +470,10 @@ model WhatsAppPhoneNumber {
 model Contact {
   id             String    @id @default(cuid())
   organizationId String
-  /// Null for people known only on Instagram.
+  /// The phone number. Null for people on Instagram, and for WhatsApp users who hide it.
   waId           String?
+  /// WhatsApp's own id for this person, for one business. Sent with or without a number.
+  whatsappUserId String?
   instagramId    String?
   phone          String?
   name           String?
@@ -498,6 +500,7 @@ model Contact {
   adClicks       AdClick[]
 
   @@unique([organizationId, waId])
+  @@unique([organizationId, whatsappUserId])
   @@unique([organizationId, instagramId])
   @@index([organizationId])
   @@index([tags], type: Gin)
@@ -652,7 +655,8 @@ model AIAgent {
   name           String
   description    String?
   provider       String   @default("openai")
-  model          String   @default("gpt-4o-mini")
+  /// Blank follows the model in Settings.
+  model          String   @default("")
   systemPrompt   String?
   temperature    Float?
   maxTokens      Int?

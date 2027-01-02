@@ -1,6 +1,7 @@
 import { ExternalServiceError } from "../../lib/errors.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { recordAiUsage } from "../billing/usage.js";
+import { modelFor } from "./models.js";
 import { thinksFirst } from "./provider.js";
 
 /**
@@ -105,7 +106,7 @@ export async function transcribe({ audio, contentType, model, config }) {
           ask: "Write down this voice message.",
           data: audio,
           type,
-          model: (!config.modelFixed && model) || config.model,
+          model: modelFor(model, config),
           config,
           kind: "hear",
         })

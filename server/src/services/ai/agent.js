@@ -12,6 +12,7 @@ import { listConversationMessages } from "../messages/service.js";
 import { keepTyping, sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
 import { callMcpTool, mcpToolsFor } from "../tools/mcp.js";
 import { executeTool, getTool } from "../tools/registry.js";
+import { modelFor } from "./models.js";
 import { chatCompletion } from "./provider.js";
 import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
 import { isMedicalMessage, MEDICAL_REPLY, MEDICAL_RULE, wordsOf } from "./medical.js";
@@ -596,7 +597,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     metadata: {
       agent: agent.name,
       provider: agent.provider,
-      model: (!aiConfig.modelFixed && agent.model) || aiConfig.model,
+      model: modelFor(agent.model, aiConfig),
       triggerMessageId,
       replied: Boolean(sentMessage),
       spoken: sentMessage?.type === "audio",

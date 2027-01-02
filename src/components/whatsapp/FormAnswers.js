@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, personName } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { EmptyState, ErrorAlert, LoadingRows, SectionCard } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ export function FormAnswers() {
                   href={entry.conversationId ? `/inbox?chat=${entry.conversationId}` : "/contacts"}
                   className="font-medium hover:underline"
                 >
-                  {entry.contact.name ?? entry.contact.profileName ?? `+${entry.contact.waId}`}
+                  {personName(entry.contact)}
                 </Link>
                 <p className="text-muted-foreground">
                   {entry.form ? `${entry.form}, ` : ""}
