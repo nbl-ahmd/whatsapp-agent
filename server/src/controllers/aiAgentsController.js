@@ -35,8 +35,8 @@ export async function show(req, res) {
 
 export async function create(req, res) {
   const agent = await createAgent({
-    organizationId: req.auth.organizationId,
     ...(req.body ?? {}),
+    organizationId: req.auth.organizationId,
     req,
   });
   return created(res, { agent });
