@@ -46,11 +46,6 @@ export const serviceOf = (baseUrl) => {
   return Object.keys(AI_SERVICES).find((key) => AI_SERVICES[key].baseUrl === address) ?? "other";
 };
 
-/** Models that stop working, so the AI page can warn before customers notice. */
-export const RETIRING_MODELS = {
-  "gpt-4o-mini": { date: "14 January 2027", replacement: "gpt-6-luna" },
-};
-
 export const GUIDES = {
   clientPortfolio: {
     title: "How to open it",

@@ -101,12 +101,12 @@ Working tree: the Phase 1–5 history is in `CHECKPOINTS.md`. The current work
 | 3 Contacts, conversations, messages, inbox | done — services + controllers + the web app pages; inbound media proxy, live thread polling, newest-page history, image/document/template replies |
 | 4 Automation engine | done — JSON workflows, conditions/actions, run history, queue behind `server/src/lib/queue.js` |
 | 5 AI agent + internal tools | done — provider-neutral (`ai/provider.js`: openai-compatible or mock), tool registry with schemas/permissions (`tools/registry.js`), agent loop (`ai/agent.js`); BYOK config per organization |
-| 6 WhatsApp Flows | not started (out of scope until asked) |
+| 6 WhatsApp Flows | built, see docs/BLUEPRINT.md |
 | 7 CRM/ecommerce adapters | done for MVP — adapter registry + HubSpot CRM and Shopify ecommerce providers, encrypted connection CRUD, connection test, and generic `crm_*` / `ecommerce_*` AI tools. MCP is phase 8 |
 | 8 MCP | not started |
 | 9 Logs/analytics/hardening | done for MVP — logs + audit + dashboard counts + 7-day message activity, rate limiting, security headers and request ids; log retention and analytics export deferred |
 | 10 Testing/docs/prod prep | done for MVP — CI, `/health/ready`, deployment runbook, error webhook, load-test and backup scripts; schedule backups at the platform level |
-| 11 Embedded Signup | not started (explicitly deferred) |
+| 11 Embedded Signup | built, waits for Meta approvals, see docs/BLUEPRINT.md |
 
 Frontend pages (`src/app/(dashboard)/`): Dashboard, Inbox, Contacts, Automations,
 AI Agents, WhatsApp, Integrations, Logs and Settings are implemented.
