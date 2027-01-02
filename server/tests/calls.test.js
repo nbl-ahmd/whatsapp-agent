@@ -292,7 +292,8 @@ test("if Meta refuses the accept, both sides are closed and the call is missed",
   const id = `wacid.${rand()}`;
   await deliver(number, connect(id));
   await until(() => steps().includes("meta:terminate") && steps().includes("media:DELETE /calls/ID"), "the clean-up");
-  assert.equal(await stateOf(id), "missed");
+  // Saved alongside the clean-up, not before it.
+  await until(async () => (await stateOf(id)) === "missed", "the missed call");
   assert.ok(!steps().includes("media:POST /calls/ID/start"));
 });
 
