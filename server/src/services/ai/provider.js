@@ -3,6 +3,7 @@ import { ExternalServiceError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { recordAiUsage } from "../billing/usage.js";
+import { modelFor } from "./models.js";
 
 /**
  * Provider-neutral chat completion interface.
@@ -316,7 +317,7 @@ export async function chatCompletion({
   return openAiCompletion({
     messages,
     tools,
-    model: ai.modelFixed ? ai.model : model,
+    model: modelFor(model, ai),
     temperature,
     maxTokens,
     fetchImpl,

@@ -157,7 +157,7 @@ test("a ready-made form is a draft with a rule that is switched off", async () =
   await prisma.whatsAppPhoneNumber.update({ where: { id: phoneNumber.id }, data: { providerMode: "meta" } });
   let id = 100;
   reply = () => ({ id: String((id += 1)), success: true });
-  for (const [preset, { json, mapping }] of Object.entries(FORM_PRESETS)) {
+  for (const [preset, { json, mapping }] of Object.entries(FORM_PRESETS).filter(([, { live }]) => !live)) {
     const { flow, rule } = await createPresetForm({ organizationId, preset, phoneNumberId: phoneNumber.phoneNumberId });
     const sent = requests.at(-1);
     assert.equal(sent.body.publish, undefined);

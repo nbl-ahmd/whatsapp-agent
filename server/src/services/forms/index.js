@@ -7,6 +7,7 @@ import { queue } from "../../lib/queue.js";
 import { asBoolean, asString } from "../../lib/validate.js";
 import { resolveAdapter } from "../integrations/index.js";
 import { getFlowJson } from "../whatsapp/flows.js";
+import { LIVE_BOOKING, LIVE_BOOKING_ANSWERS } from "./live.js";
 import { asText, readMapping, validateMapping } from "./mapping.js";
 
 /**
@@ -35,13 +36,24 @@ export function formIn({ interactive, template }) {
 }
 
 /** Give an outgoing form its token. A token someone set is kept in front, so rules can still look for it. */
-export function withFormToken(message) {
-  if (!formIn(message)) return message;
+export async function withFormToken(message) {
+  const form = formIn(message);
+  if (!form) return message;
   const copy = { ...message, interactive: structuredClone(message.interactive), template: structuredClone(message.template) };
   const { parameters } = formIn(copy);
   const given = String(parameters.flow_token ?? "").trim();
   const random = randomBytes(24).toString("base64url");
   parameters.flow_token = given && given !== "unused" ? `${given.slice(0, 200)}.${random}` : random;
+  const live = form.metaFlowId
+    ? await prisma.whatsAppFlow.count({
+        where: { organizationId: message.organizationId, metaFlowId: String(form.metaFlowId), kind: LIVE_BOOKING },
+      })
+    : 0;
+  if (live) {
+    // Its first screen comes from us too.
+    parameters.flow_action = "data_exchange";
+    delete parameters.flow_action_payload;
+  }
   return copy;
 }
 
@@ -159,7 +171,8 @@ export async function getFormSettings({ organizationId, metaFlowId, phoneNumberI
     crmConnected(organizationId),
   ]);
   return {
-    fields: answerNames(flowJson),
+    // This one is finished by us, so its answers are not in its buttons.
+    fields: saved?.kind === LIVE_BOOKING ? LIVE_BOOKING_ANSWERS : answerNames(flowJson),
     mapping: saved?.mapping ?? [],
     sendToCrm: saved?.sendToCrm ?? false,
     crmConnected: hasCrm,
