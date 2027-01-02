@@ -15,7 +15,7 @@ import { resumeReminders, sendReminder } from "../reminders/service.js";
 import { publishPost, resumePosts } from "../instagram/posts.js";
 import { hearVoiceMessage } from "../ai/voice.js";
 import { lookAtRecent } from "../ai/look.js";
-import { getConversation, setConversationMode } from "../conversations/service.js";
+import { AI_FAILED, getConversation, setConversationMode } from "../conversations/service.js";
 import { notifyAboutChat, pushAboutChat } from "../push/index.js";
 import { saveAnswers, sendFormToCrm, applyAnswers } from "../forms/index.js";
 import { importHistory, syncBusinessApp, syncFailed } from "../whatsapp/coexistence.js";
@@ -229,7 +229,7 @@ export async function handOffFailedEvent(event, error) {
       organizationId,
       conversationId,
       mode: CONVERSATION_MODE.HUMAN,
-      reason: "The AI could not answer",
+      reason: AI_FAILED,
     });
   }
   await recordAudit({

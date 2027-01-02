@@ -1,5 +1,6 @@
 import { CONVERSATION_MODE, CONVERSATION_STATUS, QUEUE_TOPIC } from "../../lib/constants.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
+import { recordAudit } from "../../lib/audit.js";
 import { logger } from "../../lib/logger.js";
 import { queue } from "../../lib/queue.js";
 import { prisma } from "../../db/prisma.js";
@@ -42,6 +43,8 @@ export async function findOrCreateConversation({
 }
 
 const HANDOFF = "handoff";
+/** Why a chat was handed over when the AI itself broke. Saved on the chat, so it finds them again. */
+export const AI_FAILED = "The AI could not answer";
 /** How long the team has to answer before they get an email. */
 export const WAITING_EMAIL_AFTER_MS = 5 * 60_000;
 // Older than this, a chat nobody closed is no longer someone waiting.
@@ -236,6 +239,43 @@ export async function setConversationMode({ organizationId, conversationId, mode
   const at = updated.variables?.[HANDOFF]?.at;
   if (at && at !== waiting?.at) await notifyAboutChat({ organizationId, conversationId, kind: "handoff", key: `${conversationId}:${at}` });
   return updated;
+}
+
+/** Chats a person has only because the AI failed. Once someone answers, the note is gone. */
+export function countFailedByAi({ organizationId }) {
+  return prisma.conversation.count({
+    where: {
+      organizationId,
+      mode: CONVERSATION_MODE.HUMAN,
+      status: { not: CONVERSATION_STATUS.CLOSED },
+      variables: { path: [HANDOFF, "reason"], equals: AI_FAILED },
+    },
+  });
+}
+
+/**
+ * Give those chats back to the AI. It answers from the customer's next message.
+ * One statement, so a chat someone takes over at this moment stays theirs.
+ */
+export async function returnFailedToAi({ organizationId, userId = null, req = null }) {
+  const returned = await prisma.$executeRaw`
+    UPDATE "Conversation"
+    SET "mode" = 'ai', "variables" = "variables" - ${HANDOFF}::text, "updatedAt" = now()
+    WHERE "organizationId" = ${organizationId}
+      AND "mode" = 'human'
+      AND "status" <> 'closed'
+      AND "variables" #>> ARRAY[${HANDOFF}::text, 'reason'] = ${AI_FAILED}`;
+  if (returned > 0) {
+    await recordAudit({
+      organizationId,
+      userId,
+      action: "conversation.returned_to_ai",
+      entityType: "Conversation",
+      metadata: { count: returned },
+      req,
+    });
+  }
+  return returned;
 }
 
 /**

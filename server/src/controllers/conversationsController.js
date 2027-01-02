@@ -3,10 +3,12 @@ import { asBoolean, asEnum, asInt, asString } from "../lib/validate.js";
 import { endLiveCalls } from "../services/calls/index.js";
 import {
   assignConversation,
+  countFailedByAi,
   getConversationDetail,
   listConversations,
   listWaiting,
   markConversationRead,
+  returnFailedToAi,
   setConversationMode,
   setConversationStatus,
 } from "../services/conversations/service.js";
@@ -31,6 +33,16 @@ export async function index(req, res) {
 
 export async function waiting(req, res) {
   return ok(res, await listWaiting({ organizationId: req.auth.organizationId }));
+}
+
+/** Chats a person has only because the AI failed. */
+export async function aiFailed(req, res) {
+  return ok(res, { total: await countFailedByAi({ organizationId: req.auth.organizationId }) });
+}
+
+export async function returnAiFailed(req, res) {
+  const { organizationId, userId } = req.auth;
+  return ok(res, { returned: await returnFailedToAi({ organizationId, userId, req }) });
 }
 
 export async function show(req, res) {

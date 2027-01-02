@@ -7,7 +7,7 @@ import { logger } from "../../lib/logger.js";
 import { describeNow } from "../../lib/timezone.js";
 import { extractFlowResponse } from "../webhooks/normalize.js";
 import { prisma } from "../../db/prisma.js";
-import { getConversation, setConversationMode } from "../conversations/service.js";
+import { AI_FAILED, getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
 import { keepTyping, sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
 import { callMcpTool, mcpToolsFor } from "../tools/mcp.js";
@@ -635,7 +635,7 @@ export async function handleInboundWithAgent({ organizationId, conversationId, m
         organizationId,
         conversationId,
         mode: CONVERSATION_MODE.HUMAN,
-        reason: "The AI could not answer",
+        reason: AI_FAILED,
       }).catch(() => null);
     }
 
