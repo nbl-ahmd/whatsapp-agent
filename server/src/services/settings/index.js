@@ -6,6 +6,7 @@ import { ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { asEnum, asString } from "../../lib/validate.js";
+import { canUseModel } from "../ai/models.js";
 import { verifySignature } from "../webhooks/verify.js";
 
 /**
@@ -99,6 +100,7 @@ function buildAiConfig(row, included) {
   const own = usesPlatformKey ? null : row;
   const baseUrl = own?.aiBaseUrl || platform.baseUrl || DEFAULT_AI_URL;
   const defaultModel = baseUrl.includes("generativelanguage.googleapis.com") ? DEFAULT_GEMINI_MODEL : DEFAULT_AI_MODEL;
+  const ownModel = own?.aiModel && canUseModel(own.aiModel, baseUrl) ? own.aiModel : null;
   const provider = own?.aiProvider || platform.provider || (apiKey ? "openai" : "mock");
 
   return {
@@ -107,14 +109,14 @@ function buildAiConfig(row, included) {
     /** False means a real customer must not get an AI reply yet. */
     ready: provider === "openai" && Boolean(apiKey),
     baseUrl,
-    model: own?.aiModel || platform.model || defaultModel,
+    model: ownModel || platform.model || defaultModel,
     /** True means an agent's own model choice is ignored. */
     modelFixed: usesPlatformKey,
     source: {
       provider: own?.aiProvider ? "settings" : "env",
       apiKey: source(storedKey, platform.apiKey),
       baseUrl: own?.aiBaseUrl ? "settings" : "env",
-      model: own?.aiModel ? "settings" : "env",
+      model: ownModel ? "settings" : "env",
     },
     stored: {
       provider: Boolean(row?.aiProvider),

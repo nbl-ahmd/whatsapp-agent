@@ -1,5 +1,6 @@
 import { registerAdapter } from "../registry.js";
 import { createHubSpotAdapter } from "./hubspot.js";
+import { createMcpAdapter } from "./mcp.js";
 import { createShopifyAdapter } from "./shopify.js";
 
 /** Built-in providers. Add a new file + registration here; nothing else changes. */
@@ -70,4 +71,30 @@ registerAdapter({
     },
   ],
   create: createShopifyAdapter,
+});
+
+registerAdapter({
+  category: "mcp",
+  provider: "mcp",
+  label: "Tool server (MCP)",
+  description: "Gives the AI tools from another service. Connect only a server you trust: it receives what the AI sends it.",
+  fields: [
+    {
+      name: "url",
+      label: "Server address",
+      type: "url",
+      required: true,
+      secret: false,
+      placeholder: "https://example.com/mcp",
+    },
+    {
+      name: "token",
+      label: "Key (if it needs one)",
+      type: "password",
+      required: false,
+      secret: true,
+      hint: "Sent as a bearer token.",
+    },
+  ],
+  create: createMcpAdapter,
 });

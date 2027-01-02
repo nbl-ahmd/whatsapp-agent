@@ -11,7 +11,7 @@ import {
  *
  * Normalized inbound message:
  * {
- *   organizationId, channel, phoneNumberId, contactId, conversationId,
+ *   organizationId, channel, phoneNumberId, waId, whatsappUserId, profileName,
  *   externalMessageId, type, text, media, interactive, timestamp, raw
  * }
  */
@@ -262,8 +262,44 @@ function extractAd(referral) {
   };
 }
 
+/**
+ * Who sent this. Meta leaves the phone number out for people with a username, so
+ * either id can be missing. Ids come from the event itself; the contact list only
+ * adds the other id of the same person, never a guess.
+ */
+function sender({ from, from_user_id: fromUserId }, contacts = []) {
+  const known = (contacts ?? []).find(
+    (contact) =>
+      (fromUserId && contact?.user_id === fromUserId) || (!fromUserId && from && contact?.wa_id === from),
+  );
+  const shown = known ?? (contacts?.length === 1 ? contacts[0] : null);
+  const username = shown?.profile?.username;
+  return {
+    waId: from || known?.wa_id || null,
+    whatsappUserId: fromUserId || known?.user_id || null,
+    profileName: shown?.profile?.name ?? (username ? `@${username}` : null),
+  };
+}
+
+const IDENTITY_CHANGES = ["user_changed_number", "user_changed_user_id"];
+
+/**
+ * Someone changed their number, which also gives them a new user id. Null for
+ * every other message.
+ */
+export function normalizeIdentityChange(message) {
+  const { system } = message;
+  if (message.type !== "system" || !IDENTITY_CHANGES.includes(system?.type)) return null;
+  return {
+    previous: {
+      waId: message.from && message.from !== system.wa_id ? message.from : null,
+      whatsappUserId: system.previous_user_id ?? null,
+    },
+    next: { waId: system.wa_id ?? null, whatsappUserId: system.user_id ?? null },
+  };
+}
+
 export function normalizeInboundMessage({ organizationId, phoneNumberId, message, contacts }) {
-  const profile = contacts?.find((contact) => contact.wa_id === message.from) ?? contacts?.[0];
   const flowResponse = extractFlowResponse(message);
 
   return {
@@ -272,8 +308,7 @@ export function normalizeInboundMessage({ organizationId, phoneNumberId, message
     channel: CHANNEL.WHATSAPP,
     phoneNumberId,
     externalMessageId: message.id,
-    waId: message.from,
-    profileName: profile?.profile?.name ?? null,
+    ...sender(message, contacts),
     type: flowResponse ? MESSAGE_TYPE.FLOW : mapMessageType(message.type),
     text: extractText(message),
     media: extractMedia(message),
@@ -293,7 +328,6 @@ function callFailed(status) {
 }
 
 export function normalizeCall({ organizationId, phoneNumberId, call, contacts }) {
-  const profile = contacts?.find((contact) => contact.wa_id === call.from) ?? contacts?.[0];
   const { session, ...rest } = call;
   const seconds = Number(call.duration);
 
@@ -305,9 +339,7 @@ export function normalizeCall({ organizationId, phoneNumberId, call, contacts })
     externalCallId: call.id ?? null,
     event: call.event === "connect" ? "started" : call.event === "terminate" ? "ended" : null,
     fromCustomer: call.direction !== "BUSINESS_INITIATED",
-    // Absent when the caller hides their number behind a username.
-    waId: call.from ?? null,
-    profileName: profile?.profile?.name ?? null,
+    ...sender(call, contacts),
     offer: session?.sdp_type === "offer" ? (session.sdp ?? null) : null,
     failed: callFailed(call.status),
     durationSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
@@ -318,6 +350,8 @@ export function normalizeCall({ organizationId, phoneNumberId, call, contacts })
 }
 
 export function normalizeMessageStatus({ organizationId, phoneNumberId, status }) {
+  // In a group the recipient is the group, not a person.
+  const person = status.recipient_type !== "group";
   return {
     kind: "status",
     organizationId,
@@ -326,6 +360,8 @@ export function normalizeMessageStatus({ organizationId, phoneNumberId, status }
     externalMessageId: status.id,
     status: mapStatus(status.status),
     recipientId: status.recipient_id ?? null,
+    waId: (person && status.recipient_id) || null,
+    whatsappUserId: (person && status.recipient_user_id) || null,
     conversationCategory: status.conversation?.category ?? null,
     // Meta is retiring `billable`, so only these two are kept.
     pricing: status.pricing?.category

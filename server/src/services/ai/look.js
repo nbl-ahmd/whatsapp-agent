@@ -2,6 +2,7 @@ import { logger } from "../../lib/logger.js";
 import { prisma } from "../../db/prisma.js";
 import { assertPublicUrl } from "../../lib/publicUrl.js";
 import { answeringAi, downloadInbound } from "./inbound-media.js";
+import { modelFor } from "./models.js";
 import { chatCompletion } from "./provider.js";
 import { askGoogle, GOOGLE_HOST } from "./transcribe.js";
 
@@ -40,7 +41,7 @@ function readable(type, host) {
 async function describe({ data, type, filename, agent, config, host }) {
   if (host === GOOGLE_HOST) {
     if (config.source?.baseUrl === "settings") await assertPublicUrl(config.baseUrl, "AI base URL");
-    return askGoogle({ instruction: INSTRUCTION, ask: ASK, data, type, model: (!config.modelFixed && agent.model) || config.model, config, kind: "look" });
+    return askGoogle({ instruction: INSTRUCTION, ask: ASK, data, type, model: modelFor(agent.model, config), config, kind: "look" });
   }
   const link = `data:${type};base64,${data.toString("base64")}`;
   const file = PICTURES.includes(type)
