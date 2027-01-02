@@ -1,5 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
 import {
   connectMetaNumber,
@@ -48,7 +49,7 @@ function installMetaMock() {
   globalThis.fetch = async (input) => {
     const url = new URL(input);
     const path = url.pathname;
-    const wabaPath = `/v21.0/${wabaId}`;
+    const wabaPath = `/${env.meta.graphApiVersion}/${wabaId}`;
 
     if (path.endsWith("/phone_numbers")) {
       return json({ data: Object.values(numbers) });
@@ -63,7 +64,7 @@ function installMetaMock() {
       return json({ id: wabaId, name: "Test WABA" });
     }
     for (const number of Object.values(numbers)) {
-      if (path === `/v21.0/${number.id}`) return json(number);
+      if (path === `/${env.meta.graphApiVersion}/${number.id}`) return json(number);
     }
     throw new Error(`Unexpected Graph call: ${path}`);
   };

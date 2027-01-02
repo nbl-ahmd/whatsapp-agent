@@ -129,7 +129,7 @@ Needed when the host blocks UDP.
 
 - Meta's sample messages were read through a summary, so compare a real offer with `server/media/tests/helpers.js`.
 - `gemini-live-1` accepts our setup message, and how well it speaks and writes down Malayalam. If the written words arrive late or wrong, step 3 of the medical check will ask people to repeat too often.
-- `WHATSAPP_GRAPH_API_VERSION` defaults to `v21.0`. Meta's pages do not name a minimum for calls, so raise it if `pre_accept` is refused.
+- `WHATSAPP_GRAPH_API_VERSION` defaults to `v27.0`. A call on Meta's test number worked on it on 2 January 2027.
 - The time between the caller finishing and the AI answering.
 
 ### Before real customers

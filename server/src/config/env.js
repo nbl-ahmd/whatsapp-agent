@@ -75,7 +75,7 @@ export const env = {
 
   meta: {
     graphApiBaseUrl: optional("WHATSAPP_GRAPH_API_BASE_URL", "https://graph.facebook.com"),
-    graphApiVersion: optional("WHATSAPP_GRAPH_API_VERSION", "v21.0"),
+    graphApiVersion: optional("WHATSAPP_GRAPH_API_VERSION", "v27.0"),
     verifyToken: optional("WHATSAPP_VERIFY_TOKEN"),
     appSecret: optional("WHATSAPP_APP_SECRET"),
     accessToken: optional("WHATSAPP_ACCESS_TOKEN"),
