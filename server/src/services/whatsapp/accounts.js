@@ -18,6 +18,7 @@ import { findTokenAccounts } from "./token-accounts.js";
 import { resolveMetaAccountContext } from "./context.js";
 import { PROVIDER_MODE } from "../messages/outbound.js";
 import { resolveAccessTokenForAccount } from "./credentials.js";
+import { stopDeliveries } from "./lifecycle.js";
 import { CONNECTION_METHOD, getMetaConfig, updateCredentialSettings } from "../settings/index.js";
 
 /**
@@ -49,6 +50,7 @@ export function serializePhoneNumber(record) {
     qualityRating: record.qualityRating,
     status: record.status,
     providerMode: record.providerMode,
+    onBusinessApp: record.onBusinessApp,
     account: record.whatsappAccount
       ? {
           id: record.whatsappAccount.id,
@@ -56,6 +58,7 @@ export function serializePhoneNumber(record) {
           wabaId: record.whatsappAccount.wabaId,
           status: record.whatsappAccount.status,
           connectionMethod: record.whatsappAccount.connectionMethod,
+          tokenExpiresAt: record.whatsappAccount.tokenExpiresAt,
           ...credentialFlags(record.whatsappAccount),
         }
       : null,
@@ -437,6 +440,7 @@ export async function connectMetaNumber({
 export async function removePhoneNumber({ organizationId, id, req = null }) {
   const record = await prisma.whatsAppPhoneNumber.findFirst({
     where: { id, organizationId },
+    include: { whatsappAccount: true },
   });
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
 
@@ -446,6 +450,7 @@ export async function removePhoneNumber({ organizationId, id, req = null }) {
     where: { whatsappAccountId: record.whatsappAccountId },
   });
   if (remaining === 0) {
+    await stopDeliveries(record.whatsappAccount);
     await prisma.whatsAppAccount.delete({ where: { id: record.whatsappAccountId } });
   }
 
@@ -633,6 +638,10 @@ export async function activatePhoneNumber({ organizationId, id, pin, req = null 
   if (!record) throw new NotFoundError("WhatsApp phone number not found");
   if (record.providerMode === PROVIDER_MODE.SIMULATOR) {
     throw new ValidationError("Practice numbers do not need activating");
+  }
+  // Registering it here would throw the owner out of the app on their phone.
+  if (record.onBusinessApp) {
+    throw new ValidationError("This number is used in the WhatsApp Business app and is already active");
   }
   if (isBlockedNumber(record)) throw new ValidationError("This number is blocked on this server");
 

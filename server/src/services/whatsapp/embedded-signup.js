@@ -10,6 +10,7 @@ import { CONNECTION_METHOD } from "../settings/index.js";
 import { assertRoomForNumber, normalizePhoneStatus, serializePhoneNumber } from "./accounts.js";
 import { isBlockedNumber } from "./blocked.js";
 import { runWhatsAppDiagnostics, subscribeWaba } from "./diagnostics.js";
+import { watchTokenExpiry } from "./lifecycle.js";
 import { exchangeSignupCode, getPhoneNumber } from "./service.js";
 import { findTokenAccounts } from "./token-accounts.js";
 
@@ -26,13 +27,16 @@ const TAKEN = "That WhatsApp number is connected to another organization";
 
 const isReady = () => Boolean(env.meta.appId && env.meta.appSecret && env.meta.embeddedSignupConfigId);
 
-export function getSignupSetup() {
-  if (!isReady()) return { available: false };
+const isOpenTo = (user) => isReady() && (env.meta.embeddedSignupOpen || user?.isOperator === true);
+
+export function getSignupSetup({ user = null } = {}) {
+  if (!isOpenTo(user)) return { available: false };
   return {
     available: true,
     appId: env.meta.appId,
     configId: env.meta.embeddedSignupConfigId,
     graphApiVersion: env.meta.graphApiVersion,
+    coexistence: env.meta.coexistence,
   };
 }
 
@@ -92,6 +96,10 @@ async function save({ organizationId, account, number, token }) {
         qualityRating: number.quality_rating ?? null,
         providerMode: PROVIDER_MODE.META,
         status: normalizePhoneStatus(number.status),
+        onBusinessApp: Boolean(number.is_on_biz_app),
+        // A new sign-up may ask Meta for both again.
+        contactsRequestedAt: null,
+        historyRequestedAt: null,
       };
       const { count } = await tx.whatsAppPhoneNumber.updateMany({
         where: { phoneNumberId, organizationId },
@@ -120,9 +128,10 @@ export async function connectFromSignup({
   phoneNumberId = null,
   wabaId = null,
   callbackUrl = null,
+  user = null,
   req = null,
 }) {
-  if (!isReady()) throw new ForbiddenError("Connecting through Meta's window is not available yet");
+  if (!isOpenTo(user)) throw new ForbiddenError("Connecting through Meta's window is not available yet");
   const signupCode = asString(code, "code", { required: true, max: 4096 });
   const hints = {
     phoneNumberId: asString(phoneNumberId, "phoneNumberId", { max: 64 }),
@@ -151,8 +160,8 @@ export async function connectFromSignup({
   const number = await getPhoneNumber(chosen.id, { ...options, fields: NUMBER_FIELDS });
   if (!number?.display_phone_number) throw new ValidationError("Meta did not return that phone number. Try again.");
 
-  // The owner's replies from that app do not reach us yet, so the AI would talk over them.
-  if (number.is_on_biz_app) {
+  // Without the owner's own replies from that app, the AI would talk over them.
+  if (number.is_on_biz_app && !env.meta.coexistence) {
     throw new ValidationError(
       "This number is still used in the WhatsApp Business app, which we do not support yet. Use a different number.",
     );
@@ -176,6 +185,8 @@ export async function connectFromSignup({
     req,
   });
 
+  await watchTokenExpiry(record.whatsappAccount);
+
   const subscribed = await subscribeWaba({ organizationId, phoneNumberId: record.id, req }).then(
     (result) => result.ok,
     (error) => {
@@ -194,7 +205,7 @@ export async function connectFromSignup({
     phoneNumber: serializePhoneNumber(record),
     subscribed,
     // A new number still needs the PIN its owner chooses (POST /numbers/:id/activate).
-    needsActivation: record.status !== "CONNECTED",
+    needsActivation: !record.onBusinessApp && record.status !== "CONNECTED",
     diagnostics,
   };
 }

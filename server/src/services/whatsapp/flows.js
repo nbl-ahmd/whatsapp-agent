@@ -1,3 +1,4 @@
+import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
 import { NotFoundError, ValidationError } from "../../lib/errors.js";
 import { asBoolean, asInt, asString, asStringArray } from "../../lib/validate.js";
@@ -115,9 +116,12 @@ export async function listFlows({
     after: asString(after, "after", { max: 2048 }) ?? undefined,
   });
 
+  const saved = await prisma.whatsAppFlow.findMany({ where: { organizationId }, select: { metaFlowId: true, kind: true } });
+  const kinds = new Map(saved.map(({ metaFlowId, kind }) => [metaFlowId, kind]));
+
   return {
     wabaId: context.wabaId,
-    flows: (response?.data ?? []).map(serializeFlow),
+    flows: (response?.data ?? []).map((flow) => ({ ...serializeFlow(flow), kind: kinds.get(String(flow.id)) ?? "custom" })),
     paging: response?.paging ?? null,
   };
 }
@@ -175,6 +179,7 @@ export async function createFlow({
   categories,
   flowJson = null,
   publish = false,
+  endpointUri = null,
   req = null,
 }) {
   const context = await resolveMetaAccountContext({ organizationId, phoneNumberId, wabaId });
@@ -192,6 +197,8 @@ export async function createFlow({
   } else if (shouldPublish) {
     throw new ValidationError("publish requires flowJson so Meta has something to validate");
   }
+
+  if (endpointUri) payload.endpoint_uri = endpointUri;
 
   const response = await createFlowOnMeta(context.wabaId, payload, context.requestOptions);
 

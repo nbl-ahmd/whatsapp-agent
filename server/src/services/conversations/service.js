@@ -238,6 +238,25 @@ export async function setConversationMode({ organizationId, conversationId, mode
   return updated;
 }
 
+/**
+ * The owner answered from their own phone. That is a take-over: the AI steps aside
+ * until someone gives the chat back, and nobody has to be called to it.
+ */
+export async function answeredOnPhone({ conversation, preview, at }) {
+  const { [HANDOFF]: _waiting, ...variables } = conversation.variables ?? {};
+  return prisma.conversation.update({
+    where: { id: conversation.id },
+    data: {
+      mode: CONVERSATION_MODE.HUMAN,
+      status: CONVERSATION_STATUS.PENDING,
+      variables,
+      unreadCount: 0,
+      lastMessageAt: at,
+      lastMessagePreview: String(preview).slice(0, 160),
+    },
+  });
+}
+
 export async function assignConversation({ organizationId, conversationId, userId }) {
   const conversation = await getConversation({ organizationId, conversationId });
   if (!conversation) throw new NotFoundError("Conversation not found");

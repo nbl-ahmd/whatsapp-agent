@@ -3,6 +3,7 @@ import { recordAudit } from "../../lib/audit.js";
 import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { removeMcpTools, syncMcpTools } from "../tools/mcp.js";
 import "./adapters/index.js";
 import {
   ADAPTER_CONTRACT,
@@ -180,6 +181,11 @@ export async function updateIntegration({
   const mergedCredentials = { ...safeDecryptCredentials(row), ...credentials };
   validateRequired(factory.fields, mergedConfig, mergedCredentials);
 
+  // Another address is another server: its tools have to be approved again.
+  if (row.category === "mcp" && mergedConfig.url !== row.config?.url) {
+    await removeMcpTools({ organizationId, integrationId: row.id });
+  }
+
   const updated = await prisma.integration.update({
     where: { id: row.id },
     data: {
@@ -213,6 +219,7 @@ export async function deleteIntegration({ organizationId, integrationId, req = n
   });
   if (!row) throw new NotFoundError("Integration not found");
 
+  await removeMcpTools({ organizationId, integrationId: row.id });
   await prisma.integration.delete({ where: { id: row.id } });
 
   await recordAudit({
@@ -256,6 +263,19 @@ export async function resolveAdapter({ organizationId, category }) {
   });
 }
 
+/** One named connection of this business, ready to use. */
+export async function connectionOf({ organizationId, integrationId, category }) {
+  const row = await prisma.integration.findFirst({ where: { id: integrationId, organizationId, category } });
+  if (!row) throw new NotFoundError("Integration not found");
+  return {
+    row,
+    adapter: getAdapter(row.category, row.provider, {
+      credentials: safeDecryptCredentials(row),
+      config: row.config ?? {},
+    }),
+  };
+}
+
 export async function testIntegration({ organizationId, integrationId, req = null }) {
   const row = await prisma.integration.findFirst({
     where: { id: integrationId, organizationId },
@@ -271,7 +291,8 @@ export async function testIntegration({ organizationId, integrationId, req = nul
     if (typeof adapter.ping !== "function") {
       throw new ValidationError("This provider does not support a connection test");
     }
-    const result = await adapter.ping();
+    const result =
+      row.category === "mcp" ? await syncMcpTools({ organizationId, integrationId: row.id }) : await adapter.ping();
 
     await prisma.integration.update({
       where: { id: row.id },

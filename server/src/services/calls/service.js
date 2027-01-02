@@ -58,17 +58,12 @@ export async function handleCallWebhook({ phoneNumber, call, contacts }) {
 
 async function callStarted({ phoneNumber, normalized }) {
   const { organizationId, externalCallId: callId } = normalized;
-  if (!normalized.waId) {
-    logger.warn("A call came without a phone number and was not answered", { callId });
+  if (!normalized.waId && !normalized.whatsappUserId) {
+    logger.warn("A call came without any caller id and was not answered", { callId });
     return null;
   }
 
-  const contact = await upsertContact({
-    organizationId,
-    waId: normalized.waId,
-    profileName: normalized.profileName,
-    phone: normalized.waId,
-  });
+  const contact = await upsertContact(normalized);
   const { conversation } = await findOrCreateConversation({
     organizationId,
     contactId: contact.id,

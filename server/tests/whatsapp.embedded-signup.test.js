@@ -6,7 +6,7 @@ import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
 import { createToken } from "../src/lib/tokens.js";
 import { connectMetaNumber } from "../src/services/whatsapp/accounts.js";
-import { connectFromSignup } from "../src/services/whatsapp/embedded-signup.js";
+import { connectFromSignup, getSignupSetup } from "../src/services/whatsapp/embedded-signup.js";
 import { resolveAccessTokenForAccount } from "../src/services/whatsapp/credentials.js";
 import { authorizeWhatsAppDelivery, updateCredentialSettings } from "../src/services/settings/index.js";
 
@@ -26,6 +26,7 @@ beforeEach(() => {
     appId: "app1",
     appSecret: PLATFORM_SECRET,
     embeddedSignupConfigId: "config1",
+    embeddedSignupOpen: true,
     verifyToken: "platform-verify",
     accessToken: "EAAG-platform-own-token",
     blockedNumbers: "",
@@ -247,7 +248,7 @@ test("over HTTP: admins only, own organization only, and off until it is configu
 
   const setupText = await (await call(owner)).text();
   assert.deepEqual(JSON.parse(setupText).data, {
-    available: true, appId: "app1", configId: "config1", graphApiVersion: env.meta.graphApiVersion,
+    available: true, appId: "app1", configId: "config1", graphApiVersion: env.meta.graphApiVersion, coexistence: false,
   });
   assert.ok(!setupText.includes(PLATFORM_SECRET));
 
@@ -261,4 +262,14 @@ test("over HTTP: admins only, own organization only, and off until it is configu
   assert.equal(done.status, 201);
   assert.ok(!(await done.text()).includes(TOKEN));
   assert.equal((await saved(organizationId)).length, 1);
+});
+
+test("until Meta approves the app, only the people who run the service can sign up", async (t) => {
+  const { organizationId, pn, calls } = await setup(t);
+  env.meta.embeddedSignupOpen = false;
+  assert.deepEqual(getSignupSetup({ user: { isOperator: false } }), { available: false });
+  await assert.rejects(connectFromSignup({ organizationId, code: CODE, phoneNumberId: pn, user: {} }), /not available yet/);
+  assert.equal(calls.length, 0);
+  assert.equal(getSignupSetup({ user: { isOperator: true } }).available, true);
+  await connectFromSignup({ organizationId, code: CODE, phoneNumberId: pn, user: { isOperator: true } });
 });

@@ -22,7 +22,8 @@ export function createApp() {
   // Keep the raw body so webhook signature verification can HMAC the exact bytes.
   app.use(
     express.json({
-      limit: "1mb",
+      // Meta sends old chats in batches of up to 3 MB.
+      limit: "4mb",
       verify: (req, _res, buffer) => {
         req.rawBody = buffer;
       },

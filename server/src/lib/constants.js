@@ -66,6 +66,7 @@ export const EVENT_TYPE = Object.freeze({
   MESSAGE_STATUS: "MESSAGE_STATUS",
   CONVERSATION_STARTED: "CONVERSATION_STARTED",
   FLOW_COMPLETED: "FLOW_COMPLETED",
+  AD_CONVERSATION_STARTED: "AD_CONVERSATION_STARTED",
   ORDER_CREATED: "ORDER_CREATED",
   ORDER_UPDATED: "ORDER_UPDATED",
   HUMAN_HANDOFF: "HUMAN_HANDOFF",
@@ -108,4 +109,9 @@ export const QUEUE_TOPIC = Object.freeze({
   OUTBOUND_MESSAGE: "outbound.message",
   WAITING_EMAIL: "waiting.email",
   PUSH_SEND: "push.send",
+  AD_RESULT: "ad.result",
+  FORM_TO_CRM: "form.crm",
+  WHATSAPP_SYNC: "whatsapp.sync",
+  WHATSAPP_HISTORY: "whatsapp.history",
+  WHATSAPP_TOKEN_EXPIRY: "whatsapp.token_expiry",
 });

@@ -6,12 +6,13 @@ import { ForbiddenError } from "../../lib/errors.js";
  * means no limit. Businesses cannot change their own plan.
  *
  * Limits only stop something new. Nothing already set up is switched off.
+ * `activeContacts` never stops anything: a customer who writes must get an answer.
  */
 export const PLANS = Object.freeze({
-  trial: { whatsappNumbers: 1, instagramAccounts: 1, teamMembers: 2, automations: 5, monthlyMessages: 500, aiCredits: 500 },
-  starter: { whatsappNumbers: 1, instagramAccounts: 1, teamMembers: 3, automations: 10, monthlyMessages: 2000, aiCredits: 2000 },
-  growth: { whatsappNumbers: 3, instagramAccounts: 3, teamMembers: 10, automations: 50, monthlyMessages: 10000, aiCredits: 10000 },
-  unlimited: { whatsappNumbers: null, instagramAccounts: null, teamMembers: null, automations: null, monthlyMessages: null, aiCredits: null },
+  trial: { whatsappNumbers: 1, instagramAccounts: 1, teamMembers: 2, automations: 5, monthlyMessages: 500, aiCredits: 500, activeContacts: null },
+  starter: { whatsappNumbers: 1, instagramAccounts: 1, teamMembers: 3, automations: 10, monthlyMessages: 2000, aiCredits: 2000, activeContacts: null },
+  growth: { whatsappNumbers: 3, instagramAccounts: 3, teamMembers: 10, automations: 50, monthlyMessages: 10000, aiCredits: 10000, activeContacts: null },
+  unlimited: { whatsappNumbers: null, instagramAccounts: null, teamMembers: null, automations: null, monthlyMessages: null, aiCredits: null, activeContacts: null },
 });
 
 const LABELS = {
@@ -20,6 +21,7 @@ const LABELS = {
   teamMembers: "team members",
   automations: "automations",
   monthlyMessages: "messages this month",
+  activeContacts: "active contacts this month",
 };
 
 export const LIMIT_KEYS = Object.freeze(Object.keys(PLANS.trial));
@@ -43,10 +45,20 @@ const COUNTERS = {
       where: {
         organizationId,
         direction: "outbound",
+        // What the owner typed on their phone did not go through us.
+        origin: null,
         status: { not: "failed" },
         createdAt: { gte: monthStart() },
       },
     }),
+  // People who wrote, or were written to, this month. Copied old chats do not count.
+  activeContacts: async (organizationId) => {
+    const [{ count }] = await prisma.$queryRaw`
+      SELECT COUNT(DISTINCT "contactId")::int AS count FROM "Message"
+      WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${monthStart()}::timestamp
+        AND "status" <> 'failed' AND "origin" IS DISTINCT FROM 'history'`;
+    return count;
+  },
 };
 
 // Anything unrecognised, such as the old "free" default, gets the smallest plan.
@@ -88,6 +100,13 @@ export async function assertWithinPlan(organizationId, key, adding = 1) {
   if (used + adding > limits[key]) {
     throw new ForbiddenError(`Your ${name} plan's limit for ${LABELS[key]} is ${limits[key]}. Upgrade to add more.`);
   }
+}
+
+/** How many more messages may go out automatically this month. Null means no limit. */
+export async function messagesLeft(organizationId) {
+  const { limits } = await planFor(organizationId);
+  if (limits.monthlyMessages === null) return null;
+  return Math.max(0, limits.monthlyMessages - (await COUNTERS.monthlyMessages(organizationId)));
 }
 
 export async function getPlanUsage(organizationId) {
