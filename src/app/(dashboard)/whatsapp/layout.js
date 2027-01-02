@@ -6,6 +6,7 @@ const TABS = [
   { href: "/whatsapp/replies", label: "Auto-replies" },
   { href: "/whatsapp/templates", label: "Templates" },
   { href: "/whatsapp/forms", label: "Forms" },
+  { href: "/whatsapp/ads", label: "Ads" },
   { href: "/whatsapp/test", label: "Try it" },
   { href: "/whatsapp/connection", label: "Connection" },
 ];

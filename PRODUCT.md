@@ -70,9 +70,9 @@ with JSON workflow definitions and run history; the provider-neutral AI agent
 with an internal tool registry; background processing behind a queue abstraction;
 logs for webhook events, automation runs and audit.
 
-Out of scope until explicitly asked: Meta Tech Provider enrollment and
-production Embedded Signup, WhatsApp Flows, CRM/ecommerce/MCP production
-integrations, billing, analytics beyond operational counts.
+Out of scope until explicitly asked: Meta Tech Provider enrollment, a payment
+gateway (payments are confirmed by hand), and giving our tools to outside agents.
+[docs/BLUEPRINT.md](docs/BLUEPRINT.md) says what is built and what is still switched off.
 
 Confirmed technical constraints: Next.js frontend that never talks to the
 database or Meta; standalone Express + Prisma/PostgreSQL backend; no secret ever

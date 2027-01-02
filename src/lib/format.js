@@ -78,7 +78,7 @@ export function personName(contact) {
 
 export function phoneOf(contact) {
   if (!contact) return "—";
-  return contact.phone || contact.waId || (contact.instagramId ? "Instagram" : "—");
+  return contact.phone || contact.waId || (contact.instagramId ? "Instagram" : "Number hidden");
 }
 
 /** "AI" / "Human" / "Paused" — the responder, never a status. */

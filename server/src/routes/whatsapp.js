@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as accounts from "../controllers/whatsappAccountsController.js";
+import * as ads from "../controllers/whatsappAdsController.js";
 import * as flows from "../controllers/whatsappFlowsController.js";
 import * as templates from "../controllers/whatsappTemplatesController.js";
 import { media, sendMessage } from "../controllers/whatsappController.js";
@@ -83,6 +84,10 @@ router.delete(
   admin,
   asyncHandler(templates.remove),
 );
+
+// Ads that open a chat.
+router.get("/ads", asyncHandler(requireAuth), asyncHandler(ads.report));
+router.patch("/ads/sharing", asyncHandler(requireAuth), admin, asyncHandler(ads.sharing));
 
 // WhatsApp Flows.
 router.get("/flows", asyncHandler(requireAuth), asyncHandler(flows.list));
