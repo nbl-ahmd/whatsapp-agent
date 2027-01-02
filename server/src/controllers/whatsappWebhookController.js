@@ -55,13 +55,12 @@ export async function receiveWebhook(req, res) {
   }
 
   // The payload only names the numbers; the signature decides which to believe.
-  const delivery = await authorizeWhatsAppDelivery({
-    rawBody,
-    signature,
-    phoneNumberIds: extractPhoneNumberIds(payload),
-  });
+  const phoneNumberIds = extractPhoneNumberIds(payload);
+  const delivery = await authorizeWhatsAppDelivery({ rawBody, signature, phoneNumberIds });
   if (!delivery.ok) {
-    logger.warn("Rejected webhook", { reason: delivery.reason });
+    // Says whose app secret to check. Anyone can send this, so only what looks like an id.
+    const numbers = phoneNumberIds.filter((id) => /^\d{5,20}$/.test(id)).slice(0, 5);
+    logger.warn("Rejected webhook", { reason: delivery.reason, phoneNumberIds: numbers });
     return res.status(401).json({ error: delivery.reason });
   }
   if (delivery.untrusted.size > 0) {

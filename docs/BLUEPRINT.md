@@ -38,10 +38,9 @@ balance will disagree.
    `message.from`. Meta can omit it for people with a username, and `upsertContact`
    stores `""` for all of them. Reproduced with two made-up messages, not live traffic.
    Meta's description: [user ids][bs]. PR 0.
-2. **Graph API v21.0 is the default** in `server/src/config/env.js`. [Sites that cite
-   Meta's changelog][v21] say it ends on 21 January 2027. PR 0b. Check the date with Meta, then
-   test v27.0 and change `WHATSAPP_GRAPH_API_VERSION`. Meta usually runs old calls on
-   the next version rather than refusing them, so a change can be silent.
+2. *(Fixed.)* **Graph API v21.0 was the default** in `server/src/config/env.js`. [Meta's
+   changelog][v21] ends it on 21 January 2027. The default is now v27.0, tried on Meta's
+   test number on 2 January 2027: text, photo, voice message and call.
 
 **Schema**
 
@@ -474,4 +473,4 @@ Files:
 [cv]: https://developers.facebook.com/docs/marketing-api/conversions-api/business-messaging/
 [sin]: https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india
 [bs]: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
-[v21]: https://bir.ch/ad-api-changes/deadlines/meta-ads-graph-api-v21-sunset/
+[v21]: https://developers.facebook.com/docs/graph-api/changelog/
