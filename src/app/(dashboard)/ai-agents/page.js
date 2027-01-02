@@ -11,7 +11,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import { RETIRING_MODELS, serviceOf } from "@/config/setupGuide";
+import { serviceOf } from "@/config/setupGuide";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { personName, plural } from "@/lib/format";
@@ -291,12 +291,11 @@ export default function AgentsPage() {
                               </StatusBadge>
                             </div>
                             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {(!modelFixed && agent.model) || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
+                              {(agent.modelUsed === agent.model && agent.model) || "default model"} · {plural(agent.tools?.length ?? 0, "tool")}
                             </p>
-                            {!modelFixed && RETIRING_MODELS[agent.model] ? (
+                            {!modelFixed && agent.model && agent.modelUsed !== agent.model ? (
                               <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                                {agent.model} stops working on {RETIRING_MODELS[agent.model].date}. Edit this agent and
-                                clear the model to use the one in Settings.
+                                {agent.model} does not work with your AI service, so this agent uses {agent.modelUsed}.
                               </p>
                             ) : null}
                           </div>

@@ -1,3 +1,4 @@
+import { getMetaMessages } from "./meta-messages.js";
 import { randomUUID } from "node:crypto";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../lib/errors.js";
@@ -40,7 +41,7 @@ export function paymentState({ billing, price, now = Date.now() }) {
 
 /** For the business itself: no notes, no costs. */
 export async function getOwnBilling({ organizationId }) {
-  const [plan, usage, credits, platform, organization, payments, pay, requests] = await Promise.all([
+  const [plan, usage, credits, platform, organization, payments, pay, requests, metaMessages] = await Promise.all([
     planFor(organizationId),
     getPlanUsage(organizationId),
     getCredits(organizationId),
@@ -54,8 +55,10 @@ export async function getOwnBilling({ organizationId }) {
     }),
     getPayOptions(organizationId),
     listOwnRequests(organizationId),
+    getMetaMessages({ organizationId }),
   ]);
   return {
+    metaMessages,
     plan: plan.name,
     price: plan.price,
     currency: platform.currency,

@@ -372,7 +372,7 @@ function Contacts() {
                   <div className="min-w-0">
                     <p className="truncate text-base font-semibold">{personName(detail)}</p>
                     <p className="truncate font-mono text-xs text-muted-foreground">
-                      {detail.waId ?? (detail.instagramId ? "Instagram" : "")}
+                      {detail.waId ?? (detail.instagramId ? "Instagram" : "Number hidden")}
                     </p>
                   </div>
                 </CardContent>

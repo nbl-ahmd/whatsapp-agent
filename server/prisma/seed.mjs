@@ -428,7 +428,7 @@ async function seedGlobex() {
     id: "org_globex",
     name: "Globex Fitness",
     slug: "globex",
-    plan: "free",
+    plan: "trial",
   });
 
   await upsertUser({

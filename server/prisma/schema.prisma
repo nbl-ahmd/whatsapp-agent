@@ -122,7 +122,7 @@ model Organization {
   id        String   @id @default(cuid())
   name      String
   slug      String   @unique
-  plan      String   @default("free")
+  plan      String   @default("trial")
   /// "byok" uses its own Meta and AI keys; "ai_included" its own Meta keys and
   /// the platform's AI; "managed" the platform's for both.
   /// Only the operator changes this (`npm run account:set`).
@@ -160,6 +160,10 @@ model Organization {
   paymentRequests   PaymentRequest[]
   creditEntries     CreditEntry[]
   aiUsage           AiUsage[]
+  whatsappForms   WhatsAppFlow[]
+  formSubmissions FlowSubmission[]
+  adClicks        AdClick[]
+  adResults       AdResult[]
 }
 
 // ---------------------------------------------------------------------------
@@ -410,6 +414,10 @@ model WhatsAppAccount {
   /// "manual": the business's own Meta app, keys pasted in. "embedded_signup": our
   /// Meta app, so its deliveries are signed with our app secret. Set by the server only.
   connectionMethod   String                @default("manual")
+  /// Opens what WhatsApp sends our form endpoint. Encrypted at rest.
+  flowPrivateKey     String?
+  /// Where Meta takes results of ads. Set only while the business shares them.
+  adDatasetId        String?
   /// Null when the token does not expire, or when nobody told us.
   tokenExpiresAt     DateTime?
   status             WhatsAppAccountStatus @default(PENDING)
@@ -419,6 +427,7 @@ model WhatsAppAccount {
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   phoneNumbers WhatsAppPhoneNumber[]
+  adClicks     AdClick[]
 
   @@unique([organizationId, wabaId])
   @@index([organizationId])
@@ -461,8 +470,10 @@ model WhatsAppPhoneNumber {
 model Contact {
   id             String    @id @default(cuid())
   organizationId String
-  /// Null for people known only on Instagram.
+  /// The phone number. Null for people on Instagram, and for WhatsApp users who hide it.
   waId           String?
+  /// WhatsApp's own id for this person, for one business. Sent with or without a number.
+  whatsappUserId String?
   instagramId    String?
   phone          String?
   name           String?
@@ -483,10 +494,13 @@ model Contact {
   messages       Message[]
   automationRuns AutomationRun[]
   campaignSends  CampaignRecipient[]
+  forms          FlowSubmission[]
   reminders      Reminder[]
   bookings       Booking[]
+  adClicks       AdClick[]
 
   @@unique([organizationId, waId])
+  @@unique([organizationId, whatsappUserId])
   @@unique([organizationId, instagramId])
   @@index([organizationId])
   @@index([tags], type: Gin)
@@ -518,6 +532,7 @@ model Conversation {
   messages       Message[]
   automationRuns AutomationRun[]
   bookings       Booking[]
+  forms          FlowSubmission[]
 
   @@index([organizationId, status])
   @@index([organizationId, mode])
@@ -543,6 +558,10 @@ model Message {
   /// Null: through this app. "phone": typed in the WhatsApp Business app.
   /// "history": from before the number was connected.
   origin            String?
+  /// How Meta charges for it, from its delivery report: marketing, utility, service…
+  pricingCategory   String?
+  /// regular, free_customer_service, free_entry_point…
+  pricingType       String?
   text              String?
   media             Json?
   interactive       Json?
@@ -636,7 +655,8 @@ model AIAgent {
   name           String
   description    String?
   provider       String   @default("openai")
-  model          String   @default("gpt-4o-mini")
+  /// Blank follows the model in Settings.
+  model          String   @default("")
   systemPrompt   String?
   temperature    Float?
   maxTokens      Int?
@@ -955,4 +975,90 @@ model Booking {
   @@index([organizationId, serviceKey, startAt])
   @@index([organizationId, startAt])
   @@index([contactId])
+}
+
+/// What we keep about a form that lives at Meta: where its answers go.
+model WhatsAppFlow {
+  id             String   @id @default(cuid())
+  organizationId String
+  metaFlowId     String
+  name           String
+  /// lead, appointment, order, or custom.
+  kind           String   @default("custom")
+  /// [{ field, to: "contact.email" | "attribute.size" | "variable.time" }]
+  mapping        Json     @default("[]")
+  sendToCrm      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, metaFlowId])
+}
+
+/// One form sent to one customer, and the answers once they are in.
+model FlowSubmission {
+  id             String    @id @default(cuid())
+  organizationId String
+  contactId      String
+  conversationId String?
+  /// Null for a form inside a template: Meta does not say which one that is.
+  metaFlowId     String?
+  templateName   String?
+  /// Random and ours. It ties answers to the customer the form was sent to.
+  token          String    @unique
+  answers        Json?
+  messageId      String?
+  sentAt         DateTime  @default(now())
+  completedAt    DateTime?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, completedAt])
+  @@index([contactId])
+}
+
+/// Someone opened a chat from an ad.
+model AdClick {
+  id                String   @id @default(cuid())
+  organizationId    String
+  whatsappAccountId String
+  contactId         String
+  messageId         String   @unique
+  adId              String?
+  /// Meta's id for this one tap. Missing for ads in Status.
+  clickId           String?
+  headline          String?
+  url               String?
+  at                DateTime
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  contact         Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  results         AdResult[]
+
+  @@index([organizationId, at])
+  @@index([contactId, at])
+}
+
+/// What came of a tap: a form sent, a booking made.
+model AdResult {
+  id             String   @id @default(cuid())
+  organizationId String
+  clickId        String
+  event          String
+  /// The form or booking, so it counts once.
+  sourceKey      String   @unique
+  /// kept: only here. waiting, sending, sent, failed: shared with Meta.
+  status         String   @default("kept")
+  error          String?
+  at             DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  click        AdClick      @relation(fields: [clickId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, at])
+  @@index([clickId])
 }

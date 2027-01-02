@@ -17,11 +17,11 @@ export async function deleteOrganizationData({ organizationId }) {
   });
 }
 
-/** Contacts a person means by a phone number, an Instagram username or id. */
+/** Contacts a person means by a phone number, a WhatsApp user id, an Instagram username or id. */
 export function findContacts({ value, organizationId }) {
   const text = String(value).trim();
   const digits = text.replace(/[\s()+-]/g, "");
-  const or = [{ instagramId: text }, { profileName: { equals: `@${text.replace(/^@/, "")}`, mode: "insensitive" } }];
+  const or = [{ instagramId: text }, { whatsappUserId: text }, { profileName: { equals: `@${text.replace(/^@/, "")}`, mode: "insensitive" } }];
   if (/^\d{6,}$/.test(digits)) or.push({ waId: digits }, { phone: digits }, { phone: `+${digits}` });
   return prisma.contact.findMany({
     where: { ...(organizationId ? { organizationId } : {}), OR: or },
@@ -36,7 +36,7 @@ export async function deleteContactData({ organizationId, contactId }) {
       include: { conversations: { select: { id: true } } },
     });
     // Ids are matched with their quotes, so a short id cannot match a longer one.
-    const patterns = [contact.waId, contact.instagramId, contact.id]
+    const patterns = [contact.waId, contact.whatsappUserId, contact.instagramId, contact.id]
       .filter(Boolean)
       .map((id) => `%"${id}"%`);
 
