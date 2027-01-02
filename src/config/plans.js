@@ -4,6 +4,7 @@ export const PLAN_NAMES = { trial: "Trial", starter: "Starter", growth: "Growth"
 export const LIMIT_NAMES = {
   aiCredits: "AI credits a month",
   monthlyMessages: "Messages a month",
+  activeContacts: "Active contacts a month (shown only, never blocks)",
   whatsappNumbers: "WhatsApp numbers",
   instagramAccounts: "Instagram accounts",
   teamMembers: "Team members",

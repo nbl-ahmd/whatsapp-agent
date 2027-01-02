@@ -8,6 +8,7 @@ import { BEFORE_CUSTOMERS, FIXES, KEY_LIST } from "@/config/setupGuide";
 import { useResource } from "@/lib/useResource";
 import { useAuth } from "@/components/AuthProvider";
 import { ClientGuide } from "@/components/setup/ClientGuide";
+import { QuickStarts } from "@/components/setup/QuickStarts";
 import { HowTo } from "@/components/setup/HowTo";
 import { FullStepsToggle } from "@/components/setup/WeDoThis";
 import { SetupStep } from "@/components/SetupStep";
@@ -291,6 +292,8 @@ export function SetupGuide() {
             ))}
           </div>
         </SectionCard>
+
+        {isAdmin ? <QuickStarts /> : null}
 
         {next ? null : (
           <SectionCard title="Before real customers write to you" description="We cannot check these for you.">

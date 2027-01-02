@@ -10,7 +10,9 @@ import { prisma } from "../../db/prisma.js";
 import { getConversation, setConversationMode } from "../conversations/service.js";
 import { listConversationMessages } from "../messages/service.js";
 import { keepTyping, sendToConversation, withoutMessageLimit } from "../messages/outbound.js";
+import { callMcpTool, mcpToolsFor } from "../tools/mcp.js";
 import { executeTool, getTool } from "../tools/registry.js";
+import { modelFor } from "./models.js";
 import { chatCompletion } from "./provider.js";
 import { prepareVoiceReply, SPOKEN_STYLE, wasRefused, willSpeak } from "./voice-reply.js";
 import { isMedicalMessage, MEDICAL_REPLY, MEDICAL_RULE, wordsOf } from "./medical.js";
@@ -183,6 +185,21 @@ function toProviderMessages(messages) {
     return { role: message.role, content: message.content };
   });
 }
+
+const MAX_OUTSIDE_CALLS = 5;
+/** Our tools that change nothing, or only bring in a person. */
+const SAFE_AFTER_OUTSIDE = new Set([
+  "check_availability",
+  "crm_find_customer",
+  "ecommerce_get_order",
+  "ecommerce_list_orders",
+  "ecommerce_search_products",
+  "get_contact",
+  "get_conversation",
+  "handoff_to_human",
+  "list_my_bookings",
+  "offer_choices",
+]);
 
 /** The tools this agent may use now. Shared by chats and voice calls. */
 export function enabledToolsFor({ agent, organization, channel, activeCategories }) {
@@ -381,13 +398,18 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     enabledTools.push(getTool("offer_choices"));
   }
   const permissions = new Set(enabledTools.map((tool) => tool.permission || "read"));
-  const toolDefinitions = enabledTools.map((tool) => ({
-    name: tool.name,
-    // From the code, not the saved copy, which is only refreshed by the tools page.
-    description: getTool(tool.name).description,
-    inputSchema: getTool(tool.name).inputSchema,
-    permission: tool.permission,
-  }));
+  const outside = new Map((await mcpToolsFor({ organizationId, agent })).map((tool) => [tool.name, tool]));
+  const toolDefinitions = [
+    ...enabledTools.map((tool) => ({
+      name: tool.name,
+      // From the code, not the saved copy, which is only refreshed by the tools page.
+      description: getTool(tool.name).description,
+      inputSchema: getTool(tool.name).inputSchema,
+      permission: tool.permission,
+    })),
+    // These have only the saved copy, which is what someone approved.
+    ...[...outside.values()].map(({ name, description, inputSchema, permission }) => ({ name, description, inputSchema, permission })),
+  ];
 
   const trigger = unanswered.at(-1);
   const spoken =
@@ -423,6 +445,9 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
   let choices = [];
   let nudged = false;
   let wantsPerson = false;
+  let outsideCalls = 0;
+  // The server whose words the model has read in this turn.
+  let heardFrom = null;
   const giveUpAt = Date.now() + MAX_ANSWER_MS;
 
   // Asking again for a blank reply gets a turn of its own.
@@ -456,13 +481,27 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
       let failed = false;
 
       try {
-        if (!offered.has(call.name)) throw new ForbiddenError(`Tool "${call.name}" is not enabled`);
-        result = await executeTool({
-          name: call.name,
-          args: call.arguments ?? {},
-          context,
-          permissions,
-        });
+        const external = outside.get(call.name);
+        if (!external && !offered.has(call.name)) throw new ForbiddenError(`Tool "${call.name}" is not enabled`);
+        // Text from outside may try to give orders. Once it is in the conversation, nothing
+        // may be changed or sent elsewhere until the customer has spoken again.
+        const server = external?.config.integrationId ?? null;
+        if (heardFrom && server !== heardFrom && (external || !SAFE_AFTER_OUTSIDE.has(call.name))) {
+          throw new ForbiddenError("Not in the same answer as an outside tool. Tell the customer what you found and ask before you do this.");
+        }
+        if (external) {
+          outsideCalls += 1;
+          if (outsideCalls > MAX_OUTSIDE_CALLS) throw new ForbiddenError("No more outside tools in this answer");
+          heardFrom = server;
+          result = await callMcpTool({ organizationId, toolId: external.id, args: call.arguments ?? {} });
+        } else {
+          result = await executeTool({
+            name: call.name,
+            args: call.arguments ?? {},
+            context,
+            permissions,
+          });
+        }
       } catch (error) {
         failed = true;
         result = { error: error.message };
@@ -558,7 +597,7 @@ async function answerConversation({ organizationId, conversationId, triggerMessa
     metadata: {
       agent: agent.name,
       provider: agent.provider,
-      model: (!aiConfig.modelFixed && agent.model) || aiConfig.model,
+      model: modelFor(agent.model, aiConfig),
       triggerMessageId,
       replied: Boolean(sentMessage),
       spoken: sentMessage?.type === "audio",

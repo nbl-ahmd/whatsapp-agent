@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { logger } from "../../lib/logger.js";
 import { isUniqueConstraintError, prisma } from "../../db/prisma.js";
 import { consentKeyword, setConsent } from "../contacts/consent.js";
+import { changeWhatsAppIdentity, linkWhatsAppIds } from "../contacts/identity.js";
 import { upsertContact } from "../contacts/service.js";
 import {
   findOrCreateConversation,
@@ -13,6 +14,8 @@ import {
 } from "../messages/service.js";
 import { EVENT_TYPE } from "../../lib/constants.js";
 import { isBlockedNumber } from "../whatsapp/blocked.js";
+import { enqueueHistory, importPhoneContacts, recordPhoneReply } from "../whatsapp/coexistence.js";
+import { recordAdClick } from "../whatsapp/ads.js";
 import { applyAccountChange } from "../whatsapp/lifecycle.js";
 import { resolvePhoneNumberContext } from "../whatsapp/credentials.js";
 import { handleCallWebhook } from "../calls/index.js";
@@ -20,8 +23,10 @@ import { enqueueInboundEvent } from "../workers/index.js";
 import {
   deriveEventType,
   extractAccountChanges,
+  extractBusinessAppChanges,
   extractCallChanges,
   extractMessageChanges,
+  normalizeIdentityChange,
   normalizeInboundMessage,
   normalizeMessageStatus,
 } from "./normalize.js";
@@ -43,7 +48,11 @@ export function hashWebhookPayload(rawBody) {
 
 export async function handleWhatsAppWebhook({ rawBody, payload, headers, accounts = [] }) {
   const externalEventId = hashWebhookPayload(rawBody);
-  const changes = [...extractMessageChanges(payload), ...extractCallChanges(payload)];
+  const changes = [
+    ...extractMessageChanges(payload),
+    ...extractCallChanges(payload),
+    ...extractBusinessAppChanges(payload),
+  ];
 
   // Resolve the tenant before persisting, so the raw event is never stored
   // without its organization once a phone number is known.
@@ -107,7 +116,7 @@ export async function handleWhatsAppWebhook({ rawBody, payload, headers, account
 
   for (const { change, phoneNumber } of resolved) {
     try {
-      processed += await processChange({ phoneNumber, value: change.value });
+      processed += await processChange({ phoneNumber, value: change.value, eventId: event.id });
     } catch (error) {
       errors.push(error.message);
       logger.error("Failed to process webhook change", {
@@ -153,7 +162,7 @@ export function withoutNumbers(payload, phoneNumberIds) {
   };
 }
 
-async function processChange({ phoneNumber, value }) {
+async function processChange({ phoneNumber, value, eventId }) {
   let processed = 0;
 
   for (const message of value.messages ?? []) {
@@ -173,6 +182,18 @@ async function processChange({ phoneNumber, value }) {
   for (const call of value.calls ?? []) {
     const result = await handleCallWebhook({ phoneNumber, call, contacts: value.contacts });
     if (result) processed += 1;
+  }
+
+  for (const echo of value.echoes ?? []) {
+    if (await recordPhoneReply({ phoneNumber, echo })) processed += 1;
+  }
+
+  if (value.phoneContacts) processed += await importPhoneContacts({ phoneNumber, contacts: value.phoneContacts });
+
+  // Up to months of chats: far too much to save before Meta stops waiting.
+  if (value.history?.length) {
+    await enqueueHistory({ phoneNumber, eventId });
+    processed += 1;
   }
 
   return processed;
@@ -207,6 +228,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
 
   const organizationId = phoneNumber.organizationId;
 
+  // WhatsApp telling us about a new number, not the customer saying something.
+  const change = normalizeIdentityChange(message);
+  if (change) return changeWhatsAppIdentity({ organizationId, ...change });
+
   const normalized = normalizeInboundMessage({
     organizationId,
     phoneNumberId: phoneNumber.phoneNumberId,
@@ -214,12 +239,15 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     contacts,
   });
 
-  const contact = await upsertContact({
-    organizationId,
-    waId: normalized.waId,
-    profileName: normalized.profileName,
-    phone: normalized.waId,
-  });
+  // Nobody to attach it to. The raw event is kept; guessing would mix customers.
+  if (!normalized.waId && !normalized.whatsappUserId) {
+    logger.warn("A message came without any sender id and was skipped", {
+      externalMessageId: normalized.externalMessageId,
+    });
+    return null;
+  }
+
+  const contact = await upsertContact(normalized);
 
   const { conversation, created } = await findOrCreateConversation({
     organizationId,
@@ -260,6 +288,10 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     return null;
   }
 
+  if (normalized.ad) {
+    await recordAdClick({ phoneNumber, contactId: contact.id, message: persisted, ad: normalized.ad });
+  }
+
   // Recorded now, not in the background, so no send can slip in before it.
   if (consent) {
     await setConsent({
@@ -283,6 +315,7 @@ export async function processInboundMessage({ phoneNumber, message, contacts }) 
     ...baseEvent,
     ...flowOrMessageEvent(normalized),
     conversationCreated: created && !consent,
+    ad: consent ? null : normalized.ad,
     consent,
   });
 
@@ -304,10 +337,17 @@ export async function processMessageStatus({ phoneNumber, status }) {
 
   if (!normalized.status) return null;
 
-  return updateMessageStatusByExternalId({
+  const message = await updateMessageStatusByExternalId({
+    organizationId: phoneNumber.organizationId,
+    pricing: normalized.pricing,
     externalMessageId: normalized.externalMessageId,
     status: normalized.status,
     timestamp: normalized.timestamp,
     error: normalized.error,
   });
+  // Delivery reports name both ids, so people we write to are linked as well.
+  if (message?.organizationId === normalized.organizationId) {
+    await linkWhatsAppIds({ ...normalized, contactId: message.contactId });
+  }
+  return message;
 }

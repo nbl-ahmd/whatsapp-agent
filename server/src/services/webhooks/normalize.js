@@ -11,7 +11,7 @@ import {
  *
  * Normalized inbound message:
  * {
- *   organizationId, channel, phoneNumberId, contactId, conversationId,
+ *   organizationId, channel, phoneNumberId, waId, whatsappUserId, profileName,
  *   externalMessageId, type, text, media, interactive, timestamp, raw
  * }
  */
@@ -132,6 +132,83 @@ export function extractCallChanges(payload) {
   return changes;
 }
 
+/** Fields Meta sends only for numbers that are also in the WhatsApp Business app. */
+const BUSINESS_APP_FIELDS = {
+  smb_message_echoes: ({ message_echoes: echoes }) => ({ echoes: echoes ?? [] }),
+  smb_app_state_sync: ({ state_sync: contacts }) => ({ phoneContacts: contacts ?? [] }),
+  history: ({ history }) => ({ history: history ?? [] }),
+};
+
+export function extractBusinessAppChanges(payload) {
+  const changes = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry?.changes ?? []) {
+      if (!Object.hasOwn(BUSINESS_APP_FIELDS, change?.field ?? "") || !change.value) continue;
+      changes.push({
+        wabaId: entry.id ?? null,
+        phoneNumberId: change.value.metadata?.phone_number_id ?? null,
+        value: BUSINESS_APP_FIELDS[change.field](change.value),
+      });
+    }
+  }
+  return changes;
+}
+
+const HISTORY_STATUS = { ...STATUS_MAP, played: MESSAGE_STATUS.READ, pending: MESSAGE_STATUS.SENT, error: MESSAGE_STATUS.FAILED };
+
+/** One batch of old chats, as people with their messages. Meta's batches can arrive in any order. */
+export function normalizeHistory(item) {
+  const threads = (item.threads ?? []).map((thread) => {
+    const waId = String(thread.context?.wa_id ?? thread.id ?? "");
+    return {
+      waId,
+      messages: (thread.messages ?? [])
+        .filter((message) => message.id && !["reaction", "system", "revoke", "edit"].includes(message.type))
+        .map((message) => {
+          const inbound = String(message.from ?? "") === waId;
+          return {
+            externalMessageId: message.id,
+            direction: inbound ? "inbound" : "outbound",
+            status: inbound
+              ? MESSAGE_STATUS.RECEIVED
+              : (HISTORY_STATUS[String(message.history_context?.status).toLowerCase()] ?? MESSAGE_STATUS.SENT),
+            type: mapMessageType(message.type),
+            text: extractText(message),
+            media: extractMedia(message),
+            timestamp: toDate(message.timestamp),
+          };
+        }),
+    };
+  });
+  return {
+    threads: threads.filter((thread) => thread.waId && thread.messages.length),
+    progress: Number(item.metadata?.progress ?? 0),
+    // The owner can keep their old chats to themselves.
+    declined: (item.errors ?? []).some((error) => error.code === 2593109),
+  };
+}
+
+/** A message the owner typed on their phone. Null for an edit or a deletion. */
+export function normalizeEcho(message) {
+  if (!message?.id || ["reaction", "revoke", "edit", "system"].includes(message.type)) return null;
+  return {
+    externalMessageId: message.id,
+    waId: message.to ?? null,
+    type: mapMessageType(message.type),
+    text: extractText(message),
+    media: extractMedia(message),
+    location: message.location ?? null,
+    timestamp: toDate(message.timestamp),
+    raw: message,
+  };
+}
+
+/** Someone in the phone's address book. Null when they were removed or have no number. */
+export function normalizePhoneContact({ type, action, contact } = {}) {
+  if (type !== "contact" || action !== "add" || !contact?.phone_number) return null;
+  return { waId: contact.phone_number, name: contact.full_name ?? contact.first_name ?? null };
+}
+
 /**
  * News about a whole account, such as being disconnected. There is no phone number
  * in it. For partner events `entry.id` is the partner's business, not the account.
@@ -167,13 +244,62 @@ export function deriveEventType(payload) {
       ? EVENT_TYPE.CALL_RECEIVED
       : EVENT_TYPE.CALL_ENDED;
   }
+  if (extractBusinessAppChanges(payload).length) return "BUSINESS_APP_SYNC";
   // Not an EVENT_TYPE: businesses cannot build workflows on it.
   if (extractAccountChanges(payload).length) return "ACCOUNT_UPDATED";
   return null;
 }
 
+/** The ad or post this message came from. */
+function extractAd(referral) {
+  if (!referral) return null;
+  const text = (value, max) => (value ? String(value).slice(0, max) : null);
+  return {
+    adId: text(referral.source_id, 64),
+    clickId: text(referral.ctwa_clid, 1000),
+    headline: text(referral.headline, 300),
+    url: text(referral.source_url, 1000),
+  };
+}
+
+/**
+ * Who sent this. Meta leaves the phone number out for people with a username, so
+ * either id can be missing. Ids come from the event itself; the contact list only
+ * adds the other id of the same person, never a guess.
+ */
+function sender({ from, from_user_id: fromUserId }, contacts = []) {
+  const known = (contacts ?? []).find(
+    (contact) =>
+      (fromUserId && contact?.user_id === fromUserId) || (!fromUserId && from && contact?.wa_id === from),
+  );
+  const shown = known ?? (contacts?.length === 1 ? contacts[0] : null);
+  const username = shown?.profile?.username;
+  return {
+    waId: from || known?.wa_id || null,
+    whatsappUserId: fromUserId || known?.user_id || null,
+    profileName: shown?.profile?.name ?? (username ? `@${username}` : null),
+  };
+}
+
+const IDENTITY_CHANGES = ["user_changed_number", "user_changed_user_id"];
+
+/**
+ * Someone changed their number, which also gives them a new user id. Null for
+ * every other message.
+ */
+export function normalizeIdentityChange(message) {
+  const { system } = message;
+  if (message.type !== "system" || !IDENTITY_CHANGES.includes(system?.type)) return null;
+  return {
+    previous: {
+      waId: message.from && message.from !== system.wa_id ? message.from : null,
+      whatsappUserId: system.previous_user_id ?? null,
+    },
+    next: { waId: system.wa_id ?? null, whatsappUserId: system.user_id ?? null },
+  };
+}
+
 export function normalizeInboundMessage({ organizationId, phoneNumberId, message, contacts }) {
-  const profile = contacts?.find((contact) => contact.wa_id === message.from) ?? contacts?.[0];
   const flowResponse = extractFlowResponse(message);
 
   return {
@@ -182,8 +308,7 @@ export function normalizeInboundMessage({ organizationId, phoneNumberId, message
     channel: CHANNEL.WHATSAPP,
     phoneNumberId,
     externalMessageId: message.id,
-    waId: message.from,
-    profileName: profile?.profile?.name ?? null,
+    ...sender(message, contacts),
     type: flowResponse ? MESSAGE_TYPE.FLOW : mapMessageType(message.type),
     text: extractText(message),
     media: extractMedia(message),
@@ -191,6 +316,7 @@ export function normalizeInboundMessage({ organizationId, phoneNumberId, message
     flowResponse,
     location: message.location ?? null,
     context: message.context ?? null,
+    ad: extractAd(message.referral),
     timestamp: toDate(message.timestamp),
     raw: message,
   };
@@ -202,7 +328,6 @@ function callFailed(status) {
 }
 
 export function normalizeCall({ organizationId, phoneNumberId, call, contacts }) {
-  const profile = contacts?.find((contact) => contact.wa_id === call.from) ?? contacts?.[0];
   const { session, ...rest } = call;
   const seconds = Number(call.duration);
 
@@ -214,9 +339,7 @@ export function normalizeCall({ organizationId, phoneNumberId, call, contacts })
     externalCallId: call.id ?? null,
     event: call.event === "connect" ? "started" : call.event === "terminate" ? "ended" : null,
     fromCustomer: call.direction !== "BUSINESS_INITIATED",
-    // Absent when the caller hides their number behind a username.
-    waId: call.from ?? null,
-    profileName: profile?.profile?.name ?? null,
+    ...sender(call, contacts),
     offer: session?.sdp_type === "offer" ? (session.sdp ?? null) : null,
     failed: callFailed(call.status),
     durationSeconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
@@ -227,6 +350,8 @@ export function normalizeCall({ organizationId, phoneNumberId, call, contacts })
 }
 
 export function normalizeMessageStatus({ organizationId, phoneNumberId, status }) {
+  // In a group the recipient is the group, not a person.
+  const person = status.recipient_type !== "group";
   return {
     kind: "status",
     organizationId,
@@ -235,7 +360,13 @@ export function normalizeMessageStatus({ organizationId, phoneNumberId, status }
     externalMessageId: status.id,
     status: mapStatus(status.status),
     recipientId: status.recipient_id ?? null,
+    waId: (person && status.recipient_id) || null,
+    whatsappUserId: (person && status.recipient_user_id) || null,
     conversationCategory: status.conversation?.category ?? null,
+    // Meta is retiring `billable`, so only these two are kept.
+    pricing: status.pricing?.category
+      ? { pricingCategory: String(status.pricing.category), pricingType: status.pricing.type ?? null }
+      : null,
     error: status.errors?.[0] ?? null,
     timestamp: toDate(status.timestamp),
     raw: status,

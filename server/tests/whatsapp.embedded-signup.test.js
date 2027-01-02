@@ -248,7 +248,7 @@ test("over HTTP: admins only, own organization only, and off until it is configu
 
   const setupText = await (await call(owner)).text();
   assert.deepEqual(JSON.parse(setupText).data, {
-    available: true, appId: "app1", configId: "config1", graphApiVersion: env.meta.graphApiVersion,
+    available: true, appId: "app1", configId: "config1", graphApiVersion: env.meta.graphApiVersion, coexistence: false,
   });
   assert.ok(!setupText.includes(PLATFORM_SECRET));
 

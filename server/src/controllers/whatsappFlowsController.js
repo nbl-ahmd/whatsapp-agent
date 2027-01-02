@@ -10,6 +10,8 @@ import {
   updateFlow,
   uploadFlowJson,
 } from "../services/whatsapp/flows.js";
+import { getFormSettings, listAnswers, saveForm } from "../services/forms/index.js";
+import { createPresetForm } from "../services/forms/presets.js";
 import { asString } from "../lib/validate.js";
 import { created, ok } from "../utils/http.js";
 
@@ -59,8 +61,8 @@ export async function json(req, res) {
 export async function create(req, res) {
   const body = req.body ?? {};
   const result = await createFlow({
-    organizationId: req.auth.organizationId,
     ...body,
+    organizationId: req.auth.organizationId,
     req,
   });
   return created(res, result);
@@ -69,9 +71,9 @@ export async function create(req, res) {
 export async function update(req, res) {
   const body = req.body ?? {};
   const result = await updateFlow({
+    ...body,
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...body,
     req,
   });
   return ok(res, result);
@@ -80,9 +82,9 @@ export async function update(req, res) {
 export async function upload(req, res) {
   const body = req.body ?? {};
   const result = await uploadFlowJson({
+    ...body,
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...body,
     req,
   });
   return ok(res, result);
@@ -90,9 +92,9 @@ export async function upload(req, res) {
 
 export async function publish(req, res) {
   const result = await publishFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
@@ -100,9 +102,9 @@ export async function publish(req, res) {
 
 export async function deprecate(req, res) {
   const result = await deprecateFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
@@ -110,10 +112,60 @@ export async function deprecate(req, res) {
 
 export async function remove(req, res) {
   const result = await deleteFlow({
+    ...(req.body ?? {}),
     organizationId: req.auth.organizationId,
     flowId: req.params.flowId,
-    ...(req.body ?? {}),
     req,
   });
   return ok(res, result);
+}
+
+/** What customers filled in. Any team member may read it, as they can read the chats. */
+export async function answers(req, res) {
+  return ok(res, {
+    answers: await listAnswers({
+      organizationId: req.auth.organizationId,
+      metaFlowId: asString(req.query.flowId, "flowId", { max: 128 }),
+    }),
+  });
+}
+
+export async function settings(req, res) {
+  return ok(
+    res,
+    await getFormSettings({
+      organizationId: req.auth.organizationId,
+      metaFlowId: req.params.flowId,
+      phoneNumberId: asString(req.query.phoneNumberId, "phoneNumberId", { max: 64 }),
+    }),
+  );
+}
+
+export async function saveSettings(req, res) {
+  const { name, mapping, sendToCrm } = req.body ?? {};
+  const form = await saveForm({
+    organizationId: req.auth.organizationId,
+    userId: req.auth.userId,
+    metaFlowId: req.params.flowId,
+    name,
+    mapping,
+    sendToCrm,
+    req,
+  });
+  return ok(res, { form });
+}
+
+export async function createPreset(req, res) {
+  const { preset, phoneNumberId } = req.body ?? {};
+  return created(
+    res,
+    await createPresetForm({
+      organizationId: req.auth.organizationId,
+      userId: req.auth.userId,
+      preset,
+      phoneNumberId,
+      baseUrl: `${req.protocol}://${req.get("host")}`,
+      req,
+    }),
+  );
 }

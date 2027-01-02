@@ -29,6 +29,7 @@ import {
   SectionCard,
   StatusBadge,
 } from "@/components/ui";
+import { FormAnswers, FormSettings } from "@/components/whatsapp/FormAnswers";
 import { ConnectionHint } from "@/components/whatsapp/ConnectionHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -143,6 +144,13 @@ export const BOOKING_FLOW_SAMPLE = JSON.stringify(
   2,
 );
 
+const PRESETS = [
+  { key: "lead", label: "Ask for a call" },
+  { key: "appointment", label: "Ask for an appointment" },
+  { key: "order", label: "Order request" },
+  { key: "live_booking", label: "Book a free time" },
+];
+
 function templateNameFor(flow) {
   const base = String(flow?.name ?? "flow")
     .toLowerCase()
@@ -178,6 +186,7 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
   const [detail, setDetail] = useState(null);
   const [detailFor, setDetailFor] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [settingsFor, setSettingsFor] = useState(null);
   const [templateFlow, setTemplateFlow] = useState(null);
   const [templateForm, setTemplateForm] = useState({
     name: "",
@@ -329,6 +338,30 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
     }
   }
 
+  async function addPreset(preset) {
+    if (!selectedNumber) return;
+    setPending(true);
+    setError(null);
+    try {
+      const { flow, rule } = await api.post("/api/whatsapp/flows/presets", {
+        preset,
+        phoneNumberId: selectedNumber.phoneNumberId,
+      });
+      notify(
+        `"${flow.name}" is ready as a draft. Look at it, then publish it.${
+          rule ? ` The rule "${rule.name}" sends it; switch it on under Advanced rules.` : ""
+        }`,
+      );
+      setCreateOpen(false);
+      await loadFlows();
+      await openDetail(flow);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function saveFlowJson(event) {
     event.preventDefault();
     if (!selectedNumber || !editor) return;
@@ -457,8 +490,9 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
                 type: "FLOW",
                 text: templateForm.buttonText,
                 flow_id: templateFlow.id,
-                flow_action: "navigate",
-                navigate_screen: "FIRST_ENTRY_SCREEN",
+                ...(templateFlow.kind === "live_booking"
+                  ? { flow_action: "data_exchange" }
+                  : { flow_action: "navigate", navigate_screen: "FIRST_ENTRY_SCREEN" }),
               },
             ],
           },
@@ -586,6 +620,19 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
             </Button>
           }
         >
+          <div className="mb-5 space-y-2 border-b pb-5">
+            <p className="text-sm font-medium">Start with a ready-made form</p>
+            <div className="flex flex-wrap gap-2">
+              {PRESETS.map(({ key, label }) => (
+                <Button key={key} type="button" size="sm" variant="outline" disabled={pending} onClick={() => addPreset(key)}>
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Nothing is sent to customers until you publish the form and switch its rule on.
+            </p>
+          </div>
           <form className="space-y-4" onSubmit={createFlow}>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -710,6 +757,15 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
             </div>
           </form>
         </SectionCard>
+      ) : null}
+
+      {settingsFor && selectedNumber ? (
+        <FormSettings
+          key={settingsFor.id}
+          flow={settingsFor}
+          phoneNumberId={selectedNumber.phoneNumberId}
+          onClose={() => setSettingsFor(null)}
+        />
       ) : null}
 
       {templateFlow ? (
@@ -888,6 +944,9 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
                     <Button variant="ghost" size="sm" onClick={() => openEditor(flow)}>
                       <FileJson />
                       Edit JSON
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setSettingsFor(flow)}>
+                      Where answers go
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => startFlowTemplate(flow)}>
                       <Plus />
@@ -1113,6 +1172,8 @@ export function FlowsPanel({ numbers, numberId, onNumberChange, onNotice }) {
           </SectionCard>
         </div>
       </div>
+
+      <FormAnswers />
     </div>
   );
 }

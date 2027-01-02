@@ -45,9 +45,9 @@ balance will disagree.
 
 **Schema**
 
-3. `AIAgent.model` defaults to `gpt-4o-mini`, which OpenAI ends on 14 January 2027. New
+3. *(Default fixed.)* `AIAgent.model` defaulted to `gpt-4o-mini`, which OpenAI ends on 14 January 2027. New
    businesses get an empty model, so only rows that stored the name are affected.
-4. `Organization.plan` defaults to `"free"`, which is not a plan. It is read as `trial`.
+4. *(Fixed.)* `Organization.plan` defaulted to `"free"`, which is not a plan. It is read as `trial`.
 5. Delivery updates carry Meta's price category and it is thrown away.
 6. Forms are looked up at Meta each time and answers live only in `Message.raw`, so they
    cannot be listed or exported. Most forms are sent with the token `"unused"`, so an
@@ -65,23 +65,40 @@ balance will disagree.
 
 ## Order of work
 
-| PR | What | Depends on |
+| PR | What | State |
 | --- | --- | --- |
-| 0 | Customers without a phone number | Nothing. First |
-| 0b | January deadlines and small debts | Nothing. Before 14 January |
-| A1 | Signup service, schema, tests | **Built, on `feat/embedded-signup`** |
-| A2 | The popup | A1 |
-| A3 | Account updates from Meta, token health | A1 |
-| A4 | Coexistence | A3 |
-| C1 | Message categories and active contacts | Nothing |
-| C2 | Broadcast checks | C1 |
-| C3 | Payment gateway | Your choice of provider |
-| B1 | Saved forms and answers, mapping | Nothing |
-| B2 | Ready-made forms | B1 |
-| B3 | Encrypted endpoint | B1, and a need for live data |
-| D1 | Ad attribution | C1 |
-| D2 | Quick-start templates | B2 |
-| D3 | MCP | Nothing |
+| 0 | Customers without a phone number | Written on its own branch, not merged |
+| 0b | January deadlines and small debts | Defaults done. **Graph version and unsubscribing at Meta still open** |
+| A1, A2, A3 | Signup service, popup, account updates | Built. Needs Meta's approvals |
+| A4 | Coexistence | Built, off (`WHATSAPP_COEXISTENCE`) |
+| C1, C2 | Message categories, active contacts, broadcast checks | Built |
+| C3 | Payment gateway | **Not started.** Waits for a choice of provider |
+| B1, B2 | Saved forms, answers, mapping, ready-made forms | Built |
+| B3 | Encrypted endpoint, live booking form | Built |
+| D1 | Ad attribution | Built. Sharing with Meta is off per business |
+| D2 | Quick-start templates | Built for shops and clinics |
+| D3 | MCP | Built, as a client only |
+
+"Built" means tested against stand-ins for Meta. None of it has talked to the real Meta yet.
+
+### Where the build differs from the plan below
+
+- **Signup:** Meta's script loads when the connection page opens, so the popup is not
+  blocked. The button stays hidden until `WHATSAPP_EMBEDDED_SIGNUP_OPEN=true`.
+- **Active contacts** are counted from messages. There is no `ActiveContact` table. The
+  limit is shown and never blocks.
+- **Forms:** `WhatsAppFlow` and `FlowSubmission`. Every form carries its own token.
+- **Live form:** one key pair per WhatsApp account, at `/api/webhooks/whatsapp/forms/:accountId`.
+  A number added later needs the public key too: create the live form again from that number.
+  It offers services with set times, not overnight stays.
+- **Sharing ad results** needs Meta's `whatsapp_business_manage_events` permission with
+  advanced access. Until then the switch answers with Meta's refusal.
+- **Ads:** `AdClick` and `AdResult`, in `services/whatsapp/ads.js`. A booking is reported as
+  `QualifiedLead`, because nobody has paid yet.
+- **Quick-starts** have no cash-on-delivery, order status or reorder rule. Nothing in the
+  product sends `ORDER_CREATED` yet, so such a rule would never run.
+- **MCP:** outside tools are not offered on voice calls. After one answers, only tools that
+  look things up, or bring in a person, may run until the customer writes again.
 
 C1 is early because history cannot be metered afterwards.
 

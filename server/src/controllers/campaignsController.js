@@ -5,12 +5,15 @@ import {
   scheduleCampaign,
   startCampaign,
 } from "../services/campaigns/service.js";
+import { messagesFree } from "../services/billing/guard.js";
 import { created, ok } from "../utils/http.js";
 
 const actor = (req) => ({ organizationId: req.auth.organizationId, userId: req.auth.userId, req });
 
 export async function index(req, res) {
-  return ok(res, { campaigns: await listCampaigns({ organizationId: req.auth.organizationId }) });
+  const { organizationId } = req.auth;
+  const [campaigns, messagesLeft] = await Promise.all([listCampaigns({ organizationId }), messagesFree(organizationId)]);
+  return ok(res, { campaigns, messagesLeft });
 }
 
 export async function create(req, res) {

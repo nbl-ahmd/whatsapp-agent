@@ -106,13 +106,20 @@ export async function markMessageFailed(id, error) {
  * monotonic: an out-of-order `delivered` will not downgrade a `read` message.
  */
 export async function updateMessageStatusByExternalId({
+  organizationId,
+  pricing = null,
   externalMessageId,
   status,
   timestamp,
   error,
 }) {
-  const message = await prisma.message.findUnique({ where: { externalMessageId } });
+  let message = await prisma.message.findFirst({ where: { externalMessageId, organizationId } });
   if (!message) return null;
+
+  // Kept even from a report that arrives late, when the status below is old news.
+  if (pricing && message.pricingCategory !== pricing.pricingCategory) {
+    message = await prisma.message.update({ where: { id: message.id }, data: pricing });
+  }
 
   if (status !== MESSAGE_STATUS.FAILED) {
     const currentRank = MESSAGE_STATUS_RANK[message.status] ?? -1;

@@ -48,6 +48,8 @@ export default function CampaignsPage() {
   const [error, setError] = useState(null);
 
   const campaigns = list.data?.campaigns ?? [];
+  const left = list.data?.messagesLeft ?? null;
+  const tooMany = (campaign) => left !== null && campaign.audience > left;
   const approved = (templates.data?.templates ?? []).filter(sendable);
 
   async function run(action) {
@@ -178,12 +180,17 @@ export default function CampaignsPage() {
                       ? ` · ${plural(campaign.audience, "person", "people")} opted in`
                       : Object.entries(campaign.counts).map(([key, n]) => ` · ${n} ${key}`)}
                   </p>
+                  {campaign.status === "draft" && tooMany(campaign) ? (
+                    <p className="text-amber-800 dark:text-amber-300">
+                      Your plan has {plural(left, "message", "messages")} left this month. Choose a smaller group, or upgrade.
+                    </p>
+                  ) : null}
                 </div>
                 <StatusBadge tone={TONE[campaign.status]}>{titleCase(campaign.status)}</StatusBadge>
                 {campaign.status === "draft" ? (
                   <Button
                     size="sm"
-                    disabled={pending || !campaign.audience}
+                    disabled={pending || !campaign.audience || tooMany(campaign)}
                     onClick={() =>
                       confirming === campaign.id
                         ? run(() =>
@@ -211,7 +218,7 @@ export default function CampaignsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={pending || !campaign.audience || !times[campaign.id]}
+                      disabled={pending || !campaign.audience || tooMany(campaign) || !times[campaign.id]}
                       onClick={() =>
                         run(() =>
                           api.post(`/api/campaigns/${campaign.id}/schedule`, {

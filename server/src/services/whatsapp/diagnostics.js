@@ -1,3 +1,4 @@
+import { requestSync } from "./coexistence.js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db/prisma.js";
 import { recordAudit } from "../../lib/audit.js";
@@ -431,6 +432,8 @@ export async function subscribeWaba({ organizationId, phoneNumberId, wabaId = nu
     metadata: { wabaId: context.wabaId },
     req,
   });
+  // The answers come as webhooks, so asking makes sense only from now on.
+  await requestSync(context.account);
 
   return {
     ok: response?.success !== false,
